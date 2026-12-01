@@ -51,7 +51,7 @@ cd backend && alembic upgrade head
 
 ## Code Style
 
-- Don't add comments, docstrings, or type annotations to code you didn't change.
+- Modules and public functions get docstrings. Comments explain why, not what the code does.
 - Don't add error handling for scenarios that can't happen.
 - Keep changes minimal and focused on what was asked.
 - Always read files before modifying them — never assume you know the current state.
