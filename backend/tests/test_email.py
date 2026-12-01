@@ -44,6 +44,7 @@ def test_plain_names_unchanged():
 def test_ticket_notifications_escape_user_content(mock_send):
     email.notify_new_ticket(PAYLOAD, PAYLOAD, PAYLOAD, PAYLOAD)
     email.notify_ticket_reply(PAYLOAD, PAYLOAD, PAYLOAD, PAYLOAD)
+    assert mock_send.call_count == 2
     for call in mock_send.call_args_list:
         subject, body = call.args
         assert PAYLOAD in subject
