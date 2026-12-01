@@ -32,6 +32,7 @@ export interface AntibodyFormValues {
   stability_days: string;
   low_stock_threshold: string;
   approved_low_threshold: string;
+  reorder_quantity: string;
 }
 
 /** Empty default form values for initializing state */
@@ -50,6 +51,7 @@ export const EMPTY_AB_FORM: AntibodyFormValues = {
   stability_days: "",
   low_stock_threshold: "",
   approved_low_threshold: "",
+  reorder_quantity: "",
 };
 
 // ── Component props ──────────────────────────────────────────────────────────
@@ -409,6 +411,21 @@ export default function AntibodyForm({
               {
                 optional: true,
                 info: "When the amount of QC-approved sealed vials goes below this amount, an alert is triggered.",
+              }
+            )
+          )}
+          {row(
+            field("Order Quantity",
+              <input
+                type="number"
+                min={1}
+                placeholder={isInline ? "Order Quantity" : "Vials per order"}
+                value={values.reorder_quantity}
+                onChange={(e) => set("reorder_quantity", e.target.value)}
+              />,
+              {
+                optional: true,
+                info: "How many vials to request when stock drops below the Low Stock Amount. If blank, LabAid requests the Low Stock Amount.",
               }
             )
           )}

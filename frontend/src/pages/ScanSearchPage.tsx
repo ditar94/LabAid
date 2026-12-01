@@ -627,6 +627,9 @@ export default function ScanSearchPage() {
             approved_low_threshold: newAbForm.approved_low_threshold.trim()
               ? parseInt(newAbForm.approved_low_threshold, 10)
               : null,
+            reorder_quantity: newAbForm.reorder_quantity.trim()
+              ? parseInt(newAbForm.reorder_quantity, 10)
+              : null,
           },
           notes: null,
         });
@@ -699,6 +702,9 @@ export default function ScanSearchPage() {
             : null,
           approved_low_threshold: newAbForm.approved_low_threshold.trim()
             ? parseInt(newAbForm.approved_low_threshold, 10)
+            : null,
+          reorder_quantity: newAbForm.reorder_quantity.trim()
+            ? parseInt(newAbForm.reorder_quantity, 10)
             : null,
         });
         antibodyId = abRes.data.id;

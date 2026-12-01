@@ -2,18 +2,21 @@ from datetime import date, datetime, time, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import (
     Antibody,
     Lab,
     Lot,
+    QCStatus,
     ReagentOrder,
     ReagentOrderReceipt,
     ReagentOrderStatus,
     User,
     UserRole,
+    Vial,
+    VialStatus,
 )
 from app.schemas.schemas import (
     ReagentOrderCreate,
@@ -23,7 +26,13 @@ from app.schemas.schemas import (
     ReagentOrderUpdate,
 )
 from app.services.audit import is_support, log_audit, snapshot_reagent_order
-from app.services.order_email import OrderEmail, order_ready_email, order_requested_email, order_status_email
+from app.services.order_email import (
+    OrderEmail,
+    order_low_stock_email,
+    order_ready_email,
+    order_requested_email,
+    order_status_email,
+)
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -415,6 +424,128 @@ def notifications_for_change(
     if order.status not in details:
         return []
     return [order_status_email(requester.email, item, order.quantity, order.status.value, details[order.status])]
+
+
+def antibody_ids_for_lots(db: Session, lab_id: UUID, lot_ids) -> set[UUID]:
+    """The antibodies that own these lots, for a reorder check after their stock changed."""
+    ids = set(lot_ids)
+    if not ids:
+        return set()
+    rows = db.query(Lot.antibody_id).filter(Lot.lab_id == lab_id, Lot.id.in_(ids)).all()
+    return {r.antibody_id for r in rows}
+
+
+def _sealed_stock(db: Session, ab: Antibody) -> int:
+    """Sealed vials in active lots that are approved or still in QC.
+
+    This is the count the dashboard's red "Reorder" badge compares with the
+    reorder point (low_stock_threshold), so a request is flagged exactly
+    when that badge would appear.
+    """
+    return (
+        db.query(func.count(Vial.id))
+        .join(Lot, Lot.id == Vial.lot_id)
+        .filter(
+            Lot.lab_id == ab.lab_id,
+            Lot.antibody_id == ab.id,
+            Lot.is_archived.is_(False),
+            Lot.qc_status.in_((QCStatus.PENDING, QCStatus.APPROVED)),
+            Vial.status == VialStatus.SEALED,
+        )
+        .scalar()
+    )
+
+
+def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
+    """Add an order request for each antibody whose sealed stock fell below its reorder point.
+
+    Nothing goes to a vendor: the request shows on the Orders page as
+    "Requested", the same as one a tech made, and approvers get an email.
+
+    Called after an action that can lower stock (opening or depleting vials,
+    archiving a lot, failing its QC, raising the reorder point). Skipped for
+    demo labs and labs that turned "flag_low_stock" off. An antibody that
+    already has an open order is left alone, so repeated drops never stack
+    up requests. The antibody row is locked first, so two vials opened at the
+    same moment can't both see "no open order" and each create one.
+
+    The request asks for the antibody's reorder_quantity, or its reorder
+    point when that isn't set, which brings stock back to about twice the
+    reorder point. Approvers can edit it before approving. It follows the
+    lab's approval setting like any other request, is recorded in the audit
+    log as reagent_order.flagged_low_stock under the user whose action triggered
+    it, and commits. Returns the emails for approvers, for the caller to send
+    after the response.
+    """
+    ids = set(antibody_ids)
+    if not ids:
+        return []
+    lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
+    if not lab or lab.is_demo or not (lab.settings or {}).get("flag_low_stock", True):
+        return []
+    approval_required = (lab.settings or {}).get("order_approval_required", True)
+
+    created: list[tuple[ReagentOrder, Antibody, int]] = []
+    for ab_id in sorted(ids, key=str):
+        ab = (
+            db.query(Antibody)
+            .filter(Antibody.id == ab_id, Antibody.lab_id == lab.id)
+            .with_for_update()
+            .first()
+        )
+        if not ab or not ab.is_active or ab.low_stock_threshold is None:
+            continue
+        in_stock = _sealed_stock(db, ab)
+        if in_stock >= ab.low_stock_threshold:
+            continue
+        has_open_order = (
+            db.query(ReagentOrder.id)
+            .filter(
+                ReagentOrder.lab_id == lab.id,
+                ReagentOrder.antibody_id == ab.id,
+                ReagentOrder.status.in_(OPEN_STATUSES),
+            )
+            .first()
+        )
+        if has_open_order:
+            continue
+
+        order = ReagentOrder(
+            lab_id=lab.id,
+            antibody_id=ab.id,
+            vendor=ab.vendor,
+            catalog_number=ab.catalog_number,
+            quantity=ab.reorder_quantity or ab.low_stock_threshold,
+            notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder point {ab.low_stock_threshold})",
+            status=ReagentOrderStatus.REQUESTED,
+            requested_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+        _audit(
+            db, user, order, "reagent_order.flagged_low_stock", None,
+            f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}",
+        )
+        if not approval_required:
+            _approve(db, user, order, note="Auto-approved")
+        created.append((order, ab, in_stock))
+    db.commit()
+
+    if not created:
+        return []
+    approvers = (
+        db.query(User)
+        .filter(User.lab_id == lab.id, User.is_active.is_(True), User.role.in_((UserRole.LAB_ADMIN, UserRole.SUPERVISOR)))
+        .all()
+    )
+    return [
+        order_low_stock_email(
+            u.email, antibody_label(ab), order.quantity, in_stock, ab.low_stock_threshold,
+            needs_approval=order.status == ReagentOrderStatus.REQUESTED,
+        )
+        for order, ab, in_stock in created
+        for u in approvers
+    ]
 
 
 def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:

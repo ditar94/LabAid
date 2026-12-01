@@ -47,6 +47,25 @@ def order_ready_email(to: str, item: str, quantity: int, requester: str) -> Orde
     )
 
 
+def order_low_stock_email(
+    to: str, item: str, quantity: int, in_stock: int, reorder_point: int, needs_approval: bool,
+) -> OrderEmail:
+    """Tell an approver that an antibody fell below its reorder point and LabAid added an order request for it.
+
+    Nothing is sent to a vendor; the request waits on the Orders page like one a tech made.
+    """
+    vials = "vial" if in_stock == 1 else "vials"
+    next_step = "It is waiting for approval." if needs_approval else "Your lab doesn't require approval, so it is ready to order."
+    return OrderEmail(
+        to=to,
+        subject=f"LabAid: {item} needs ordering",
+        html=_layout("Needs ordering", [
+            f"{escape(item)} is down to {in_stock} sealed {vials} (reorder point {reorder_point}), "
+            f"so LabAid added an order request for {quantity}. {next_step}",
+        ]),
+    )
+
+
 def order_status_email(to: str, item: str, quantity: int, status: str, detail: str | None = None) -> OrderEmail:
     """Tell the requester their order changed status, with an optional detail such as a reason or date."""
     lines = [f"Your order for {quantity} &times; {escape(item)} is now <strong>{escape(status)}</strong>."]

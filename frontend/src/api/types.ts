@@ -41,6 +41,7 @@ export interface LabSettings {
   plan_tier?: string;
   deletion_requested_at?: string | null;
   order_approval_required?: boolean;
+  flag_low_stock?: boolean;
 }
 
 export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "invoice_pending";
@@ -178,6 +179,7 @@ export interface Antibody {
   stability_days: number | null;
   low_stock_threshold: number | null;
   approved_low_threshold: number | null;
+  reorder_quantity: number | null;
   is_active: boolean;
   created_at: string;
 }

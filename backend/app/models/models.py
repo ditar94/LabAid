@@ -234,6 +234,7 @@ class Antibody(Base):
     stability_days = Column(Integer, nullable=True)  # secondary expiration after opening
     low_stock_threshold = Column(Integer, nullable=True)
     approved_low_threshold = Column(Integer, nullable=True)
+    reorder_quantity = Column(Integer, nullable=True)  # vials per automatic order request
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
