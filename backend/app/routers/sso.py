@@ -159,8 +159,6 @@ async def sso_callback(
     sub = claims.get("sub")
     email = (claims.get("email") or claims.get("preferred_username") or claims.get("upn") or "").lower()
 
-    logger.warning("SSO claims: sub=%s, email=%s, keys=%s", sub, email, list(claims.keys()))
-
     if not sub or not email:
         error_url = f"{settings.APP_URL.rstrip('/')}/auth/callback?error=missing_claims"
         return RedirectResponse(url=error_url, status_code=302)
