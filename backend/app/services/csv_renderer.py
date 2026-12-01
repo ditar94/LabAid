@@ -1,4 +1,8 @@
-"""CSV rendering for compliance reports. Uses Python stdlib csv + io."""
+"""CSV rendering for compliance reports.
+
+Each ``render_*_csv`` function takes the row dicts built by ``report_service``
+and returns UTF-8 CSV bytes with a header row.
+"""
 
 import csv
 import io
