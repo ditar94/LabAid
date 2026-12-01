@@ -28,7 +28,7 @@ BASE_URL=http://localhost:5173 npx playwright test --trace off
 Options, all environment variables:
 
 - `BASE_URL` (required): the environment to test.
-- `SMOKE_SKIP_STRIPE=1`: skip the checkout test when Stripe keys aren't set locally. Without the keys the test fails with "Billing is not configured".
+- `SMOKE_SKIP_STRIPE=1`: skip the checkout test. Without Stripe keys on the target the test skips itself with a "Billing is not configured" reason; with keys it must reach a `cs_test_` checkout.
 - `SMOKE_SKIP_DEMO=1`: skip the demo test. Locally, with no demo labs provisioned, it passes as waitlisted.
 - `PW_CHROMIUM_PATH`: launch an already installed Chromium instead of the one Playwright downloads.
 
