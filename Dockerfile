@@ -20,4 +20,4 @@ RUN chown -R labaid:labaid /app
 USER labaid
 ENV FRONTEND_DIST_DIR=/app/frontend_dist
 EXPOSE 10000
-CMD ["bash", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 2 --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["bash", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 2"]

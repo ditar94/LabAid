@@ -89,3 +89,38 @@ class TestSecurityHeaders:
     def test_api_keeps_strict_csp(self, client):
         res = client.get("/api/health")
         assert res.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+
+
+class TestTrustedProxyMiddleware:
+    @staticmethod
+    def _client_seen(hops, forwarded):
+        import asyncio
+        from app.main import TrustedProxyMiddleware
+
+        seen = {}
+
+        async def app(scope, receive, send):
+            seen["client"] = scope["client"]
+
+        headers = [(b"x-forwarded-for", v.encode()) for v in forwarded]
+        scope = {"type": "http", "client": ("10.0.0.5", 1234), "headers": headers}
+        asyncio.run(TrustedProxyMiddleware(app, hops=hops)(scope, None, None))
+        return seen["client"][0]
+
+    def test_uses_entry_appended_by_proxy(self):
+        assert self._client_seen(1, ["203.0.113.7"]) == "203.0.113.7"
+
+    def test_ignores_client_supplied_entries(self):
+        assert self._client_seen(1, ["1.2.3.4, 5.6.7.8, 203.0.113.7"]) == "203.0.113.7"
+
+    def test_multiple_headers_are_combined(self):
+        assert self._client_seen(1, ["1.2.3.4", "203.0.113.7"]) == "203.0.113.7"
+
+    def test_two_hops(self):
+        assert self._client_seen(2, ["1.2.3.4, 203.0.113.7, 10.1.1.1"]) == "203.0.113.7"
+
+    def test_too_few_entries_keeps_peer(self):
+        assert self._client_seen(2, ["203.0.113.7"]) == "10.0.0.5"
+
+    def test_no_header_keeps_peer(self):
+        assert self._client_seen(1, []) == "10.0.0.5"

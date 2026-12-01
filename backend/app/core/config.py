@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     # Server
     PORT: int = 8000
+    # Number of reverse proxies in front of the app that append to
+    # X-Forwarded-For (1 on Render). 0 uses the direct peer address.
+    PROXY_HOPS: int = 0
 
     # Cookie settings
     COOKIE_SECURE: bool = False  # Set True in production (requires HTTPS)

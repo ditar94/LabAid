@@ -220,6 +220,27 @@ def _stripe_says_active(lab_id_str: str, subscription_id: str) -> bool | None:
         return None
 
 
+class TrustedProxyMiddleware:
+    """Set the client IP from X-Forwarded-For, trusting only the last `hops` entries.
+
+    Each proxy appends the address it received the request from, so the entry
+    `hops` from the right is the real client. Anything to its left was sent by
+    the client and is ignored.
+    """
+
+    def __init__(self, app, hops: int) -> None:
+        self.app = app
+        self.hops = hops
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            forwarded = b",".join(v for k, v in scope["headers"] if k == b"x-forwarded-for")
+            hosts = [h.strip() for h in forwarded.decode("latin-1").split(",") if h.strip()]
+            if len(hosts) >= self.hops:
+                scope = {**scope, "client": (hosts[-self.hops], 0)}
+        await self.app(scope, receive, send)
+
+
 class LabSuspensionMiddleware(BaseHTTPMiddleware):
     """Block write operations for suspended labs. Read-only access is preserved."""
 
@@ -333,6 +354,8 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept"],
     expose_headers=["Content-Disposition"],
 )
+if settings.PROXY_HOPS:
+    app.add_middleware(TrustedProxyMiddleware, hops=settings.PROXY_HOPS)
 
 app.include_router(auth.router)
 app.include_router(auth_providers.router)
