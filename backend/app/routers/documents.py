@@ -1,3 +1,11 @@
+"""Lot documents: upload, list, download, edit, soft delete and restore.
+
+Files go to object storage under ``{lab_id}/{lot_id}/{document_id}_{name}``.
+When object storage isn't configured (local development), they are written
+to ``uploads/`` instead, and downloads fall back to that path. Deleting a
+document only flags it. The file stays, so a lab admin can restore it.
+"""
+
 import hashlib
 import io
 import logging
@@ -108,6 +116,12 @@ def upload_lot_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Store a file against a lot and record its SHA-256 checksum.
+
+    The file is accepted if either its MIME type or its extension is on the
+    allow list, because browsers often report a generic type. Uploads are
+    rate-limited to 10 a minute per IP address.
+    """
     # Validate MIME type (fall back to extension if browser misidentifies)
     ext = os.path.splitext(file.filename or "")[1].lower()
     mime_ok = not file.content_type or file.content_type in ALLOWED_MIME_TYPES
@@ -153,7 +167,7 @@ def upload_lot_document(
     else:
         logger.warning("S3 not configured — writing to local filesystem (not suitable for production)")
         os.makedirs(UPLOAD_DIR, exist_ok=True)
-        stored_path = os.path.join(UPLOAD_DIR, f"{lot.id}_{safe_filename}")
+        stored_path = os.path.join(UPLOAD_DIR, f"{lot.id}_{doc_id}_{safe_filename}")
         with open(stored_path, "wb") as buffer:
             buffer.write(file_bytes)
 
@@ -221,6 +235,12 @@ def get_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Download a document.
+
+    For files in object storage this redirects to a presigned URL that
+    expires after five minutes, so the bucket never needs to be public.
+    Local files are served directly.
+    """
     q = db.query(LotDocument).filter(
         LotDocument.id == document_id,
         LotDocument.is_deleted == False,  # noqa: E712
@@ -324,6 +344,7 @@ def delete_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Soft-delete a document. The stored file is kept so it can be restored."""
     q = db.query(LotDocument).filter(
         LotDocument.id == document_id,
         LotDocument.is_deleted == False,  # noqa: E712
@@ -361,6 +382,7 @@ def restore_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)),
 ):
+    """Undo a soft delete. Lab admins and super admins only."""
     q = db.query(LotDocument).filter(
         LotDocument.id == document_id,
         LotDocument.is_deleted == True,  # noqa: E712

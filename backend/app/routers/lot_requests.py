@@ -270,7 +270,7 @@ def approve_lot_request(
             "antibody_id": str(ab.id),
             "vendor_barcode": lot.vendor_barcode,
         },
-        note=f"Created from lot request",
+        note="Created from lot request",
     )
 
     # 4. Receive vials

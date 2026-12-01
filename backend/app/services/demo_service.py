@@ -3,7 +3,7 @@ import io
 import json
 import logging
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -21,13 +21,9 @@ from app.models.models import (
     Lab,
     Lot,
     LotDocument,
-    LotRequest,
     QCStatus,
-    ReagentComponent,
     StorageCell,
     StorageUnit,
-    SupportTicket,
-    TicketReply,
     User,
     Vial,
 )
@@ -37,9 +33,9 @@ from app.services.audit import (
     snapshot_cocktail_recipe,
     snapshot_fluorochrome,
     snapshot_lot,
-    snapshot_vial,
 )
 from app.services.object_storage import object_storage
+from app.services.order_service import delete_lab_orders
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +137,9 @@ def wipe_demo_lab(db: Session, lab: Lab) -> None:
         text("DELETE FROM lot_requests WHERE lab_id = :id"),
         {"id": str(lab_id)},
     )
+
+    # Reagent orders reference lots, antibodies and users, so they go first
+    delete_lab_orders(db, lab_id)
 
     # 6. Object storage blobs for lot documents
     docs = (
@@ -444,14 +443,6 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
 
     # Track which fridge cells are currently occupied (for realistic placement)
     free_cells = list(cells)  # mutable copy
-
-    def _allocate_cells(n):
-        allocated = free_cells[:n]
-        del free_cells[:n]
-        return allocated
-
-    def _free_cell(cell):
-        free_cells.append(cell)
 
     # ── Process each antibody ──
     ab_map = {}  # target -> Antibody object (for cocktail references)

@@ -44,7 +44,7 @@ export default function SetPasswordPage() {
         await refreshUser();
         navigate("/dashboard");
       } catch {
-        // Cookie may not propagate through Firebase Hosting — redirect to login
+        // If the session cookie didn't take, fall back to the login page
         navigate("/login");
       }
     } catch {

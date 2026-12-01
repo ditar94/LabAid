@@ -122,7 +122,7 @@ All migrations must be backward-compatible so the previous version of the applic
 
 ### Pre-Deploy Backups
 
-The CI/CD pipeline automatically creates a Cloud SQL backup before every production deployment. If a migration causes issues, restore from the pre-deploy backup (see [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)).
+Render keeps point-in-time recovery for the production database. Before a risky migration, also create a logical export from the database's Recovery page. If a migration causes issues, restore as described in [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 ---
 

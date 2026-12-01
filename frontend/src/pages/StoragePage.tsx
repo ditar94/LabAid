@@ -348,7 +348,7 @@ export default function StoragePage() {
                 "Dynamic sizing"
               ) : (
                 <>
-                  {unit.rows} x {unit.cols} {unit.temperature || ""}
+                  {unit.rows} &times; {unit.cols}{unit.temperature ? ` \u00b7 ${unit.temperature}` : ""}
                 </>
               )}
             </p>
