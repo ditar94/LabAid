@@ -9,12 +9,15 @@ from app.services.email import _send_invite_or_reset
 
 @dataclass
 class OrderEmail:
+    """One rendered email, built inside the request and sent later from a background task."""
+
     to: str
     subject: str
     html: str
 
 
 def _layout(heading: str, lines: list[str]) -> str:
+    """Wrap already-escaped lines in the shared email layout with an Open Orders button."""
     body = "".join(f"<p>{line}</p>" for line in lines)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
@@ -27,6 +30,7 @@ def _layout(heading: str, lines: list[str]) -> str:
 
 
 def order_requested_email(to: str, item: str, quantity: int, requester: str) -> OrderEmail:
+    """Tell an approver that a new order is waiting for approval."""
     return OrderEmail(
         to=to,
         subject=f"LabAid: order request for {item}",
@@ -35,6 +39,7 @@ def order_requested_email(to: str, item: str, quantity: int, requester: str) -> 
 
 
 def order_ready_email(to: str, item: str, quantity: int, requester: str) -> OrderEmail:
+    """Tell an approver that a new order skipped approval (the lab turned it off) and needs placing."""
     return OrderEmail(
         to=to,
         subject=f"LabAid: new order to place for {item}",
@@ -43,6 +48,7 @@ def order_ready_email(to: str, item: str, quantity: int, requester: str) -> Orde
 
 
 def order_status_email(to: str, item: str, quantity: int, status: str, detail: str | None = None) -> OrderEmail:
+    """Tell the requester their order changed status, with an optional detail such as a reason or date."""
     lines = [f"Your order for {quantity} &times; {escape(item)} is now <strong>{escape(status)}</strong>."]
     if detail:
         lines.append(escape(detail))
@@ -50,5 +56,6 @@ def order_status_email(to: str, item: str, quantity: int, status: str, detail: s
 
 
 def send_order_emails(emails: list[OrderEmail]) -> None:
+    """Send each email through the configured transport (console or Resend)."""
     for email in emails:
         _send_invite_or_reset(email.to, email.subject, email.html)

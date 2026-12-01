@@ -138,6 +138,7 @@ def render_cocktail_lot_csv(data: list[dict]) -> bytes:
 
 
 def render_purchasing_list_csv(data: list[dict]) -> bytes:
+    """Purchasing list: one row per approved order, in the order given (grouped by vendor)."""
     return _render(
         ["Vendor", "Catalog #", "Item", "Quantity", "Unit Price", "Line Total", "Cost Center", "Requested By", "Notes"],
         [[row["vendor"], row["catalog_number"], row["item"], row["quantity"], row["unit_price"],
@@ -146,6 +147,7 @@ def render_purchasing_list_csv(data: list[dict]) -> bytes:
 
 
 def render_order_history_csv(data: list[dict]) -> bytes:
+    """Order history: one row per order with pricing, PO number and days from order to delivery."""
     return _render(
         ["Requested", "Item", "Vendor", "Catalog #", "Quantity", "Received", "Unit Price", "Line Total",
          "Cost Center", "Status", "Requested By", "Ordered", "PO #", "Delivered", "Days to Deliver"],
