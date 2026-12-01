@@ -1,3 +1,9 @@
+"""Vial endpoints: receive, open, deplete, return to storage, correct and move.
+
+Apart from the list query, each endpoint calls ``services/vial_service.py``,
+where the rules live.
+"""
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -151,6 +157,11 @@ def revert_open(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Undo an open made by mistake: the vial goes back to sealed.
+
+    ``restore_cell_id`` puts it back in a storage cell. The note is required
+    and goes in the audit entry.
+    """
     return correct_vial(
         db,
         vial_id=vial_id,
@@ -168,6 +179,7 @@ def revert_deplete(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Undo a depletion made by mistake: the vial goes back to opened."""
     return correct_vial(
         db,
         vial_id=vial_id,
