@@ -33,7 +33,8 @@ import { findMatchingAntibody } from "../utils/normalize";
 import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/AntibodyForm";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrationForm";
-import OpenOrderPrompt, { type ReceivedVials } from "../components/OpenOrderPrompt";
+import OpenOrderPrompt from "../components/OpenOrderPrompt";
+import { matchReceivedToOrder, type OrderMatch, type ReceivedVials } from "../utils/orderMatch";
 import { formatDate, todayISO } from "../utils/format";
 
 type ResultMode = "idle" | "scan" | "search" | "register";
@@ -52,7 +53,7 @@ export default function ScanSearchPage() {
   const [mode, setMode] = useState<ResultMode>("idle");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [receivedVials, setReceivedVials] = useState<ReceivedVials | null>(null);
+  const [orderMatch, setOrderMatch] = useState<OrderMatch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -165,6 +166,17 @@ export default function ScanSearchPage() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- runs once on mount with ref-captured barcode
 
+  // After a receive, count the vials toward the antibody's open order (or ask which one).
+  const showOrderMatch = async (received: ReceivedVials) => {
+    try {
+      const match = await matchReceivedToOrder(received);
+      setOrderMatch(match);
+      if (match && "counted" in match) queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } catch {
+      addToast("Vials were received, but the open order could not be updated", "danger");
+    }
+  };
+
   const resetScanState = () => {
     setIntent(null);
     setSelectedCell(null);
@@ -207,7 +219,7 @@ export default function ScanSearchPage() {
     setSearchGrids(new Map());
     setSelectedLotId(null);
     setMessage(null);
-    setReceivedVials(null);
+    setOrderMatch(null);
     setError(null);
     setMode("idle");
   };
@@ -453,7 +465,7 @@ export default function ScanSearchPage() {
         addToast(`${receiveQty} vial(s) received`, "success");
       }
 
-      setReceivedVials({ antibodyId: result.lot!.antibody_id, lotId: result.lot!.id, quantity: receiveQty });
+      void showOrderMatch({ antibodyId: result.lot!.antibody_id, lotId: result.lot!.id, quantity: receiveQty });
       setReceiveQty(1);
       setReceiveStorageId("");
       resetScanState();
@@ -728,7 +740,7 @@ export default function ScanSearchPage() {
         storage_unit_id: regForm.storage_unit_id || null,
       });
       setMessage(`Lot "${regForm.lot_number}" registered with ${quantity} vial(s). Barcode: ${scannedBarcode}`);
-      setReceivedVials({ antibodyId, lotId: lotRes.data.id, quantity });
+      void showOrderMatch({ antibodyId, lotId: lotRes.data.id, quantity });
       refreshFluorochromes();
       queryClient.invalidateQueries({ queryKey: ["lots"] });
       queryClient.invalidateQueries({ queryKey: ["antibodies"] });
@@ -894,7 +906,7 @@ export default function ScanSearchPage() {
       </div>
 
       {message && <p className="success">{message}</p>}
-      {receivedVials && <OpenOrderPrompt received={receivedVials} onDone={() => setReceivedVials(null)} />}
+      {orderMatch && <OpenOrderPrompt key={orderMatch.received.lotId + orderMatch.received.quantity} match={orderMatch} onDone={() => setOrderMatch(null)} />}
       {error && <p className="error">{error}</p>}
 
       {/* ── Registration Form ──────────────────────────────────────── */}
