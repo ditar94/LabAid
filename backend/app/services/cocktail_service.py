@@ -12,6 +12,7 @@ from app.models.models import (
     Lot,
     QCStatus,
     StorageCell,
+    StorageUnit,
     Vial,
 )
 from app.services.audit import log_audit
@@ -181,7 +182,12 @@ def deplete_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Coc
 def store_cocktail_lot(
     db: Session, *, cocktail_lot: CocktailLot, cell_id: UUID, user
 ) -> CocktailLot:
-    cell = db.get(StorageCell, cell_id)
+    cell = (
+        db.query(StorageCell)
+        .join(StorageUnit, StorageCell.storage_unit_id == StorageUnit.id)
+        .filter(StorageCell.id == cell_id, StorageUnit.lab_id == cocktail_lot.lab_id)
+        .first()
+    )
     if not cell:
         raise HTTPException(status_code=404, detail="Storage cell not found")
 
