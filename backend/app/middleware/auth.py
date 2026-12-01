@@ -1,3 +1,10 @@
+"""Request authentication: turn the session token into the current user.
+
+Routers depend on ``get_current_user`` or ``require_role``. Every
+lab-scoped query uses ``current_user.lab_id``, which comes from the
+database (or the impersonation claim), never from the request body.
+"""
+
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -20,6 +27,14 @@ def get_current_user(
     bearer_token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    """Resolve the request's user from the JWT, or raise 401.
+
+    The token comes from the Authorization header if present, otherwise
+    from the session cookie. The user must exist and be active. Demo
+    tokens are rejected once the demo lab has expired. For a super admin
+    impersonating a lab, the returned user's ``lab_id`` is the impersonated
+    lab, so every lab-scoped query in the request uses it.
+    """
     token = None
 
     # 1. Try Authorization header first (API clients, backward compat)

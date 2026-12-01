@@ -1,8 +1,13 @@
+"""SQLAlchemy engine, session factory and declarative base."""
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
 
+# pool_pre_ping drops connections the database closed while idle. SQLite
+# (used by the tests) has no connection pool, so the pool settings apply
+# only to Postgres.
 _engine_kwargs = {"pool_pre_ping": True}
 if not settings.DATABASE_URL.startswith("sqlite"):
     _engine_kwargs.update(
@@ -17,6 +22,7 @@ Base = declarative_base()
 
 
 def get_db():
+    """FastAPI dependency that yields a session and closes it after the request."""
     db = SessionLocal()
     try:
         yield db
