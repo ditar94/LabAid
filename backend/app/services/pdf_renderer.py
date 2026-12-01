@@ -1,4 +1,13 @@
-"""PDF rendering for compliance reports using fpdf2."""
+"""PDF rendering for compliance reports using fpdf2.
+
+Each public ``render_*_pdf`` function takes the row dicts built by
+``report_service`` and returns the PDF as bytes. All reports share the
+``LabAidPDF`` header (lab, who pulled the report, generation time) and the
+"do not alter" footer, which auditors expect on exported compliance records.
+
+The built-in Helvetica font only covers latin-1, so all cell text goes
+through ``_safe()`` first.
+"""
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -77,6 +86,12 @@ class LabAidPDF(FPDF):
         self.ln()
 
     def _table_row(self, values: list[str], widths: list[int]):
+        """Draw one row, sized to its tallest wrapped cell so borders line up.
+
+        fpdf2 can't measure wrapped height before drawing, so the line count
+        is estimated from string width. The row moves to a new page first if
+        it wouldn't fit above the footer.
+        """
         self.set_font("Helvetica", "", 7)
         safe_vals = [_safe(str(v)) for v in values]
         max_h = 7
@@ -316,6 +331,13 @@ def render_qc_stamp_overlay(filename: str, uploaded_at: str = "",
                              period: str = "",
                              page_w_pt: float = 612,
                              page_h_pt: float = 792) -> bytes:
+    """Build a one-page PDF holding only a small QC stamp in the bottom-left corner.
+
+    ``report_export_service`` merges this page on top of each page of an
+    attached QC document, so combined exports show which lot and upload each
+    page came from. Page size is given in PDF points to match the target
+    page, and the default is US Letter.
+    """
     w_mm = page_w_pt * 25.4 / 72
     h_mm = page_h_pt * 25.4 / 72
     pdf = FPDF(unit="mm")

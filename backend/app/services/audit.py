@@ -1,3 +1,12 @@
+"""Audit trail: writing audit log entries and rendering them for display.
+
+The audit log is append-only. Rows are never updated or deleted, including
+when a lab deletes its data, because labs rely on it as a compliance record
+of who changed what and when. Every service that changes data calls
+``log_audit()`` with before and after snapshots built by the ``snapshot_*``
+helpers at the bottom of this module.
+"""
+
 import json
 from uuid import UUID
 
@@ -24,6 +33,12 @@ def log_audit(
     note: str | None = None,
     is_support_action: bool = False,
 ) -> AuditLog:
+    """Add an audit entry to the session. The caller commits it with its own change.
+
+    ``before_state`` and ``after_state`` are snapshot dicts, stored as JSON.
+    Pass ``is_support_action=is_support(user)`` so changes made by an
+    impersonating super admin are marked as support activity.
+    """
     entry = AuditLog(
         lab_id=lab_id,
         user_id=user_id,
@@ -44,7 +59,15 @@ def batch_resolve_audit_logs(
 ) -> tuple[dict["UUID", str], dict["UUID", dict]]:
     """Batch-resolve entity labels and lineage for a list of audit log rows.
 
-    Returns (labels_map, lineage_map) keyed by entity_id.
+    Audit rows store only an entity type and id. To show a readable label
+    (such as "Lot 12345" instead of a UUID) and to filter the log by antibody
+    or lot, this loads every referenced entity with one query per type rather
+    than one per row. Entities that no longer exist are left out of both
+    maps, so callers must handle missing keys.
+
+    Returns (labels_map, lineage_map) keyed by entity_id. The lineage maps an
+    entity to its parent ids (lot_id, antibody_id, cocktail_recipe_id,
+    cocktail_lot_id).
     """
     from app.models.models import (
         Antibody,
@@ -292,7 +315,18 @@ def batch_resolve_audit_logs(
     return labels, lineage
 
 
+# ── Snapshots ─────────────────────────────────────────────────────────────
+# Each snapshot_* helper returns the fields of a record that the audit log
+# keeps as its before/after state. Values are converted to strings so the
+# snapshot stays JSON-serializable and readable after the record changes.
+
+
 def snapshot_vial(vial, *, db=None) -> dict:
+    """Snapshot a vial. With ``db``, also record the storage unit and cell names.
+
+    Names are stored rather than only the cell id, so the log still shows
+    where the vial was after the cell is reused or the unit is renamed.
+    """
     d = {
         "id": str(vial.id),
         "lot_id": str(vial.lot_id),
@@ -302,7 +336,6 @@ def snapshot_vial(vial, *, db=None) -> dict:
         "opened_by": str(vial.opened_by) if vial.opened_by else None,
         "depleted_at": str(vial.depleted_at) if vial.depleted_at else None,
     }
-    # Resolve storage location if db session provided
     if db and vial.location_cell_id:
         from app.models.models import StorageCell, StorageUnit
         cell = db.get(StorageCell, vial.location_cell_id)
