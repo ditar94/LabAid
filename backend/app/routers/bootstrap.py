@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from uuid import UUID
 from datetime import datetime, timedelta, timezone
 
 from app.core.database import get_db

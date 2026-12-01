@@ -1,7 +1,6 @@
-import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -14,7 +13,7 @@ from app.core.security import (
     hash_password,
     generate_temp_password,
 )
-from app.middleware.auth import get_current_user, require_role
+from app.middleware.auth import require_role
 from app.models.models import DemoLead, Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies, limiter
 from app.schemas.schemas import (
@@ -527,7 +526,7 @@ def provision_demo_labs(
             lab_id=lab.id,
             email=DEMO_USER_EMAIL_PATTERN.format(n),
             hashed_password=hash_password(generate_temp_password()),
-            full_name=f"Demo User",
+            full_name="Demo User",
             role=UserRole.LAB_ADMIN,
             is_active=False,
         )
