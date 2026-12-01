@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import StripeEvent
+from app.routers.demo import _run_expire_stale
 
 logger = logging.getLogger("labaid")
 
@@ -35,6 +36,20 @@ def stripe_cleanup(request: Request, db: Session = Depends(get_db)):
     db.commit()
     logger.info("Stripe event cleanup: deleted %d events older than 30 days", count)
     return {"deleted": count}
+
+
+@router.post("/demo-expire", status_code=200)
+def demo_expire(request: Request, db: Session = Depends(get_db)):
+    """Reset expired demo labs and hand free slots to the waitlist.
+
+    The demo endpoints also do this lazily, but without a schedule a
+    waitlisted visitor would wait until someone else happened to request a demo.
+    """
+    _verify_internal_caller(request)
+    result = _run_expire_stale(db)
+    db.commit()
+    logger.info("Demo expiry: released=%d expired=%d", result["released"], result["expired"])
+    return result
 
 
 _STRIPE_STATUS_MAP = {

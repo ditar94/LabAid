@@ -1,12 +1,14 @@
 """Tests for the self-serve demo: magic links, demo sessions and their limits."""
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
+from app.core.config import settings
 from app.core.security import hash_password, verify_password
-from app.models.models import Lab, User, UserRole
+from app.models.models import DemoLead, Lab, User, UserRole
 
 
 @pytest.fixture()
@@ -103,3 +105,36 @@ class TestDemoSession:
         assert res.status_code == 403
         db.refresh(user)
         assert verify_password("unknown-to-visitors", user.hashed_password)
+
+
+class TestScheduledDemoExpiry:
+    """The hourly Render cron calls /api/internal/demo-expire."""
+
+    def _call(self, client, token):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
+                patch("app.routers.demo.wipe_demo_lab"), patch("app.routers.demo.seed_demo_lab"), \
+                patch("app.routers.demo.send_demo_ready_email") as send, \
+                patch("app.routers.demo.settings.DEMO_SEND_EMAIL", True):
+            res = client.post("/api/internal/demo-expire", headers={"Authorization": f"Bearer {token}"})
+        return res, send
+
+    def test_requires_cron_secret(self, client, db, demo_lab):
+        res, _ = self._call(client, "wrong")
+        assert res.status_code == 401
+
+    def test_expired_demo_goes_to_next_waitlisted_visitor(self, client, db, demo_lab):
+        demo_lab.demo_status = "in_use"
+        demo_lab.demo_assigned_email = "first@lab.org"
+        demo_lab.demo_assigned_at = datetime.now(timezone.utc) - timedelta(hours=73)
+        demo_lab.demo_expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        db.add(DemoLead(email="waiting@lab.org", status="waitlisted"))
+        db.commit()
+
+        res, send = self._call(client, "cron-secret")
+
+        assert res.status_code == 200
+        assert res.json()["expired"] == 1
+        db.refresh(demo_lab)
+        assert demo_lab.demo_assigned_email == "waiting@lab.org"
+        assert demo_lab.demo_cycle_count == 1
+        assert send.call_args.args[0] == "waiting@lab.org"
