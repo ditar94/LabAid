@@ -9,14 +9,18 @@ on:
       - "LICENSE"
       - ".gitignore"
 
+# Runs queue instead of cancelling each other. A newer push must never stop
+# a run between moving main and verifying production, or halfway through a
+# rollback. (GitHub still drops older *pending* runs in favour of the newest.)
 concurrency:
   group: deploy-pipeline
-  cancel-in-progress: true
+  cancel-in-progress: false
 
-env:
-  GCP_PROJECT: labaid-prod
-  GCP_REGION: us-central1
-  REPO_NAME: labaid
+# Read-only by default: the test and smoke jobs install and run third-party
+# packages, and main now deploys to production without approval. Only the jobs
+# that move main or open issues get write access.
+permissions:
+  contents: read
 
 jobs:
   # ── Tests ────────────────────────────────────────────────────────────────────
@@ -121,7 +125,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Running alembic migrations..."
@@ -131,7 +134,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Checking if models match migrations..."
@@ -151,7 +153,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Testing migration downgrade..."
@@ -164,7 +165,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           python -c "
@@ -177,7 +177,6 @@ jobs:
         env:
           SECRET_KEY: test-secret-key
           DATABASE_URL: postgresql://test:test@localhost:5432/test
-          GCP_PROJECT: ""
         run: python -m pytest backend/tests/ -v
 
       - uses: actions/setup-node@v4
@@ -198,355 +197,125 @@ jobs:
       - name: TypeScript check
         run: cd frontend && npx tsc --noEmit -p tsconfig.app.json
 
-  # ── Stripe webhooks (IaC — ensures staging mirrors production) ──────────────
-  stripe-staging:
-    name: Configure Stripe Webhook (Staging)
-    needs: [test]
+  docker-build:
+    name: Build Docker image
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t labaid:ci .
 
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-      - uses: hashicorp/setup-terraform@v3
-
-      - name: Verify webhook event parity
-        run: |
-          # Ensure terraform webhook events match what the backend actually handles
-          TF_EVENTS=$(grep -oP '"[a-z]+\.[a-z_.]+' terraform/stripe/webhook.tf | tr -d '"' | sort)
-          PY_EVENTS=$(grep -oP 'event_type == "\K[^"]+' backend/app/routers/stripe_webhook.py | sort -u)
-          MISSING=$(comm -23 <(echo "$PY_EVENTS") <(echo "$TF_EVENTS"))
-          if [ -n "$MISSING" ]; then
-            echo "::error::Backend handles events not registered in Stripe webhook terraform:"
-            echo "$MISSING"
-            exit 1
-          fi
-          echo "Webhook event parity verified — all backend events registered in Terraform."
-
-      - name: Apply Stripe webhook config
-        run: |
-          STRIPE_KEY=$(gcloud secrets versions access latest --secret="STRIPE_SECRET_KEY_BETA" --project=${GCP_PROJECT})
-          echo "::add-mask::$STRIPE_KEY"
-          cd terraform/stripe
-          terraform init -backend-config="prefix=stripe/staging"
-          terraform plan \
-            -var="stripe_api_key=${STRIPE_KEY}" \
-            -var="webhook_url=https://staging.labaid.io/api/stripe/webhook" \
-            -out=tfplan
-          echo "--- Applying Stripe webhook config (Staging) ---"
-          terraform apply tfplan
-
-      - name: Store webhook secret in Secret Manager
-        run: |
-          cd terraform/stripe
-          SECRET=$(terraform output -raw webhook_signing_secret)
-          echo "::add-mask::$SECRET"
-          # Only update if the secret has changed
-          CURRENT=$(gcloud secrets versions access latest --secret="STRIPE_WEBHOOK_SECRET_BETA" --project=${GCP_PROJECT} 2>/dev/null || echo "")
-          if [ "$SECRET" != "$CURRENT" ]; then
-            echo -n "$SECRET" | gcloud secrets versions add STRIPE_WEBHOOK_SECRET_BETA \
-              --data-file=- --project=${GCP_PROJECT}
-            echo "Webhook secret updated in Secret Manager."
-          else
-            echo "Webhook secret unchanged — skipping Secret Manager update."
-          fi
-
-  # ── Staging (auto after tests pass) ─────────────────────────────────────────
-  staging-backend:
-    name: Deploy Backend (Staging)
-    needs: [test, stripe-staging]
+  # ── Staging smoke tests ─────────────────────────────────────────────────────
+  # Render deploys staging from `beta` on its own. Wait until staging serves
+  # this commit, then run the browser smoke tests in e2e/ against it.
+  staging-smoke:
+    name: Smoke test staging
+    needs: [test, docker-build]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker auth
-        run: gcloud auth configure-docker ${GCP_REGION}-docker.pkg.dev --quiet
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: backend
-          file: backend/Dockerfile.prod
-          push: true
-          tags: |
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:staging
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:staging-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64
-
-      - name: Update Cloud Run image
-        run: |
-          gcloud run services update labaid-backend-staging \
-            --image ${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${REPO_NAME}/backend:staging-${GITHUB_SHA} \
-            --region ${GCP_REGION} \
-            --project ${GCP_PROJECT}
-
-      - name: Health check
-        id: staging-health
-        continue-on-error: true
-        run: |
-          URL=$(gcloud run services describe labaid-backend-staging --region=${GCP_REGION} --project=${GCP_PROJECT} --format='value(status.url)')
-          for i in 1 2 3 4 5; do
-            RESPONSE=$(curl -sf "${URL}/api/health" 2>&1) && break
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
-          done
-          echo "$RESPONSE"
-          echo "$RESPONSE" | grep -q '"status":"ok"' || { echo "Health check failed!"; exit 1; }
-
-      - name: Rollback on failure
-        if: steps.staging-health.outcome == 'failure'
-        run: |
-          echo "::error::Health check failed — rolling back to previous revision"
-          PREV_REV=$(gcloud run revisions list \
-            --service=labaid-backend-staging \
-            --region=${GCP_REGION} \
-            --project=${GCP_PROJECT} \
-            --format='value(REVISION)' \
-            --sort-by='~creationTimestamp' \
-            --limit=2 | tail -1)
-          if [ -n "$PREV_REV" ]; then
-            gcloud run services update-traffic labaid-backend-staging \
-              --to-revisions="${PREV_REV}=100" \
-              --region=${GCP_REGION} \
-              --project=${GCP_PROJECT}
-            echo "Rolled back to: $PREV_REV"
-          fi
-          exit 1
-
-  staging-frontend:
-    name: Deploy Frontend (Staging)
-    needs: [test]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build frontend
-        env:
-          VITE_APP_ENV: staging
-          VITE_GIT_SHA: ${{ github.sha }}
-        run: cd frontend && npm ci && npm run build
-
-      - name: Deploy to Firebase Hosting
-        run: npx firebase-tools deploy --only hosting:labaid-staging --project ${GCP_PROJECT}
-
-  # ── Production (requires approval) ──────────────────────────────────────────
-  stripe-prod:
-    name: Configure Stripe Webhook (Production)
-    needs: [staging-backend, staging-frontend]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-      - uses: hashicorp/setup-terraform@v3
-
-      - name: Apply Stripe webhook config
-        run: |
-          STRIPE_KEY=$(gcloud secrets versions access latest --secret="STRIPE_SECRET_KEY" --project=${GCP_PROJECT})
-          echo "::add-mask::$STRIPE_KEY"
-          cd terraform/stripe
-          terraform init -backend-config="prefix=stripe/prod"
-          terraform plan \
-            -var="stripe_api_key=${STRIPE_KEY}" \
-            -var="webhook_url=https://labaid.io/api/stripe/webhook" \
-            -out=tfplan
-          echo "--- Applying Stripe webhook config (Production) ---"
-          terraform apply tfplan
-
-      - name: Store webhook secret in Secret Manager
-        run: |
-          cd terraform/stripe
-          SECRET=$(terraform output -raw webhook_signing_secret)
-          echo "::add-mask::$SECRET"
-          CURRENT=$(gcloud secrets versions access latest --secret="STRIPE_WEBHOOK_SECRET" --project=${GCP_PROJECT} 2>/dev/null || echo "")
-          if [ "$SECRET" != "$CURRENT" ]; then
-            echo -n "$SECRET" | gcloud secrets versions add STRIPE_WEBHOOK_SECRET \
-              --data-file=- --project=${GCP_PROJECT}
-            echo "Webhook secret updated in Secret Manager."
-          else
-            echo "Webhook secret unchanged — skipping Secret Manager update."
-          fi
-
-  prod-backend:
-    name: Deploy Backend (Production)
-    needs: [stripe-prod]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Create database backup
-        run: |
-          gcloud sql backups create \
-            --instance=labaid-db-prod \
-            --description="Pre-deploy backup $(date -u +%Y%m%d-%H%M%S)" \
-            --project ${GCP_PROJECT}
-
-      - name: Configure Docker auth
-        run: gcloud auth configure-docker ${GCP_REGION}-docker.pkg.dev --quiet
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: backend
-          file: backend/Dockerfile.prod
-          push: true
-          tags: |
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:latest
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64
-
-      - name: Update Cloud Run image
-        run: |
-          gcloud run services update labaid-backend \
-            --image ${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${REPO_NAME}/backend:${GITHUB_SHA} \
-            --min-instances=1 \
-            --region ${GCP_REGION} \
-            --project ${GCP_PROJECT}
-
-      - name: Health check
-        id: prod-health
-        continue-on-error: true
-        run: |
-          URL=$(gcloud run services describe labaid-backend --region=${GCP_REGION} --project=${GCP_PROJECT} --format='value(status.url)')
-          for i in 1 2 3 4 5; do
-            RESPONSE=$(curl -sf "${URL}/api/health" 2>&1) && break
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
-          done
-          echo "$RESPONSE"
-          echo "$RESPONSE" | grep -q '"status":"ok"' || { echo "Health check failed!"; exit 1; }
-
-      - name: Rollback on failure
-        if: steps.prod-health.outcome == 'failure'
-        run: |
-          echo "::error::Health check failed — rolling back to previous revision"
-          PREV_REV=$(gcloud run revisions list \
-            --service=labaid-backend \
-            --region=${GCP_REGION} \
-            --project=${GCP_PROJECT} \
-            --format='value(REVISION)' \
-            --sort-by='~creationTimestamp' \
-            --limit=2 | tail -1)
-          if [ -n "$PREV_REV" ]; then
-            gcloud run services update-traffic labaid-backend \
-              --to-revisions="${PREV_REV}=100" \
-              --region=${GCP_REGION} \
-              --project=${GCP_PROJECT}
-            echo "Rolled back to: $PREV_REV"
-          fi
-          exit 1
-
-  prod-frontend:
-    name: Deploy Frontend (Production)
-    needs: [stripe-prod]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build frontend
-        env:
-          VITE_APP_ENV: production
-          VITE_GIT_SHA: ${{ github.sha }}
-        run: cd frontend && npm ci && npm run build
-
-      - name: Deploy to Firebase Hosting
-        run: npx firebase-tools deploy --only hosting:labaid-prod --project ${GCP_PROJECT}
-
-  # ── Sync main + tag release (auto after production) ─────────────────────────
-  sync-main:
-    name: Sync main & tag release
-    needs: [prod-backend, prod-frontend]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 45
+    outputs:
+      superseded: ${{ steps.recheck.outputs.superseded || steps.wait.outputs.superseded }}
+    env:
+      BASE_URL: https://labaid-staging.onrender.com
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Update main to match beta
+      # Staging is a free instance that sleeps when idle, and a Docker build
+      # takes minutes, so allow up to 20 minutes. If beta has already moved on
+      # and staging serves a newer commit with code changes, the newer run
+      # tests and promotes that one, so this run stops without promoting.
+      - name: Wait for staging to serve this commit
+        id: wait
         run: |
-          git push origin origin/beta:refs/heads/main --force
+          code=0
+          scripts/wait-for-deploy.sh "$BASE_URL" "$GITHUB_SHA" 1200 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" -eq 0 ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.wait.outputs.superseded == 'false'
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install smoke test dependencies
+        if: steps.wait.outputs.superseded == 'false'
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run smoke tests against staging
+        if: steps.wait.outputs.superseded == 'false'
+        working-directory: e2e
+        run: npx playwright test
+
+      # Render deploys every beta push straight away, so staging may have
+      # switched to newer code while the tests ran. Then the tests did not
+      # (only) exercise this commit, and the newer run promotes instead.
+      - name: Check staging still serves this commit
+        id: recheck
+        if: steps.wait.outputs.superseded == 'false'
+        run: |
+          code=0
+          scripts/wait-for-deploy.sh "$BASE_URL" "$GITHUB_SHA" 300 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" -eq 0 ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
+      - name: Upload smoke test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14
+
+  # ── Production ──────────────────────────────────────────────────────────────
+  # Production promotion is automatic once staging smoke tests pass: there is
+  # no manual approval. Render deploys production from `main`, so moving
+  # `main` to this commit ships it.
+  sync-main:
+    name: Promote to production & tag release
+    needs: staging-smoke
+    if: needs.staging-smoke.outputs.superseded == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      previous-sha: ${{ steps.previous.outputs.sha }}
+      promoted: ${{ steps.promote.outputs.promoted }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # verify-production rolls back to this commit if the release is unhealthy.
+      - name: Record the commit production runs now
+        id: previous
+        run: echo "sha=$(git rev-parse --verify origin/main)" >> "$GITHUB_OUTPUT"
+
+      # Push the commit that passed tests and smoke tests, not whatever beta's
+      # tip is by now.
+      - name: Update main to the tested commit
+        id: promote
+        run: |
+          git push origin "${GITHUB_SHA}:refs/heads/main" --force
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -581,3 +350,95 @@ jobs:
           Commit: ${GITHUB_SHA}
           Migration head: ${MIGRATION_HEAD}"
           git push origin "$TAG"
+
+  # ── Production health check and automatic rollback ──────────────────────────
+  # No smoke tests here: they sign up labs, and production must not get test
+  # data. Only read-only checks.
+  verify-production:
+    name: Verify production (roll back on failure)
+    needs: sync-main
+    # Production must be checked whenever main moved, even if a later step in
+    # sync-main (the release tag) failed.
+    if: always() && needs.sync-main.outputs.promoted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    env:
+      PROD_URL: https://labaid.io
+      PREVIOUS_SHA: ${{ needs.sync-main.outputs.previous-sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Exit 3 means production already runs a newer release (for example when
+      # an old run is re-run), which that release's own run verifies. Rolling
+      # back from here would undo it, so stop without checking or rolling back.
+      - name: Wait for production to serve this commit
+        id: wait
+        run: |
+          code=0
+          scripts/wait-for-deploy.sh "$PROD_URL" "$GITHUB_SHA" 1200 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
+      - name: Check the app and API respond
+        if: steps.wait.outputs.superseded != 'true'
+        run: |
+          curl -fsS --max-time 60 -o /dev/null "$PROD_URL/"
+          curl -fsS --max-time 60 "$PROD_URL/api/health" | jq -e '.status == "ok"'
+
+      # Render redeploys production when main moves, so pushing the previous
+      # commit back restores the last release. If this release ran a database
+      # migration, the old code may not start against the new schema, so a
+      # human must check production after any rollback.
+      - name: Roll back main to the previous release
+        id: rollback
+        if: failure()
+        run: |
+          # An empty source would make this push delete main.
+          if [ -z "$PREVIOUS_SHA" ]; then
+            echo "::error::No previous release recorded, so there is nothing to roll back to."
+            exit 1
+          fi
+          # Only undo this release. main may have gained docs-only commits on
+          # top of it (docs-sync.yml), but if it carries newer code, leave it.
+          git fetch -q origin main
+          current=$(git rev-parse --verify origin/main)
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            newer_code=$(git diff --name-only --no-renames "$GITHUB_SHA" "$current" | grep -vE '^$|\.md$|^docs/|^LICENSE$|^\.gitignore$' || true)
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "$current" || [ -n "$newer_code" ]; then
+              echo "::error::main has moved to $current, which is not this release, so it was not rolled back."
+              exit 1
+            fi
+          fi
+          git push origin "${PREVIOUS_SHA}:refs/heads/main" --force-with-lease="refs/heads/main:${current}"
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Production release ${GITHUB_SHA::8} failed health check — rolled back"
+          if [ "$ROLLBACK_OUTCOME" != "success" ]; then
+            title="Production release ${GITHUB_SHA::8} failed health check — ROLLBACK FAILED"
+          fi
+          body="Production did not report \`${GITHUB_SHA}\` as live and healthy within 20 minutes of the release, or \`/\` or \`/api/health\` failed.
+
+          - Failed run: ${RUN_URL}
+          - Failed commit: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}
+          - Previous release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${PREVIOUS_SHA}
+          - Rollback push: ${ROLLBACK_OUTCOME}
+
+          Render redeploys \`main\` after the rollback. Check that production is healthy at ${PROD_URL}/api/health. If the failed release ran a database migration, the previous code may not start against the new schema and needs a manual fix."
+          # Assigning fails if the account can't be assigned in this repo, and
+          # the alert matters more than the assignee.
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee ditar94 \
+            || gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"

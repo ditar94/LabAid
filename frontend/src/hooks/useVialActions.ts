@@ -31,8 +31,7 @@ export interface UseVialActionsReturn {
 /**
  * Shared hook for open/deplete vial actions.
  *
- * Replaces 4 near-identical implementations across StoragePage, SearchPage,
- * InventoryPage, and ScanSearchPage. Each page configures its own callbacks:
+ * Each caller configures its own callbacks:
  *   - onRefresh: reload grids / data after mutation
  *   - onSuccess: show toast or message
  *   - onError:   show error toast or message

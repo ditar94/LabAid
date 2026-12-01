@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Antibody, Fluorochrome, Lot, StorageGrid as StorageGridData, VialCounts } from "../api/types";
+import type { Antibody, Fluorochrome, Lot, ReagentOrder, StorageGrid as StorageGridData, VialCounts } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -22,7 +22,9 @@ import DocumentModal from "../components/DocumentModal";
 
 type InventoryBadge = {
   label: string;
-  color: "red" | "yellow";
+  color: "red" | "yellow" | "blue";
+  /** Stock is below the reorder point and nothing is on order yet. */
+  needsReorder?: boolean;
 };
 
 type InventoryRow = {
@@ -87,6 +89,12 @@ export default function InventoryPage() {
     enabled: !!selectedLab,
   });
 
+  const { data: openOrders = [] } = useQuery({
+    queryKey: ["orders", selectedLab, "open"],
+    queryFn: () => api.get<ReagentOrder[]>("/orders/", { params: { open_only: true } }).then(r => r.data),
+    enabled: !!selectedLab,
+  });
+
   const { data: lots = [] } = useQuery({
     queryKey: ["lots", selectedLab, { includeArchived: true }],
     queryFn: () =>
@@ -95,6 +103,8 @@ export default function InventoryPage() {
   });
 
   const [designationFilter, setDesignationFilter] = useState<string>("");
+  const [searchText, setSearchText] = useState("");
+  const [reorderOnly, setReorderOnly] = useState(false);
   const [editAbId, setEditAbId] = useState<string | null>(null);
   const [editAbForm, setEditAbForm] = useState(EMPTY_AB_FORM);
   const [editAbLoading, setEditAbLoading] = useState(false);
@@ -273,7 +283,7 @@ export default function InventoryPage() {
       });
   }, [antibodies, activeLots]);
 
-  const inventoryRows = useMemo(
+  const activeRows = useMemo(
     () => allInventoryRows.filter((r) =>
       r.antibody.is_active &&
       (!designationFilter || r.antibody.designation === designationFilter)
@@ -322,6 +332,11 @@ export default function InventoryPage() {
   const expiryWarnDays = labSettings.expiry_warn_days ?? 30;
 
   const antibodyBadges = useMemo(() => {
+    // Antibody id -> whether any open order for it is past the request stage (approved or later).
+    const openOrderPlaced = new Map<string, boolean>();
+    for (const o of openOrders) {
+      if (o.antibody_id) openOrderPlaced.set(o.antibody_id, openOrderPlaced.get(o.antibody_id) || o.status !== "requested");
+    }
     const map = new Map<string, InventoryBadge[]>();
     for (const row of allInventoryRows) {
       const ab = row.antibody;
@@ -345,7 +360,13 @@ export default function InventoryPage() {
         const reorderLabel = totalSealed === 0
           ? "No Stock \u2014 Reorder"
           : `Low Stock (${totalSealed} vial${totalSealed === 1 ? "" : "s"}) \u2014 Reorder`;
-        badges.push({ label: reorderLabel, color: "red" });
+        const placed = openOrderPlaced.get(ab.id);
+        if (placed !== undefined) {
+          const stock = totalSealed === 0 ? "No Stock" : "Low Stock";
+          badges.push({ label: `${stock} \u2014 ${placed ? "On Order" : "Requested"}`, color: "blue" });
+        } else {
+          badges.push({ label: reorderLabel, color: "red", needsReorder: true });
+        }
       }
 
       // Needs QC badge: approved sealed below min ready stock, but total is fine
@@ -391,7 +412,23 @@ export default function InventoryPage() {
       }
     }
     return map;
-  }, [allInventoryRows, lotsByAntibody, expiryWarnDays]);
+  }, [allInventoryRows, lotsByAntibody, expiryWarnDays, openOrders]);
+
+  const inventoryRows = useMemo(() => {
+    const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
+    return activeRows.filter((r) => {
+      if (reorderOnly && !antibodyBadges.get(r.antibody.id)?.some((b) => b.needsReorder)) {
+        return false;
+      }
+      if (terms.length === 0) return true;
+      const ab = r.antibody;
+      const haystack = [ab.name, ab.target, ab.fluorochrome, ab.clone, ab.vendor, ab.catalog_number]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return terms.every((t) => haystack.includes(t));
+    });
+  }, [activeRows, antibodyBadges, searchText, reorderOnly]);
 
   useEffect(() => {
     setShowLotForm(false);
@@ -962,6 +999,8 @@ export default function InventoryPage() {
   };
 
   const cardRows = inventoryRows;
+  const hasFilters = !!searchText.trim() || reorderOnly || !!designationFilter;
+  const emptyMessage = hasFilters ? "No antibodies match these filters." : "No antibodies yet.";
 
   // Helper to render a single antibody card with dynamic grid positioning
   const renderCard = (row: typeof inventoryRows[0]) => {
@@ -1009,6 +1048,14 @@ export default function InventoryPage() {
       <div className="page-header">
         <h1>Inventory</h1>
         <div className="filters">
+          <input
+            type="search"
+            className="inventory-search"
+            placeholder="Search antibodies..."
+            aria-label="Search antibodies"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
           <ViewToggle view={view} onChange={setView} />
           {user?.role === "super_admin" && labs.length > 0 && (
             <select
@@ -1031,6 +1078,14 @@ export default function InventoryPage() {
             <option value="asr">ASR</option>
             <option value="ivd">IVD</option>
           </select>
+          <button
+            type="button"
+            className={`btn-chip ${reorderOnly ? "btn-chip-danger" : "btn-chip-secondary"}`}
+            aria-pressed={reorderOnly}
+            onClick={() => setReorderOnly(!reorderOnly)}
+          >
+            Needs reorder
+          </button>
           {canEdit && (
             <button className="btn-chip btn-chip-primary" onClick={() => setShowAbForm(!showAbForm)}>
               {showAbForm ? "Cancel" : "+ New Antibody"}
@@ -1075,7 +1130,7 @@ export default function InventoryPage() {
         <div className="inventory-grid stagger-reveal">
           {cardRows.map((row) => renderCard(row))}
           {inventoryRows.length === 0 && (
-            <p className="empty">No antibodies yet.</p>
+            <p className="empty">{emptyMessage}</p>
           )}
         </div>
       )}
@@ -1083,7 +1138,7 @@ export default function InventoryPage() {
       {/* ── List/table view ── */}
       {view === "list" && (
         inventoryRows.length === 0 ? (
-          <p className="empty">No antibodies yet.</p>
+          <p className="empty">{emptyMessage}</p>
         ) : (
           <table className="search-results-table">
             <thead>

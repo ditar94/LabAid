@@ -128,26 +128,25 @@ export default function PrivacyContent() {
         <h2>4. Data Storage and Security</h2>
 
         <h3>4.1 Hosting and Infrastructure</h3>
-        <p>
-          All data is hosted on Google Cloud Platform (GCP) in the US-CENTRAL1 region. Our
-          infrastructure includes:
-        </p>
+        <p>Our infrastructure includes:</p>
         <ul>
-          <li>Google Cloud Run for application compute.</li>
-          <li>Google Cloud SQL for the PostgreSQL database.</li>
-          <li>Google Cloud Storage (GCS) for uploaded documents.</li>
+          <li>
+            Render for application compute, the web application, and the PostgreSQL database, in
+            Render's US East (Ohio) region.
+          </li>
+          <li>
+            Cloudflare R2 for uploaded documents, stored in Cloudflare's Eastern North America
+            location.
+          </li>
         </ul>
-        <p>
-          All data processing occurs within the United States. We do not transfer data
-          internationally.
-        </p>
+        <p>All Service data is stored in North America.</p>
 
         <h3>4.2 Security Measures</h3>
         <p>We implement the following security measures to protect your data:</p>
         <ul>
           <li>
-            <strong>Encryption at rest</strong> — all data stored in Cloud SQL, Cloud Storage, and
-            backups is encrypted at rest using GCP's default encryption.
+            <strong>Encryption at rest</strong> — the database, uploaded documents, and backups are
+            encrypted at rest by our hosting providers (Render and Cloudflare).
           </li>
           <li>
             <strong>Encryption in transit</strong> — all data transmitted between your browser and
@@ -209,8 +208,12 @@ export default function PrivacyContent() {
         <p>We use a limited number of third-party services to operate LabAid:</p>
         <ul>
           <li>
-            <strong>Google Cloud Platform</strong> — hosting, database, file storage, and
-            infrastructure. All Service data is stored on GCP infrastructure.
+            <strong>Render</strong> — application hosting and database. All Service data except
+            uploaded documents is stored on Render infrastructure.
+          </li>
+          <li>
+            <strong>Cloudflare</strong> — uploaded document storage (R2) and DNS. Uploaded documents
+            (e.g. QC files) are stored in Cloudflare R2.
           </li>
           <li>
             <strong>Stripe</strong> — payment processing for subscriptions and billing. Stripe

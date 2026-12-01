@@ -7,11 +7,11 @@ with staggered creation dates, multiple lot cycles per antibody, QC docs,
 and realistic vial open/deplete patterns over ~24 months.
 
 Prerequisites:
-  1. Cloud SQL Auth Proxy running:
-       cloud-sql-proxy labaid-prod:us-central1:labaid-db-nonprod --port=5433
+  1. Copy the staging database's external connection string from its
+     Connect page in the Render dashboard (never commit it).
 
-  2. Run with DATABASE_URL pointing to the beta database:
-       DATABASE_URL="postgresql://labaid_migrate:<password>@127.0.0.1:5433/labaid" \\
+  2. Run with DATABASE_URL pointing to the staging database:
+       DATABASE_URL="$EXTERNAL_DATABASE_URL" \\
          python3 scripts/seed_beta_history.py
 
   3. To undo all seed data:
@@ -23,7 +23,7 @@ import os
 import random
 import sys
 from datetime import date, datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import List, Optional
 from uuid import uuid4
 
 # Reproducible randomness
@@ -730,7 +730,7 @@ def do_seed(cur):
     # ── Summary ─────────────────────────────────────────────────────────
 
     print(f"\n{'='*60}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"  Antibodies:  {len(ANTIBODIES)}")
     print(f"  Lots:        {stats['lots']}")
     print(f"  Vials:       {stats['vials']}")

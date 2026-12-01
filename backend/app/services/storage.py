@@ -76,23 +76,3 @@ def ensure_temporary_storage_capacity(db: Session, unit: StorageUnit, required_c
     # Update unit dimensions
     unit.rows = size
     unit.cols = size
-
-
-def get_next_empty_cell(db: Session, unit: StorageUnit) -> StorageCell | None:
-    """Get the next empty cell in a storage unit (row-major order)."""
-    occupied_cells = {c.id for c in unit.cells if c.vial is not None}
-
-    for cell in sorted(unit.cells, key=lambda c: (c.row, c.col)):
-        if cell.id not in occupied_cells and cell.vial is None:
-            return cell
-
-    return None
-
-
-def count_vials_in_temp_storage(db: Session, lab_id: UUID) -> int:
-    """Count the number of vials currently in temporary storage for a lab."""
-    unit = get_temporary_storage(db, lab_id)
-    if not unit:
-        return 0
-
-    return sum(1 for cell in unit.cells if cell.vial is not None)

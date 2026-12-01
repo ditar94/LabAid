@@ -1,0 +1,123 @@
+# LabAid architecture
+
+This is a map of the codebase for engineers new to LabAid. It covers how a request moves through the system, the mechanisms that span every feature, and where each piece of logic lives. For running the app locally, see the [README](../README.md). For coding standards and the review process, see [ENGINEERING.md](ENGINEERING.md).
+
+## What LabAid does
+
+LabAid tracks reagent inventory for flow cytometry labs. A lab registers **antibodies** (a target plus a fluorochrome, such as CD45 FITC), receives **lots** of each antibody from a vendor, and tracks each physical **vial** from receipt through opening to depletion. Vials sit in **storage units** (fridges and boxes laid out as grids of cells). Labs can also prepare **cocktails**, which are mixes of several antibodies with their own lots and expiry dates. Every change is written to an immutable **audit log**, which labs rely on for compliance.
+
+LabAid is multi-tenant. Many labs share one deployment and one database, and each lab must only ever see its own data.
+
+## Repository layout
+
+```
+backend/            FastAPI application
+  app/
+    main.py         App setup: logging, middleware, router registration
+    core/           Settings, database session, password and JWT helpers, in-process caches
+    middleware/     Authentication dependencies (get_current_user, require_role)
+    models/         SQLAlchemy models, one table per class
+    schemas/        Pydantic request and response models
+    routers/        HTTP endpoints, one file per area (lots, vials, storage...)
+    services/       Business logic, called by routers
+  alembic/          Database migrations
+  tests/            pytest suite (runs against in-memory SQLite)
+  scripts/          Maintenance scripts (vendor catalog sync)
+frontend/           React + TypeScript single-page app (Vite)
+  src/
+    api/            Axios client and TypeScript types mirroring the API schemas
+    context/        App-wide state: auth, shared reference data, toasts
+    pages/          One component per route
+    components/     Reusable UI pieces; components/storage/ holds the storage grid
+    hooks/          Shared stateful logic (vial actions, moving vials, view preferences)
+    utils/          Pure helpers (formatting, normalization, lot actions)
+e2e/                Playwright smoke tests run against staging before each production release
+docs/               Operational and policy documents
+scripts/            Database setup, seeding and restore drills
+```
+
+## How a request flows
+
+1. The browser calls `/api/...` with the session cookie (or a `Bearer` token for API clients).
+2. Middleware in `main.py` runs in this order, outermost first. Starlette runs the middleware added *last* first:
+   - **CORS** allows only the configured frontend origins.
+   - **LabSuspensionMiddleware** blocks writes (anything but GET, HEAD and OPTIONS) for labs whose subscription has lapsed, so a suspended lab can still read and export its data. Lab status is cached for 60 seconds (`core/cache.py`), and Stripe is checked again before a lab is actually blocked.
+   - **SlidingWindowMiddleware** issues a fresh session cookie once half the token lifetime has passed, so active users stay signed in. It reloads the user's role and lab from the database, so role changes take effect at the next refresh.
+   - **SecurityHeadersMiddleware** adds security headers and cache rules to every response.
+3. FastAPI routes the request to a function in `routers/`. Its dependencies do the authentication:
+   - `get_current_user` (`middleware/auth.py`) decodes the JWT, loads the user, and rejects inactive users and expired demo sessions.
+   - `require_role(...)` additionally restricts an endpoint to certain roles.
+4. The router validates input with a Pydantic schema, then calls a function in `services/` for anything beyond simple reads.
+5. The service changes models and calls `log_audit()`. The session is committed either by the router or by the service itself (several `vial_service` functions commit their own changes), and the router returns a response schema.
+
+## Cross-cutting mechanisms
+
+### Every query is scoped by lab
+
+Every query on lab-owned data filters by `lab_id == current_user.lab_id`. The lab always comes from the authenticated user (via the JWT), never from the request body or query string. A record from another lab gets a 404, so its existence isn't revealed. `backend/tests/test_tenant_isolation.py` checks this across the main endpoints, so add new lab-scoped endpoints there.
+
+Super admins have no lab of their own. Some read endpoints skip the lab filter for them, for example `if current_user.role != UserRole.SUPER_ADMIN`.
+
+### Impersonation
+
+A super admin can act inside a customer's lab for support. The JWT then carries `impersonating: true` and the target `lab_id`. `get_current_user` expunges the user from the session before overriding `user.lab_id`. Without that step, SQLAlchemy would write the impersonated lab onto the super admin's own row at the next flush. `is_support(user)` reports whether the current action is impersonated, so audit entries can be marked as support actions.
+
+### Every mutation is audited
+
+`services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`.
+
+### Roles
+
+`UserRole` in `models/models.py` defines five roles, from most to least access:
+
+| Role | Can |
+|---|---|
+| `super_admin` | Manage all labs, billing and support. Can impersonate any lab |
+| `lab_admin` | Manage their lab's users, settings and inventory |
+| `supervisor` | Approve QC, correct vial records, manage inventory |
+| `tech` | Receive, open and deplete vials |
+| `read_only` | View only |
+
+### Lab settings gate features
+
+`Lab.settings` is a JSON column of per-lab feature switches. For example, `storage_enabled` turns the storage grid on or off, and `sso_enabled` turns single sign-on on or off. Check the relevant setting before adding UI or endpoints for a gated feature.
+
+## Core domain flows
+
+**Receiving.** `vial_service.receive_vials()` creates one `Vial` per physical tube and places each in an empty cell of the chosen storage unit. If no unit is chosen, vials go to the lab's *temporary storage*, a hidden unit that grows automatically (`services/storage.py`), so every vial always has a location.
+
+**QC.** A new lot starts with `qc_status = pending`. Opening a vial from a lot that isn't approved is refused with a 409. Any role allowed to open vials (tech and above) can override this by passing `force`. The override is recorded in the vial's audit entry as a QC override note.
+
+**Opening and depleting.** `open_vial()` requires the user to select the exact grid cell the vial is in. This guards against picking up the wrong tube. Opening frees the cell and starts the open-vial expiry clock. `deplete_vial()` ends a vial's life. `correct_vial()` lets a supervisor reverse a mistaken open or deplete, and it is audited like any other change.
+
+**Scanning.** `routers/scan.py` resolves a scanned barcode to a lot, a cocktail lot or a new product. It understands Sysmex QR codes (`services/barcode_parser.py`) and GS1 DataMatrix codes (`services/gs1_parser.py`), and it can enrich unknown products from the FDA GUDID database (`services/gudid_client.py`) and the shared vendor catalog (`services/vendor_catalog_service.py`).
+
+**Cocktails.** A `CocktailRecipe` lists component antibodies. A `CocktailLot` records which source lots went into one preparation (`CocktailLotSource`) and has its own expiry and QC. The logic lives in `services/cocktail_service.py`.
+
+**Documents.** QC certificates and similar files are attached to lots (`LotDocument`) and cocktail lots (`CocktailLotDocument`). Files go to object storage (`services/object_storage.py`), or to a local `uploads/` folder in development. Deleting a document is soft: it can be restored, and it is purged later by an admin job.
+
+**Billing.** Labs start on a trial. `services/stripe_service.py` and `routers/stripe_webhook.py` keep `Lab.billing_status` in sync with Stripe, and webhooks are de-duplicated through `StripeEvent`. A lapsed subscription makes the lab read-only (see LabSuspensionMiddleware above).
+
+**Demo labs.** `services/demo_service.py` seeds sandbox labs with realistic history for prospects. `routers/demo.py` hands them out and resets them.
+
+## Authentication
+
+- **Password login** (`routers/auth.py`): bcrypt hashes, a JWT in an HttpOnly cookie, and login rate limiting via slowapi. New users get an invite link to set their password. Resets use single-use tokens.
+- **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts.
+- **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs.
+
+## Frontend
+
+The SPA in `frontend/src` talks only to `/api`. `context/AuthContext.tsx` holds the signed-in user and lab settings. `context/SharedDataContext.tsx` caches reference data that most pages need, such as storage units and fluorochromes. Server data is fetched with TanStack Query. Pages are lazily loaded in `App.tsx`. Most styling lives in `App.css`. Search it before adding a new rule, since many components share classes.
+
+## Testing
+
+`backend/tests` runs against in-memory SQLite with fixtures in `conftest.py` (`lab`, `admin_user`, `auth_headers`, and so on). Run it with:
+
+```bash
+SECRET_KEY=test-secret-key DATABASE_URL="sqlite://" .venv/bin/python -m pytest
+```
+
+PostgreSQL-only behavior is not covered by these tests. Check it against the Docker database. The frontend is checked with `npx tsc --noEmit -p tsconfig.app.json`.
+
+`e2e/` holds browser smoke tests (Playwright) for a deployed environment. Each run signs up a new lab, so they never run against production. The release pipeline runs them against staging, and a release reaches production only after they pass; see [ENGINEERING.md](ENGINEERING.md#release-pipeline). `e2e/README.md` explains how to run them locally.

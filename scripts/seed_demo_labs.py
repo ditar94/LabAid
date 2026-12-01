@@ -3,11 +3,11 @@
 Provision demo labs for the self-service demo system.
 
 Prerequisites:
-  1. Cloud SQL Auth Proxy running (for remote databases):
-       cloud-sql-proxy labaid-prod:us-central1:labaid-db-nonprod --port=5433
+  1. For a Render database, copy its external connection string from the
+     database's Connect page in the Render dashboard (never commit it).
 
   2. Run with DATABASE_URL pointing to the target database:
-       DATABASE_URL="postgresql://labaid_migrate:<password>@127.0.0.1:5433/labaid" \
+       DATABASE_URL="$EXTERNAL_DATABASE_URL" \
          python3 scripts/seed_demo_labs.py --count 5
 
   3. To delete all demo labs and their data:

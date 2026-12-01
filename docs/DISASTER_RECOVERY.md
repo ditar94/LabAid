@@ -2,127 +2,64 @@
 
 > Last verified: _not yet tested — run the restore test procedure below and record the date here._
 
+LabAid runs on Render (`render.yaml`) with uploaded documents in Cloudflare R2. This playbook covers restoring the database and documents.
+
 ## RPO / RTO Targets
 
 | Metric | Target | Current Capability |
 |--------|--------|--------------------|
-| **RPO** (max data loss) | 15 minutes | 14-day PITR with WAL archiving (continuous) |
-| **RTO** (max downtime) | 4 hours | Cloud SQL restore ~20 min, Cloud Run redeploy ~5 min |
+| **RPO** (max data loss) | 15 minutes | Render point-in-time recovery (continuous; restores can't target the last 10 minutes) |
+| **RTO** (max downtime) | 4 hours | New database from PITR plus a `DATABASE_URL` switch and redeploy |
 
 ## Backup Configuration
 
-### Database (Cloud SQL)
+### Database (Render Postgres)
 
-- **Production instance**: `labaid-db-prod` (PostgreSQL 16, `us-central1`, HA REGIONAL)
-- **Nonprod instance**: `labaid-db-nonprod` (PostgreSQL 16, `us-central1`, ZONAL)
-- **Databases**: `labaid` (prod, on `labaid-db-prod`), `labaid_beta` (on `labaid-db-nonprod`)
-- **Automated backups**: Daily at 03:00 UTC
-- **Retention**: 14 most recent backups
-- **Point-in-time recovery (PITR)**: Enabled, 14-day WAL retention
-- **Transaction log storage**: Cloud Storage (external to instance)
-- **Maintenance window**: Sunday 04:00 UTC
-- **Deletion protection**: Enabled
+- **Production**: `labaid-db` (PostgreSQL 16, Basic 256 MB, Ohio)
+- **Staging**: `labaid-db-staging` (same plan, separate database)
+- **Point-in-time recovery (PITR)**: on for all paid Render databases. The window is the past 3 days on a Hobby workspace and the past 7 days on Pro or higher.
+- **Logical backups**: Render no longer makes daily ones. Create an export on demand from the database's **Recovery** page (kept 7 days, downloaded as a `.dir.tar.gz` directory-format dump), or run `pg_dump` against the external connection string.
 
-### Document Storage (GCS)
+Take a logical export (or `pg_dump`) before any risky migration or data change, and keep a copy outside Render if the window above is too short.
 
-- **Bucket**: `gs://labaid-documents-prod` (`us-central1`)
-- **Versioning**: Enabled (previous versions recoverable)
-- **Soft delete**: 7-day retention (deleted objects recoverable for 7 days)
-- **Lifecycle**: Objects move to Nearline storage after 365 days
-- **Uniform bucket-level access**: Enabled
+### Document Storage (Cloudflare R2)
 
-### Pre-Deploy Backups
-
-The CI/CD pipeline creates an on-demand Cloud SQL backup before every production deployment (see `.github/workflows/deploy.yml`, `prod-backend` job).
+- **Buckets**: `labaid-documents` (production), `labaid-documents-staging`
+- **No versioning or soft delete**: R2 doesn't keep old versions, so a deleted or overwritten object can't be recovered from R2 itself.
+- **Bucket locks** (optional): a lock rule on a prefix blocks deletes and overwrites for a set period. Consider one for production documents if accidental deletion becomes a concern.
+- Documents are referenced by rows in the `documents` table, so a database restore without the matching files leaves broken links (and the reverse).
 
 ---
 
 ## Restore Procedures
 
-### Scenario 1: Restore database to a point in time
+### Scenario 1: Restore the database to a point in time
 
 Use this when data was corrupted or accidentally deleted and you know approximately when.
 
-```bash
-# 1. Identify the target timestamp (UTC)
-TARGET="2026-02-15T02:00:00.000Z"
+1. In the Render dashboard, open `labaid-db`, then **Recovery**, then **Restore database**.
+2. Pick the target time (UTC). Render creates a **new** database instance with the data as of that time. The original is untouched.
+3. Connect to the new instance with its external connection string and run the validation queries below.
+4. If it looks right, choose one:
+   - **Copy back selected rows** (preferred for production): export the affected tables from the restored instance and import them into `labaid-db`. Nothing about the services changes.
+   - **Swap to the restored instance**: a database URL changed only in the dashboard is reverted by the next Blueprint sync, because `render.yaml` binds it to `labaid-db` by name. So, in this order: (1) take a logical export of `labaid-db`; (2) in `render.yaml`, change every `fromDatabase: name: labaid-db` to the restored instance's name and add that database under `databases:`; (3) remove the old `labaid-db` entry only once the swap is verified, because removing it from the Blueprint can delete it; (4) merge through the normal approved release so Render re-syncs; (5) change the host in the hand-entered `DATABASE_URL` (`labaid_app`) to the restored instance's internal host.
+5. Delete the temporary instance once you're done with it.
 
-# 2. Restore to a new temporary instance
-gcloud sql instances clone labaid-db-prod labaid-db-restore \
-  --point-in-time="$TARGET" \
-  --project=labaid-prod
+### Scenario 2: Restore from a logical export
 
-# 3. Verify the restored data (connect via Cloud SQL Proxy)
-cloud-sql-proxy labaid-prod:us-central1:labaid-db-restore &
-psql "host=127.0.0.1 port=5433 user=labaid_readonly dbname=labaid sslmode=disable"
+1. Download the export from the database's **Recovery** page (or use your own `pg_dump` file).
+2. Create a new Render database (or use an empty one). For a Render export, extract it first (`tar -xzf <export>.dir.tar.gz`) and restore the directory with `pg_restore -Fd --no-owner --dbname "$TARGET_URL" <extracted dir>`. For your own custom-format `pg_dump` file, use `pg_restore --no-owner --dbname "$TARGET_URL" <file>`.
+3. Validate and promote as in Scenario 1, step 4.
 
-# 4. Run validation queries (see below)
+### Scenario 3: Deleted documents
 
-# 5. If data looks good, promote the restore:
-#    Option A: Export/import specific tables
-#    Option B: Update DATABASE_URL secret to point to restored instance
+R2 has no undelete. Recover from whatever copy exists outside R2 (the lab's original file, or a separate backup if one was set up), and re-upload it through the app so the `documents` row and the object match.
 
-# 6. Clean up temporary instance when done
-gcloud sql instances delete labaid-db-restore --project=labaid-prod
-```
+### Scenario 4: Full outage of the web service
 
-### Scenario 2: Restore from a daily backup
-
-Use this when the entire database needs to be rolled back to a daily snapshot.
-
-```bash
-# 1. List available backups
-gcloud sql backups list --instance=labaid-db-prod --project=labaid-prod
-
-# 2. Note the backup ID from the list
-BACKUP_ID="1707955200000"
-
-# 3. Restore to a new instance
-gcloud sql instances clone labaid-db-prod labaid-db-restore \
-  --backup-id="$BACKUP_ID" \
-  --project=labaid-prod
-
-# 4. Verify and promote (same as Scenario 1, steps 3-6)
-```
-
-### Scenario 3: Restore deleted documents from GCS
-
-```bash
-# 1. List object versions (including deleted)
-gcloud storage ls --all-versions "gs://labaid-documents-prod/path/to/file"
-
-# 2. Restore a specific version
-gcloud storage cp "gs://labaid-documents-prod/path/to/file#VERSION_NUMBER" \
-  "gs://labaid-documents-prod/path/to/file"
-
-# 3. Or restore all soft-deleted objects in a prefix
-gcloud storage ls --soft-deleted "gs://labaid-documents-prod/prefix/"
-gcloud storage restore "gs://labaid-documents-prod/prefix/**"
-```
-
-### Scenario 4: Full disaster (instance destroyed)
-
-```bash
-# 1. Create a new Cloud SQL instance (or use Terraform)
-cd terraform && terraform apply -var-file=environments/prod.tfvars
-
-# 2. Restore from the most recent backup
-gcloud sql backups list --instance=labaid-db-prod --project=labaid-prod
-gcloud sql backups restore BACKUP_ID \
-  --restore-instance=labaid-db-prod \
-  --project=labaid-prod
-
-# 3. Verify DATABASE_URL secret still points to correct instance
-gcloud secrets versions access latest --secret=DATABASE_URL --project=labaid-prod
-
-# 4. Redeploy backend (picks up the restored database)
-gcloud run deploy labaid-backend \
-  --image us-central1-docker.pkg.dev/labaid-prod/labaid/backend:latest \
-  --region us-central1 \
-  --project labaid-prod
-
-# 5. Run validation queries
-```
+1. Check the `labaid` service's **Events** and **Logs** in Render.
+2. Roll back from the service's **Events** page: pick the last good deploy and click **Rollback**. **Caveat:** if the bad deploy ran a migration, the older image fails at start (`alembic upgrade head` can't find the newer revision in its code), so a rollback won't work. Fix forward on `beta` instead, or restore the database first (Scenario 1).
+3. If Render itself is down, check status.render.com. The Blueprint (`render.yaml`) can recreate every service in a new Render workspace; secrets marked `sync: false` must be re-entered.
 
 ---
 
@@ -172,72 +109,28 @@ SELECT status, COUNT(*) FROM vials GROUP BY status;
 
 ## Restore Test Procedure
 
-Run quarterly. Record results below. An automated script is available at `scripts/restore_drill.sh` — it performs steps 1-5 and outputs results for the test history table.
+Run quarterly. Record results below.
 
-1. Create a PITR clone: `gcloud sql instances clone labaid-db-prod labaid-db-test-restore --point-in-time="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --project=labaid-prod`
-2. Connect to the clone via Cloud SQL Proxy
+1. Restore `labaid-db` to a recent time as a new instance (Scenario 1, steps 1–2)
+2. Connect to it with its external connection string
 3. Run all validation queries above
-4. Verify row counts match production
-5. Delete the test clone: `gcloud sql instances delete labaid-db-test-restore --project=labaid-prod`
+4. Verify row counts roughly match production
+5. Delete the test instance
 6. Record the result below
 
 ### Test History
 
 | Date | Type | Result | Notes |
 |------|------|--------|-------|
-| _TBD_ | PITR clone | _pending_ | First test |
+| _TBD_ | PITR restore | _pending_ | First test on Render |
 
 ---
 
-## Terraform Safety Rules for Stateful Resources
+## Lessons from past incidents
 
-Cloud SQL instances, databases, and other stateful resources require special care in Terraform. Violating these rules can cause **permanent data loss**.
+**Beta database lost (2026-02-16, Google Cloud era).** Renaming the infrastructure resource that held the beta database made the tool delete it and create an empty one; all beta data was lost. The lesson still applies on Render: never rename or remove a database in `render.yaml` without first exporting it, and review what a Blueprint sync will create or delete before applying it.
 
-### Incident: Beta database lost (2026-02-16)
-
-The original `labaid-db` instance (containing all beta data) was destroyed when Terraform resource keys were changed from `google_sql_database_instance.main` to `google_sql_database_instance.nonprod`. Terraform interpreted this as "delete old resource, create new one" — even though `deletion_protection = true` was set. The protection was likely disabled temporarily during troubleshooting to unblock the apply.
-
-**Root cause**: Renaming a Terraform resource key without running `terraform state mv` first.
-
-**Data lost**: All beta users, labs, antibodies, lots, vials, and audit history.
-
-### Prevention
-
-**Always use `scripts/tf-apply.sh` instead of raw `terraform apply`.** The wrapper runs `terraform plan`, parses the JSON output, and blocks apply if any Cloud SQL instance, database, user, or storage bucket would be destroyed or replaced. This is the single most effective safeguard against accidental data loss from Terraform.
-
-```bash
-./scripts/tf-apply.sh beta.tfvars        # beta (default)
-./scripts/tf-apply.sh prod.tfvars        # production
-./scripts/tf-apply.sh staging.tfvars     # staging
-```
-
-PRs with Terraform changes also run a CI safety check (`.github/workflows/ci.yml` → `terraform-validate` job).
-
-### Rules
-
-1. **NEVER change a Terraform resource key for a stateful resource.** Changing `google_sql_database_instance.main` to `google_sql_database_instance.nonprod` tells Terraform to destroy the old and create a new one. Instead, use:
-   ```bash
-   terraform state mv google_sql_database_instance.main google_sql_database_instance.nonprod
-   ```
-
-2. **NEVER change the `name` of a Cloud SQL instance.** Cloud SQL does not support renaming. Changing the name forces a destroy+create, which deletes all data. If you need a different name, create a new instance, migrate data, then decommission the old one.
-
-3. **NEVER set `deletion_protection = false` to unblock a Terraform apply.** If Terraform wants to destroy a database instance and deletion protection is blocking it, that protection is working correctly. Stop and figure out why Terraform wants to destroy it (usually a resource key or name change).
-
-4. **Always run `terraform plan` and review the output before `terraform apply`.** If the plan shows `destroy` on any Cloud SQL instance or database, **STOP**. Do not proceed.
-
-5. **Before any major infrastructure change, export the database:**
-   ```bash
-   gcloud sql export sql labaid-db-prod gs://labaid-tfstate/pre-migration-backup.sql \
-     --database=labaid --project=labaid-prod
-   ```
-
-6. **After restoring a backup, re-set database user passwords.** Restoring a backup reverts the PostgreSQL user catalog to the backup's state, which may have different passwords than what's stored in Secret Manager. Run:
-   ```bash
-   # Extract passwords from secrets and re-apply to the instance
-   gcloud sql users set-password labaid_app --instance=INSTANCE --password='PASSWORD_FROM_SECRET'
-   gcloud sql users set-password labaid_migrate --instance=INSTANCE --password='PASSWORD_FROM_SECRET'
-   ```
+**Restored databases and passwords.** A restored instance gets a new connection string. If you swap to it, the Blueprint updates `DATABASE_URL_MIGRATE` (it uses `fromDatabase`), but `DATABASE_URL` is entered by hand: change its host to the new instance's internal host. The restore copies the `labaid_app` role and its password.
 
 ---
 
