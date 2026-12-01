@@ -89,13 +89,13 @@ export default function DashboardPage() {
     enabled: !!selectedLab,
   });
 
-  const { data: tempSummary } = useQuery({
+  const { data: tempSummary, isSuccess: tempLoaded } = useQuery({
     queryKey: ["temp-storage", "summary", selectedLab],
     queryFn: () => api.get<TempStorageSummary>("/storage/temp-storage/summary", { params: labParams }).then(r => r.data),
     enabled: !!selectedLab,
   });
 
-  const { data: allRequests = [] } = useQuery({
+  const { data: allRequests = [], isSuccess: requestsLoaded } = useQuery({
     queryKey: ["lot-requests", selectedLab],
     queryFn: () => api.get<LotRequest[]>("/lot-requests/").then(r => r.data),
     enabled: !!selectedLab && !!isSupervisorPlus,
@@ -347,10 +347,11 @@ export default function DashboardPage() {
   const mostUrgentCard = (["requests", "low", "expiring", "pending", "temp"] as const)
     .find((key) => cards.some((c) => c.key === key && c.count > 0));
   useEffect(() => {
-    if (autoOpenedRef.current || !abLoaded || !lotsLoaded || !lowStockLoaded) return;
+    const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded && (!isSupervisorPlus || requestsLoaded);
+    if (autoOpenedRef.current || !loaded) return;
     autoOpenedRef.current = true;
     if (mostUrgentCard) setSelectedCard(mostUrgentCard);
-  }, [abLoaded, lotsLoaded, lowStockLoaded, mostUrgentCard]);
+  }, [abLoaded, lotsLoaded, lowStockLoaded, tempLoaded, requestsLoaded, isSupervisorPlus, mostUrgentCard]);
 
   const navigateToInventory = (antibodyId: string) => {
     const params = new URLSearchParams();
