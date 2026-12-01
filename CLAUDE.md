@@ -7,7 +7,7 @@ Flow cytometry lab inventory system. Multi-tenant SaaS.
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL + Alembic migrations
 - **Frontend**: React 19 + TypeScript + Vite (single `App.css` for styles)
 - **Infra**: Render (`render.yaml`: one Docker service from the root `Dockerfile` serving API + built frontend, managed Postgres, weekly cron) with uploads in Cloudflare R2.
-- **CI/CD**: GitHub Actions runs tests and builds the Docker image. Render auto-deploys staging from `beta` and production from `main`; the `sync-main` job in `deploy.yml` (manual approval) moves `main` to `beta`. Docs-only pushes run `docs-sync.yml`.
+- **CI/CD**: A merge to `beta` ships to production with no manual step. `deploy.yml` runs tests and the Docker build; Render deploys staging from `beta`; the Playwright smoke tests in `e2e/` run against staging; `sync-main` then moves `main` to the tested commit (Render deploys production from `main`); `verify-production` checks production's `/api/health` and, on failure, rolls `main` back and opens an issue. Docs-only pushes run `docs-sync.yml`.
 
 ## Local Dev
 

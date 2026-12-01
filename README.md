@@ -17,7 +17,7 @@ Full-stack web application for Flow Cytometry labs to track antibody inventory, 
 | Staging | `beta` | labaid-staging.onrender.com | console | labaid-db-staging |
 | Production | `main` | labaid.io | resend | labaid-db |
 
-**Deploy flow**: Push to `beta` -> tests + Docker build (auto) -> Render deploys staging (auto) -> promote to production (approval) -> `main` moves to the approved commit -> Render deploys production.
+**Deploy flow** (fully automatic): merge to `beta` -> tests + Docker build -> Render deploys staging -> Playwright smoke tests against staging (`e2e/`) -> `main` moves to the tested commit -> Render deploys production -> production health check, which on failure rolls `main` back to the previous release and opens a GitHub issue.
 
 ## Getting Started
 
@@ -272,7 +272,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - Extracted modules (StorageGridPanel, MovePanel, AntibodyForm, LotRegistrationForm, LotStorageDrilldown)
 
 ### Infrastructure
-- GitHub Actions CI/CD (tests and Docker build, with an approval gate before production)
+- GitHub Actions CI/CD (tests, Docker build and browser smoke tests on staging gate an automatic production release, with a health check and automatic rollback)
 - Staging (from `beta`) and production (from `main`) on Render, each with its own database
 - Render Blueprint (`render.yaml`) describes every service, database and cron job
 - Uploaded documents in Cloudflare R2; SSO client secrets encrypted in the database

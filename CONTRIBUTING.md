@@ -51,15 +51,15 @@ cd frontend && npx tsc --noEmit -p tsconfig.app.json
 | Branch | Purpose |
 |--------|---------|
 | `beta` | Active development — all work happens here |
-| `main` | Mirror of production — auto-synced after prod deploy, never push directly |
+| `main` | Mirror of production — moved by the deploy pipeline after staging smoke tests pass, never push directly |
 
 ### Daily Workflow
 
 1. Test changes locally with `docker compose up`
 2. Open a PR into `beta`. CI (`ci.yml`) runs tests, typecheck, lint, the Docker build and a secret scan
-3. Merging into `beta` runs `deploy.yml` and Render auto-deploys staging (labaid-staging.onrender.com)
-4. Approve **production** in GitHub Actions. The `sync-main` job force-pushes the approved commit to `main`
-5. Render auto-deploys production (labaid.io) from `main`
+3. Merging into `beta` runs `deploy.yml`. Render deploys staging, and the smoke tests in `e2e/` run against it
+4. When they pass, `main` moves to the tested commit and Render deploys it to labaid.io. There is no manual approval
+5. The pipeline checks production's health and rolls back automatically, opening a GitHub issue, if it fails
 
 ### Versioning
 
@@ -67,14 +67,16 @@ The app version is in `frontend/package.json`. Bump it on `beta` when you're rea
 
 ## CI/CD Pipeline
 
-| Stage | What happens | Trigger |
-|-------|-------------|---------|
-| Tests | Backend pytest (with migration checks) + frontend typecheck | Auto on push to `beta` |
-| Docker build | Builds the production image from the root `Dockerfile` | Auto (parallel with tests) |
-| Staging | Render deploys `beta` to labaid-staging.onrender.com | Auto (Render watches `beta`) |
-| Production | `sync-main` moves `main` to the approved commit; Render deploys labaid.io | Manual approval in GitHub Actions |
+Everything after the merge into `beta` is automatic. See [docs/ENGINEERING.md](docs/ENGINEERING.md#release-pipeline) for details.
 
-PRs run `ci.yml` as a safety check. Docs-only pushes run `docs-sync.yml`.
+| Stage | What happens |
+|-------|-------------|
+| Tests | Backend pytest, migration checks, frontend typecheck, Docker build |
+| Staging | Render deploys `beta`; Playwright smoke tests run against it once it serves the commit |
+| Production | `main` moves to the tested commit and Render deploys it; the release is tagged |
+| Verify | Production health check; on failure `main` is rolled back and a GitHub issue is opened |
+
+PRs run the full `ci.yml` checks (tests with a coverage floor, lint, security scans, typecheck). Docs-only pushes run `docs-sync.yml`.
 
 ## Environments
 
@@ -121,7 +123,7 @@ def upgrade():
 
 **Best practice for removing columns:**
 1. First deploy: Remove all code references to the column
-2. Verify on beta/staging that nothing breaks
+2. Wait until that release is live in production (the pipeline promotes it on its own, so there is no manual pause)
 3. Second deploy: Add migration with `# DESTRUCTIVE: acknowledged` to drop the column
 
 ## Infrastructure Rules
