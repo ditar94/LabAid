@@ -991,7 +991,7 @@ def _send_post_deletion_emails(admin_emails: list[str], lab_name: str):
         try:
             send_deletion_confirmation_email(email, lab_name, deleted_date)
         except Exception:
-            logger.warning("Failed to send deletion confirmation to %s", email)
+            logger.warning("Failed to send a deletion confirmation email")
 
 
 def _collect_admin_emails(db: Session, lab_id) -> list[str]:
@@ -1040,7 +1040,7 @@ def request_deletion(
         try:
             send_deletion_request_email(email, lab.name)
         except Exception:
-            logger.warning("Failed to send deletion request email to %s", email)
+            logger.warning("Failed to send deletion request email for lab %s", lab.id)
 
     logger.info("Deletion requested for lab %s (%s) by user %s", lab.name, lab_id, current_user.id)
     return {"detail": "Deletion request sent to lab administrators for confirmation"}
