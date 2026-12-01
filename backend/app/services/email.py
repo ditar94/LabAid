@@ -1,7 +1,4 @@
 import logging
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from urllib.parse import quote
 
 from app.core.config import settings
@@ -9,26 +6,15 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
-def _is_configured() -> bool:
-    return bool(settings.SMTP_HOST and settings.SMTP_FROM and settings.ADMIN_EMAIL)
-
-
 def _send(subject: str, html_body: str) -> None:
-    if not _is_configured():
+    """Send a support-ticket notification to the team's support inbox (ADMIN_EMAIL).
+
+    Uses the same backend as invites and resets, so production sends through
+    Resend and local or staging runs only log it.
+    """
+    if not settings.ADMIN_EMAIL:
         return
-    msg = MIMEMultipart("alternative")
-    msg["From"] = settings.SMTP_FROM
-    msg["To"] = settings.ADMIN_EMAIL
-    msg["Subject"] = subject
-    msg.attach(MIMEText(html_body, "html"))
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-            server.starttls()
-            if settings.SMTP_USER and settings.SMTP_PASSWORD:
-                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_FROM, settings.ADMIN_EMAIL, msg.as_string())
-    except Exception:
-        logger.exception("Failed to send email: %s", subject)
+    _send_invite_or_reset(settings.ADMIN_EMAIL, subject, html_body)
 
 
 def notify_new_ticket(lab_name: str, user_name: str, subject: str, message: str) -> None:
