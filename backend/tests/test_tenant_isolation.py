@@ -166,4 +166,23 @@ def test_token_with_forged_lab_id_is_rejected(client, admin_user, other_lab):
         "role": admin_user.role.value,
     })
     res = client.get("/api/antibodies/", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200
     assert str(other_lab["antibody"]) not in res.text
+
+
+def test_own_vial_cannot_be_opened_into_other_lab_cell(client, db, lab, headers, other_lab):
+    antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE")
+    lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=antibody.id, lot_number="A-1")
+    vial = Vial(id=uuid.uuid4(), lab_id=lab.id, lot_id=lot.id, status=VialStatus.SEALED)
+    db.add_all([antibody, lot, vial])
+    db.commit()
+
+    res = client.post(
+        f"/api/vials/{vial.id}/open?force=true",
+        headers=headers,
+        json={"cell_id": str(other_lab["cell"])},
+    )
+
+    assert res.status_code in (400, 403, 404), res.text
+    db.expire_all()
+    assert db.get(Vial, vial.id).status == VialStatus.SEALED
