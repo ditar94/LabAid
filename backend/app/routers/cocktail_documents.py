@@ -92,7 +92,7 @@ def upload_cocktail_lot_document(
         stored_path = key
     else:
         os.makedirs(UPLOAD_DIR, exist_ok=True)
-        stored_path = os.path.join(UPLOAD_DIR, f"cocktail_{lot.id}_{safe_filename}")
+        stored_path = os.path.join(UPLOAD_DIR, f"cocktail_{lot.id}_{doc_id}_{safe_filename}")
         with open(stored_path, "wb") as buffer:
             buffer.write(file_bytes)
 

@@ -167,7 +167,7 @@ def upload_lot_document(
     else:
         logger.warning("S3 not configured — writing to local filesystem (not suitable for production)")
         os.makedirs(UPLOAD_DIR, exist_ok=True)
-        stored_path = os.path.join(UPLOAD_DIR, f"{lot.id}_{safe_filename}")
+        stored_path = os.path.join(UPLOAD_DIR, f"{lot.id}_{doc_id}_{safe_filename}")
         with open(stored_path, "wb") as buffer:
             buffer.write(file_bytes)
 
