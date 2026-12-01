@@ -3,8 +3,10 @@ name: Copy data from Google Cloud to Render
 # One-time migration helper. Copies the production database (Cloud SQL) to the
 # Render database and uploaded documents (GCS) to Cloudflare R2, then checks
 # that every table's row count and every file match. Safe to run more than
-# once: each run replaces the Render data with a fresh copy. A run that fails
-# after the final-copy maintenance switch puts the Google Cloud site back online.
+# once before cutover: each run replaces the Render data with a fresh copy.
+# A successful final copy marks the Render database as cut over, and every later
+# run refuses to start, so data written on Render is never overwritten. A final
+# copy that fails or is cancelled puts the Google Cloud site back online.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   RENDER_DATABASE_URL   Render database "External Database URL"
@@ -67,24 +69,36 @@ jobs:
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
       - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: cloud-sql-proxy
 
       - name: Install tools
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq postgresql-client-16 rclone
-          curl -sSfLo cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
-          chmod +x cloud-sql-proxy
+
+      - name: Refuse to run after cutover
+        env:
+          TARGET_URL: ${{ secrets.RENDER_DATABASE_URL }}
+        run: |
+          MARKER=$(psql "$TARGET_URL" -Atc "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = current_database()")
+          if [ "$MARKER" = "labaid-cutover-complete" ]; then
+            echo "::error::The final copy already ran and Render is live. Copying again would overwrite data written on Render since then."
+            exit 1
+          fi
 
       - name: Put Google Cloud site into maintenance
         if: inputs.final_copy
         run: |
           gcloud run services update "$CLOUD_RUN_SERVICE" --ingress=internal \
             --region="$GCP_REGION" --project="$GCP_PROJECT"
+          # Let in-flight requests (60s Cloud Run timeout) finish before dumping.
+          sleep 70
 
       - name: Start Cloud SQL proxy
         run: |
           sudo mkdir -p /cloudsql && sudo chown "$USER" /cloudsql
-          ./cloud-sql-proxy --unix-socket /cloudsql "$CLOUD_SQL_INSTANCE" &
+          cloud-sql-proxy --unix-socket /cloudsql "$CLOUD_SQL_INSTANCE" &
           for i in $(seq 1 30); do
             [ -S "/cloudsql/$CLOUD_SQL_INSTANCE/.s.PGSQL.5432" ] && exit 0
             sleep 1
@@ -95,7 +109,6 @@ jobs:
         run: |
           SOURCE_URL=$(gcloud secrets versions access latest --secret=DATABASE_URL_MIGRATE --project="$GCP_PROJECT")
           echo "::add-mask::$SOURCE_URL"
-          echo "SOURCE_URL=$SOURCE_URL" >> "$GITHUB_ENV"
           pg_dump "$SOURCE_URL" --format=custom --no-owner --no-privileges --file=labaid.dump
           ls -lh labaid.dump
 
@@ -130,6 +143,8 @@ jobs:
             exit 1
           fi
           if [ "$FINAL_COPY" = "true" ]; then
+            SOURCE_URL=$(gcloud secrets versions access latest --secret=DATABASE_URL_MIGRATE --project="$GCP_PROJECT")
+            echo "::add-mask::$SOURCE_URL"
             count_rows "$SOURCE_URL" > source_counts.txt
             if ! diff -u source_counts.txt target_counts.txt; then
               echo "::error::Google Cloud changed after the dump even though it was in maintenance"
@@ -176,8 +191,17 @@ jobs:
           done
           echo "Restart the labaid service in Render for the new keys to take effect."
 
+      - name: Mark Render database as cut over
+        if: inputs.final_copy
+        env:
+          TARGET_URL: ${{ secrets.RENDER_DATABASE_URL }}
+        run: |
+          DB=$(psql "$TARGET_URL" -Atc "SELECT current_database()")
+          psql "$TARGET_URL" -c "COMMENT ON DATABASE \"$DB\" IS 'labaid-cutover-complete'"
+          echo "Final copy complete. Point labaid.io at Render now; this workflow will refuse to run again."
+
       - name: Take Google Cloud site out of maintenance after a failure
-        if: failure() && inputs.final_copy
+        if: (failure() || cancelled()) && inputs.final_copy
         run: |
           gcloud run services update "$CLOUD_RUN_SERVICE" --ingress=all \
             --region="$GCP_REGION" --project="$GCP_PROJECT"
