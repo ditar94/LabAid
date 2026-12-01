@@ -53,6 +53,7 @@ const BillingPage = lazy(() => import("./pages/BillingPage"));
 const GlobalSearchPage = lazy(() => import("./pages/GlobalSearchPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const CocktailsPage = lazy(() => import("./pages/CocktailsPage"));
+const OrdersPage = lazy(() => import("./pages/OrdersPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const DemoPage = lazy(() => import("./pages/DemoPage"));
@@ -132,6 +133,7 @@ function AppRoutes() {
           <Route path="/scan-search" element={<ScanSearchPage />} />
           <Route path="/storage" element={<StoragePage />} />
           <Route path="/cocktails" element={<CocktailsPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/users" element={<UsersPage />} />

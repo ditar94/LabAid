@@ -37,6 +37,7 @@ import {
   Play,
   CreditCard,
   BarChart3,
+  ShoppingCart,
   FileText,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
@@ -189,6 +190,12 @@ export default function Layout() {
     enabled: isSupervisor && hasLabContext,
     refetchInterval: 30_000,
   });
+  const { data: pendingOrderCount = 0 } = useQuery<number>({
+    queryKey: ["orders", "pending-count", selectedLab],
+    queryFn: () => api.get<{ count: number }>("/orders/pending-count").then((r) => r.data.count),
+    enabled: isSupervisor && hasLabContext,
+    refetchInterval: 30_000,
+  });
 
   // Prefetch primary data for a page on nav hover
   const prefetch = useCallback((queries: Array<{ queryKey: unknown[]; queryFn: () => Promise<unknown> }>) => {
@@ -287,6 +294,11 @@ export default function Layout() {
                   Storage
                 </NavLink>
               )}
+              <NavLink to="/orders" onClick={handleNavClick}>
+                <ShoppingCart className="nav-icon" />
+                Orders
+                {pendingOrderCount > 0 && <span className="nav-badge">{pendingOrderCount}</span>}
+              </NavLink>
               {cocktailsEnabled && (
                 <NavLink to="/cocktails" onClick={handleNavClick}>
                   <FlaskConical className="nav-icon" />
