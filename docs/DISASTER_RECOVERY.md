@@ -42,7 +42,7 @@ Use this when data was corrupted or accidentally deleted and you know approximat
 3. Connect to the new instance with its external connection string and run the validation queries below.
 4. If it looks right, choose one:
    - **Copy back selected rows** (preferred for production): export the affected tables from the restored instance and import them into `labaid-db`. Nothing about the services changes.
-   - **Swap to the restored instance**: a database URL changed only in the dashboard is reverted by the next Blueprint sync, because `render.yaml` binds it to `labaid-db` by name. So, in this order: (1) take a logical export of `labaid-db`; (2) in `render.yaml`, change every `fromDatabase: name: labaid-db` to the restored instance's name and add that database under `databases:`; (3) remove the old `labaid-db` entry only once the swap is verified, because removing it from the Blueprint can delete it; (4) merge through the normal approved release so Render re-syncs.
+   - **Swap to the restored instance**: a database URL changed only in the dashboard is reverted by the next Blueprint sync, because `render.yaml` binds it to `labaid-db` by name. So, in this order: (1) take a logical export of `labaid-db`; (2) in `render.yaml`, change every `fromDatabase: name: labaid-db` to the restored instance's name and add that database under `databases:`; (3) remove the old `labaid-db` entry only once the swap is verified, because removing it from the Blueprint can delete it; (4) merge through the normal approved release so Render re-syncs; (5) change the host in the hand-entered `DATABASE_URL` (`labaid_app`) to the restored instance's internal host.
 5. Delete the temporary instance once you're done with it.
 
 ### Scenario 2: Restore from a logical export
@@ -130,7 +130,7 @@ Run quarterly. Record results below.
 
 **Beta database lost (2026-02-16, Google Cloud era).** Renaming the infrastructure resource that held the beta database made the tool delete it and create an empty one; all beta data was lost. The lesson still applies on Render: never rename or remove a database in `render.yaml` without first exporting it, and review what a Blueprint sync will create or delete before applying it.
 
-**Restored databases and passwords.** A restored instance gets a new connection string. If you swap to it, update `DATABASE_URL` on the web service (the Blueprint links it with `fromDatabase`).
+**Restored databases and passwords.** A restored instance gets a new connection string. If you swap to it, the Blueprint updates `DATABASE_URL_MIGRATE` (it uses `fromDatabase`), but `DATABASE_URL` is entered by hand: change its host to the new instance's internal host. The restore copies the `labaid_app` role and its password.
 
 ---
 

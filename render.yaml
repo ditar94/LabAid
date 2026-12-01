@@ -23,10 +23,14 @@ services:
         value: production
       - key: PROXY_HOPS
         value: "1"
-      - key: DATABASE_URL
+      # Migrations run as the database owner; the app itself connects as the
+      # DML-only labaid_app role (backend/scripts/setup_app_role.py), entered by hand.
+      - key: DATABASE_URL_MIGRATE
         fromDatabase:
           name: labaid-db
           property: connectionString
+      - key: DATABASE_URL
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: SSO_SECRET_KEY
@@ -107,10 +111,14 @@ services:
         value: "1"
       - key: VITE_APP_ENV
         value: staging
-      - key: DATABASE_URL
+      # Migrations run as the database owner; the app itself connects as the
+      # DML-only labaid_app role (backend/scripts/setup_app_role.py), entered by hand.
+      - key: DATABASE_URL_MIGRATE
         fromDatabase:
           name: labaid-db-staging
           property: connectionString
+      - key: DATABASE_URL
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: SSO_SECRET_KEY
