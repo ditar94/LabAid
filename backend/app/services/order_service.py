@@ -362,6 +362,40 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
     return order
 
 
+def undo_receipt(db: Session, user: User, order: ReagentOrder, receipt_id: UUID) -> ReagentOrder:
+    """Stop counting one delivery toward an order, for when vials were matched to the wrong order.
+
+    Only the person who recorded the receipt or an approver can undo it. The
+    vials stay in inventory; only the order's count goes back down. An order
+    that this receipt completed reopens as Ordered (or Approved if it was
+    never marked ordered). Audited as reagent_order.receipt_undone.
+    """
+    db.refresh(order, with_for_update=True)
+    _require_status(order, *RECEIVABLE_STATUSES, ReagentOrderStatus.RECEIVED)
+    receipt = (
+        db.query(ReagentOrderReceipt)
+        .filter(ReagentOrderReceipt.id == receipt_id, ReagentOrderReceipt.order_id == order.id)
+        .first()
+    )
+    if not receipt:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+    if receipt.received_by != user.id and not is_approver(user):
+        raise HTTPException(status_code=403, detail="Only the person who recorded this delivery or a supervisor can undo it")
+
+    before = snapshot_reagent_order(order)
+    lot = db.query(Lot).filter(Lot.id == receipt.lot_id, Lot.lab_id == order.lab_id).first()
+    order.quantity_received -= receipt.quantity
+    if order.status == ReagentOrderStatus.RECEIVED:
+        order.status = ReagentOrderStatus.ORDERED if order.ordered_at else ReagentOrderStatus.APPROVED
+        order.received_at = None
+    db.delete(receipt)
+    _audit(
+        db, user, order, "reagent_order.receipt_undone", before,
+        f"{receipt.quantity} from lot {lot.lot_number if lot else '?'} no longer counted ({order.quantity_received}/{order.quantity})",
+    )
+    return order
+
+
 def _item_label(db: Session, order: ReagentOrder) -> str:
     if order.antibody_id:
         ab = db.query(Antibody).filter(Antibody.id == order.antibody_id, Antibody.lab_id == order.lab_id).first()
