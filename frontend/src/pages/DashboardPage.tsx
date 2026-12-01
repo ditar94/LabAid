@@ -40,6 +40,13 @@ import { formatDate } from "../utils/format";
 import { ORDER_STATUS_LABEL, formatDay, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
+const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
+  requested: "Order requested",
+  approved: "Order approved",
+  ordered: "On order",
+  backordered: "Backordered",
+};
+
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 const CURRENT_LOT_EXPIRY_WARN_DAYS = 7;
 const EMPTY_LOT_AGE_MAP = new Map<string, "current" | "new">();
@@ -328,12 +335,19 @@ export default function DashboardPage() {
 
   const canOrder = user?.role !== "read_only";
 
+  // An open order replaces the red "Reorder" badge, so the list doesn't ask for something already in hand.
+  // Other badges (such as the QC prompt) still show.
+  const stockBadgeFor = (ab: Antibody) => {
+    const badge = lowStockBadges.get(ab.id);
+    return badge?.color === "badge-red" && openOrderByAntibody.has(ab.id) ? undefined : badge;
+  };
+
   const renderReorderAction = (ab: Antibody) => {
     const order = openOrderByAntibody.get(ab.id);
     if (order) {
       return (
         <span className="badge badge-blue" style={{ marginLeft: 6 }}>
-          {order.status === "requested" ? "Order requested" : `On order (${ORDER_STATUS_LABEL[order.status].toLowerCase()})`}
+          {OPEN_ORDER_BADGE[order.status] ?? ORDER_STATUS_LABEL[order.status]}
           {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
         </span>
       );
@@ -1088,7 +1102,7 @@ export default function DashboardPage() {
               {lowStock.map((ab) => {
                 const stats = abVialStats.get(ab.id);
                 const color = ab.fluorochrome ? fluoroMap.get(ab.fluorochrome.toLowerCase()) : ab.color ?? undefined;
-                const badge = lowStockBadges.get(ab.id);
+                const badge = stockBadgeFor(ab);
                 return (
                   <div key={ab.id} className="dash-card" onClick={() => navigateToInventory(ab.id)} role="button" tabIndex={0} onKeyDown={(e) => handleRowKey(e, ab.id)}>
                     <div className="dash-card-title">
@@ -1125,7 +1139,7 @@ export default function DashboardPage() {
                 {lowStock.map((ab) => {
                   const stats = abVialStats.get(ab.id);
                   const color = ab.fluorochrome ? fluoroMap.get(ab.fluorochrome.toLowerCase()) : ab.color ?? undefined;
-                  const badge = lowStockBadges.get(ab.id);
+                  const badge = stockBadgeFor(ab);
                   return (
                     <tr key={ab.id} className="clickable-row" onClick={() => navigateToInventory(ab.id)} onKeyDown={(e) => handleRowKey(e, ab.id)} role="button" tabIndex={0}>
                       <td>
