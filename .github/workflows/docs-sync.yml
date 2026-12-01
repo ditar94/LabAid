@@ -25,15 +25,20 @@ jobs:
           fetch-depth: 0
 
       # A push can mix docs and code, and code waiting for approval may already
-      # be on beta. Only move main when everything between main and this
-      # commit is docs.
+      # be on beta. Only move main when this commit is a fast-forward of main
+      # and everything between them is docs. --no-renames lists both sides of
+      # a rename, so renaming code to a .md path still counts as code.
       - name: Fast-forward main if only docs changed
         run: |
-          non_docs=$(git diff --name-only "origin/main...$GITHUB_SHA" \
-            | grep -vE '\.md$|^docs/|^LICENSE$|^\.gitignore$' || true)
+          if ! git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
+            echo "Not syncing: main is not an ancestor of $GITHUB_SHA."
+            exit 0
+          fi
+          files=$(git diff --name-only --no-renames origin/main "$GITHUB_SHA")
+          non_docs=$(printf '%s\n' "$files" | grep -vE '^$|\.md$|^docs/|^LICENSE$|^\.gitignore$' || true)
           if [ -n "$non_docs" ]; then
             echo "Not syncing: beta has changes outside docs that need the production approval:"
             echo "$non_docs"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/main" --force
+          git push origin "$GITHUB_SHA:refs/heads/main"
