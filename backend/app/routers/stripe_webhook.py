@@ -102,6 +102,17 @@ def _find_lab_by_customer(db: Session, customer_id: str) -> Lab | None:
     return db.query(Lab).filter(Lab.stripe_customer_id == customer_id).first()
 
 
+def _invoice_subscription_id(invoice: dict) -> str | None:
+    """Return the subscription an invoice bills, or None for a one-off invoice.
+
+    Since Stripe API version 2025-03-31 the id lives under
+    ``parent.subscription_details``; the top-level ``subscription`` field is
+    gone. The fallback keeps events sent with an older API version working.
+    """
+    details = (invoice.get("parent") or {}).get("subscription_details") or {}
+    return details.get("subscription") or invoice.get("subscription")
+
+
 def _handle_checkout_completed(db: Session, session: dict) -> None:
     lab_id = session.get("client_reference_id")
     customer_id = session.get("customer")
@@ -153,7 +164,7 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
     lab = _find_lab_by_customer(db, customer_id)
     if not lab:
         return
-    subscription_id = invoice.get("subscription")
+    subscription_id = _invoice_subscription_id(invoice)
     if not subscription_id:
         return
     status = "active"
@@ -176,7 +187,7 @@ def _handle_invoice_payment_failed(db: Session, invoice: dict) -> None:
     lab = _find_lab_by_customer(db, customer_id)
     if not lab:
         return
-    subscription_id = invoice.get("subscription")
+    subscription_id = _invoice_subscription_id(invoice)
     status = "past_due"
     if subscription_id and settings.STRIPE_SECRET_KEY:
         try:
@@ -223,7 +234,7 @@ def _handle_invoice_uncollectible(db: Session, invoice: dict) -> None:
     lab = _find_lab_by_customer(db, customer_id)
     if not lab:
         return
-    subscription_id = invoice.get("subscription")
+    subscription_id = _invoice_subscription_id(invoice)
     status = "canceled"
     if subscription_id and settings.STRIPE_SECRET_KEY:
         try:

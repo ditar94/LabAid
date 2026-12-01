@@ -236,6 +236,77 @@ class TestWebhookEndpoint:
         assert lab.billing_status == "past_due"
         assert lab.is_active is True
 
+    @staticmethod
+    def _current_api_invoice(customer_id, subscription_id):
+        """Invoice payload as Stripe API 2025-03-31 and later sends it (no top-level subscription)."""
+        return {
+            "customer": customer_id,
+            "parent": {
+                "type": "subscription_details",
+                "subscription_details": {"subscription": subscription_id},
+            },
+        }
+
+    def _post(self, client, mock_construct, event):
+        mock_construct.return_value = event
+        return client.post(
+            "/api/stripe/webhook",
+            content=json.dumps(event).encode(),
+            headers={"stripe-signature": "valid_sig"},
+        )
+
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_invoice_paid_current_api_reactivates_lab(
+        self, mock_settings, mock_construct, mock_get_client, client, db, lab, admin_user
+    ):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="active")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_renew"
+        lab.billing_status = "past_due"
+        db.commit()
+
+        event = self._make_event("invoice.paid", self._current_api_invoice("cus_renew", "sub_renew"))
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        mock_client.subscriptions.retrieve.assert_called_once_with("sub_renew")
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.stripe_subscription_id == "sub_renew"
+
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_uncollectible_invoice_current_api_follows_subscription(
+        self, mock_settings, mock_construct, mock_get_client, client, db, lab, admin_user
+    ):
+        """An uncollectible invoice must not cancel a lab whose subscription Stripe still reports active."""
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="active")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_uncollect"
+        lab.billing_status = "active"
+        lab.is_active = True
+        db.commit()
+
+        event = self._make_event(
+            "invoice.marked_uncollectible", self._current_api_invoice("cus_uncollect", "sub_uncollect")
+        )
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        mock_client.subscriptions.retrieve.assert_called_once_with("sub_uncollect")
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.is_active is True
+
 
 class TestBillingEndpoints:
     def test_billing_status_requires_auth(self, client):
