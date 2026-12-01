@@ -100,25 +100,6 @@ def normalize_target(value: str | None) -> str | None:
     return value or None
 
 
-def normalize_display(value: str | None) -> str | None:
-    """
-    Normalize a string for display: UPPERCASE only, keep structure (spaces, hyphens).
-
-    Used for fluorochromes and IVD product names where spacing matters.
-
-    Examples:
-        "pacific orange"       → "PACIFIC ORANGE"
-        "brilliant violet 421" → "BRILLIANT VIOLET 421"
-        "BV-786"               → "BV-786"
-        "apc-r700"             → "APC-R700"
-    """
-    if not value:
-        return None
-
-    value = unicodedata.normalize('NFKD', value).strip().upper()
-    return value or None
-
-
 def normalize_for_matching(value: str | None) -> str | None:
     """
     Normalize a string for matching across labs.
@@ -145,36 +126,3 @@ def normalize_for_matching(value: str | None) -> str | None:
 
     # Remove spaces, hyphens, underscores, periods; uppercase
     return _STRIP_PATTERN.sub('', value.strip().upper()) or None
-
-
-def detect_barcode_format(barcode: str) -> str:
-    """
-    Detect the format of a barcode string.
-
-    Returns:
-        "sysmex" - Sysmex QR code format
-        "gs1"    - GS1 DataMatrix format (starts with ]d2 or has AI structure)
-        "unknown" - Unknown format
-    """
-    if not barcode:
-        return "unknown"
-
-    cleaned = barcode.strip()
-
-    # Check Sysmex format first (fast regex)
-    if SYSMEX_PATTERN.match(cleaned.upper()):
-        return "sysmex"
-
-    # GS1 format indicators
-    # - Starts with ]d2 (GS1 symbology identifier)
-    # - Starts with 01 followed by 14 digits (GTIN)
-    # - Contains FNC1 (ASCII 29 / \x1d)
-    if (
-        cleaned.startswith("]d2") or
-        cleaned.startswith("]C1") or
-        "\x1d" in cleaned or
-        (cleaned[:2] == "01" and len(cleaned) >= 16 and cleaned[2:16].isdigit())
-    ):
-        return "gs1"
-
-    return "unknown"

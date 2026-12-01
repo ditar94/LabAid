@@ -17,6 +17,7 @@ from app.core.cache import suspension_cache
 from app.core.config import settings as app_settings
 from app.services.audit import log_audit, snapshot_lab
 from app.services.object_storage import object_storage
+from app.services.order_service import delete_lab_orders
 from app.services.storage import create_temporary_storage
 
 logger = logging.getLogger("labaid")
@@ -868,6 +869,9 @@ def _soft_delete_lab(db: Session, lab: models.Lab) -> None:
 
     # 5. Lot requests
     db.execute(text("DELETE FROM lot_requests WHERE lab_id = :id"), p)
+
+    # Reagent orders reference lots, antibodies and users, so they go first
+    delete_lab_orders(db, lab.id)
 
     # 6-7. Lot documents (delete blobs first)
     lot_docs = db.query(models.LotDocument).filter(models.LotDocument.lab_id == lab.id).all()

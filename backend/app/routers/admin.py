@@ -1,7 +1,6 @@
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, text
@@ -11,7 +10,6 @@ from app.core.database import get_db
 from app.middleware.auth import require_role
 from app.models.models import (
     Antibody,
-    AuditLog,
     DemoLead,
     Lab,
     Lot,
@@ -25,8 +23,6 @@ from app.schemas.schemas import (
     AdminSubscriptionSummary,
     AdminTrialSummary,
     ConversionFunnelSummary,
-    ConversionPeriodStats,
-    DemoLeadOut,
 )
 from app.services.audit import log_audit
 from app.services.object_storage import object_storage

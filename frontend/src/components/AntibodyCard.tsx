@@ -1,8 +1,6 @@
 // ── AntibodyCard — Reusable antibody display card ──────────────────────────
 // Renders a single antibody as a card matching the InventoryPage design.
-// Used by InventoryPage (expandable), SearchPage (selectable), and
-// ScanSearchPage search mode (selectable). Each page provides its own
-// expanded content via children and configures behavior via props.
+// Each page provides its own expanded content via children and configures behavior via props.
 //
 // Layout:
 //   Header  → fluoro circle, name, subtitle, designation badge, active toggle
@@ -69,8 +67,8 @@ interface AntibodyCardProps {
  * Renders the antibody's visual identity: color circle, name, designation
  * badge, vendor/catalog info, vial counts, and inventory alert badges.
  * Supports three interaction modes:
- *   - Expandable (InventoryPage): click toggles expanded state with children
- *   - Selectable (SearchPage): click highlights the card
+ *   - Expandable: click toggles expanded state with children
+ *   - Selectable: click highlights the card
  *   - Read-only: no click handler
  */
 export default memo(function AntibodyCard({

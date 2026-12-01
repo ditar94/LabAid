@@ -33,6 +33,7 @@ import { findMatchingAntibody } from "../utils/normalize";
 import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/AntibodyForm";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrationForm";
+import OpenOrderPrompt, { type ReceivedVials } from "../components/OpenOrderPrompt";
 
 type ResultMode = "idle" | "scan" | "search" | "register";
 const NEW_ANTIBODY_VALUE = "__new__";
@@ -50,6 +51,7 @@ export default function ScanSearchPage() {
   const [mode, setMode] = useState<ResultMode>("idle");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [receivedVials, setReceivedVials] = useState<ReceivedVials | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -204,6 +206,7 @@ export default function ScanSearchPage() {
     setSearchGrids(new Map());
     setSelectedLotId(null);
     setMessage(null);
+    setReceivedVials(null);
     setError(null);
     setMode("idle");
   };
@@ -449,6 +452,7 @@ export default function ScanSearchPage() {
         addToast(`${receiveQty} vial(s) received`, "success");
       }
 
+      setReceivedVials({ antibodyId: result.lot!.antibody_id, lotId: result.lot!.id, quantity: receiveQty });
       setReceiveQty(1);
       setReceiveStorageId("");
       resetScanState();
@@ -717,6 +721,7 @@ export default function ScanSearchPage() {
         storage_unit_id: regForm.storage_unit_id || null,
       });
       setMessage(`Lot "${regForm.lot_number}" registered with ${quantity} vial(s). Barcode: ${scannedBarcode}`);
+      setReceivedVials({ antibodyId, lotId: lotRes.data.id, quantity });
       refreshFluorochromes();
       queryClient.invalidateQueries({ queryKey: ["lots"] });
       queryClient.invalidateQueries({ queryKey: ["antibodies"] });
@@ -882,6 +887,7 @@ export default function ScanSearchPage() {
       </div>
 
       {message && <p className="success">{message}</p>}
+      {receivedVials && <OpenOrderPrompt received={receivedVials} onDone={() => setReceivedVials(null)} />}
       {error && <p className="error">{error}</p>}
 
       {/* ── Registration Form ──────────────────────────────────────── */}

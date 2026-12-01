@@ -1,20 +1,23 @@
+import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import StripeEvent
+from app.routers.demo import _run_expire_stale
 
 logger = logging.getLogger("labaid")
 
 router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 
-def _verify_oidc_token(request: Request) -> None:
-    if not settings.GCP_PROJECT:
+def _verify_internal_caller(request: Request) -> None:
+    if not settings.INTERNAL_CRON_SECRET:
         raise HTTPException(status_code=403, detail="Internal endpoints disabled")
 
     auth_header = request.headers.get("authorization", "")
@@ -22,32 +25,32 @@ def _verify_oidc_token(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
 
     token = auth_header[7:]
-    try:
-        from google.oauth2 import id_token
-        from google.auth.transport import requests as google_requests
-
-        audience = settings.INTERNAL_OIDC_AUDIENCE
-        claims = id_token.verify_oauth2_token(token, google_requests.Request(), audience=audience)
-        email = claims.get("email", "")
-        if not email.endswith(".iam.gserviceaccount.com"):
-            raise ValueError(f"Not a service account: {email}")
-    except ImportError:
-        raise HTTPException(status_code=500, detail="Google auth library not available")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning("OIDC verification failed: %s", e)
-        raise HTTPException(status_code=401, detail="Invalid OIDC token")
+    if not hmac.compare_digest(token.encode(), settings.INTERNAL_CRON_SECRET.encode()):
+        raise HTTPException(status_code=401, detail="Invalid token")
 
 
 @router.post("/stripe-cleanup", status_code=200)
 def stripe_cleanup(request: Request, db: Session = Depends(get_db)):
-    _verify_oidc_token(request)
+    _verify_internal_caller(request)
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     count = db.query(StripeEvent).filter(StripeEvent.processed_at < cutoff).delete()
     db.commit()
     logger.info("Stripe event cleanup: deleted %d events older than 30 days", count)
     return {"deleted": count}
+
+
+@router.post("/demo-expire", status_code=200)
+def demo_expire(request: Request, db: Session = Depends(get_db)):
+    """Reset expired demo labs and hand free slots to the waitlist.
+
+    The demo endpoints also do this lazily, but without a schedule a
+    waitlisted visitor would wait until someone else happened to request a demo.
+    """
+    _verify_internal_caller(request)
+    result = _run_expire_stale(db)
+    db.commit()
+    logger.info("Demo expiry: released=%d expired=%d", result["released"], result["expired"])
+    return result
 
 
 _STRIPE_STATUS_MAP = {
@@ -60,7 +63,7 @@ _STRIPE_STATUS_MAP = {
 
 @router.post("/reconcile-subscriptions", status_code=200)
 def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
-    _verify_oidc_token(request)
+    _verify_internal_caller(request)
     from app.models.models import Lab
     from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period
 
@@ -108,4 +111,9 @@ def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
     if fixed:
         db.commit()
     logger.info("Reconciliation complete: checked=%d fixed=%d errors=%d", len(labs), fixed, len(errors))
-    return {"checked": len(labs), "fixed": fixed, "errors": errors}
+    result = {"checked": len(labs), "fixed": fixed, "errors": errors}
+    # Every lab failing points at Stripe itself (bad key, outage), so fail the
+    # cron run where Render shows it instead of reporting success.
+    if labs and len(errors) == len(labs):
+        return JSONResponse(status_code=502, content=result)
+    return result

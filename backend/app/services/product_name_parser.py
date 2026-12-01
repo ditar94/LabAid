@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Product Name Parser
 
@@ -11,12 +9,13 @@ Extracts target and fluorochrome from product brand names like:
 Uses the fluorochrome catalog for matching known fluorochromes.
 """
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass
 
 from app.services.fluorochrome_catalog import (
     FLUOROCHROME_CANONICAL,
-    normalize_fluorochrome,
     _normalize_for_lookup as normalize_fluoro_key,
 )
 
@@ -234,44 +233,6 @@ def parse_product_name(name: str | None) -> ParsedProduct:
         target_raw=target_raw,
         fluorochrome_raw=fluoro_raw,
     )
-
-
-def enrich_from_brand_name(
-    brand_name: str | None,
-    existing_target: str | None = None,
-    existing_fluorochrome: str | None = None,
-) -> dict[str, str | None]:
-    """
-    Enrich scan data by parsing brand name, filling in missing fields.
-
-    Only returns values for fields that are currently empty.
-
-    Args:
-        brand_name: Product brand name to parse
-        existing_target: Current target value (won't override if set)
-        existing_fluorochrome: Current fluorochrome value (won't override if set)
-
-    Returns:
-        Dict with 'target' and 'fluorochrome' keys (None if not extracted or already exists)
-    """
-    result: dict[str, str | None] = {
-        'target': None,
-        'fluorochrome': None,
-    }
-
-    if not brand_name:
-        return result
-
-    parsed = parse_product_name(brand_name)
-
-    # Only fill in missing values
-    if not existing_target and parsed.target:
-        result['target'] = parsed.target
-
-    if not existing_fluorochrome and parsed.fluorochrome:
-        result['fluorochrome'] = parsed.fluorochrome
-
-    return result
 
 
 def parse_product_fields(

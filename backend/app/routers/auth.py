@@ -14,7 +14,6 @@ from app.core.database import get_db
 from app.core.security import (
     create_access_token,
     generate_invite_token,
-    generate_temp_password,
     hash_password,
     verify_password,
 )
@@ -91,8 +90,9 @@ def _check_demo(db: Session, lab_id) -> None:
 def _set_auth_cookies(response: Response, token: str) -> None:
     """Set HttpOnly JWT cookie on the response.
 
-    CSRF protection is handled by SameSite=lax (Firebase Hosting strips
-    all cookies except __session, so double-submit CSRF cookies won't work).
+    CSRF protection is handled by SameSite=lax rather than double-submit
+    cookies (the cookie name __session dates from the old Firebase Hosting
+    setup, which stripped every other cookie).
     """
     max_age = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     response.set_cookie(
@@ -422,6 +422,9 @@ def accept_invite(
     ).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired invite link")
+    # Demo magic links share the invite_token column. Setting a password with
+    # one would give a login that skips the demo expiry and reset checks.
+    _check_demo(db, user.lab_id)
 
     if user.lab_id and not password_enabled(db, user.lab_id):
         raise HTTPException(status_code=403, detail="Password is disabled for this lab. Please log in using SSO.")

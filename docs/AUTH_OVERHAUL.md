@@ -46,13 +46,13 @@
 - [x] Add `PATCH /api/auth/providers/{id}` — super admin can update/disable a provider
 - [x] Add `POST /api/auth/discover` — public endpoint, accepts `{ email }`, returns `{ providers: ["password", "oidc_microsoft"], lab_name }` based on email domain match. Rate-limited.
 - [x] Provider config validation: reject incomplete configs (e.g. OIDC without client_id/tenant_id)
-- [x] Store OAuth `client_secret` as a GCP Secret Manager reference in config — never plaintext in DB. `resolve_secret()` reads from Secret Manager; `store_secret()` writes raw secrets and returns the ref. Create/update endpoints auto-store raw secrets.
+- [x] Store OAuth `client_secret` encrypted in config (Fernet, key derived from `SSO_SECRET_KEY`, `enc:v1:` prefix) — never plaintext in DB. `store_secret()` encrypts raw secrets; `resolve_secret()` decrypts them. (Originally GCP Secret Manager; replaced when LabAid moved to Render.) Create/update endpoints auto-store raw secrets.
 
 ### Frontend
 
 - [x] Add auth provider management UI to Labs page (super admin only) — list, add, edit, disable providers per lab
 - [x] Config forms per provider type: Microsoft OIDC (tenant_id, client_id, secret ref), Google OIDC (client_id, secret ref)
-- [x] Self-service: `POST` and `PATCH` endpoints now accept `lab_admin` (scoped to own lab). Frontend form accepts raw `client_secret` (password field) instead of GCP Secret Manager path. SSO Settings section added to SettingsPage for lab admins.
+- [x] Self-service: `POST` and `PATCH` endpoints now accept `lab_admin` (scoped to own lab). Frontend form accepts raw `client_secret` (password field) instead of a secret reference. SSO Settings section added to SettingsPage for lab admins.
 
 ### Testing
 
