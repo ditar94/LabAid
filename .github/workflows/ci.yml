@@ -212,6 +212,17 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p .
 
+  # wait-for-deploy.sh decides whether the deploy pipeline promotes a commit
+  # to production and whether it rolls production back.
+  deploy-scripts:
+    name: Deploy Script Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test wait-for-deploy.sh
+        run: scripts/test-wait-for-deploy.sh
+
   docker-build:
     name: Docker Build
     runs-on: ubuntu-latest

@@ -42,4 +42,7 @@ jobs:
             echo "$non_docs"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/main"
+          # Lease on the main that was checked above: if a production rollback
+          # moved main in the meantime, a plain fast-forward from the rolled-back
+          # commit would re-release the failed build.
+          git push origin "$GITHUB_SHA:refs/heads/main" --force-with-lease="refs/heads/main:$(git rev-parse --verify origin/main)"

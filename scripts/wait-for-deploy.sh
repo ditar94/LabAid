@@ -3,7 +3,8 @@
 #
 # Usage: wait-for-deploy.sh <base-url> <commit-sha> [timeout-seconds]
 #
-# Polls <base-url>/api/health every 15 seconds. /api/health reports the
+# Polls <base-url>/api/health every 15 seconds (WAIT_INTERVAL overrides this,
+# for scripts/test-wait-for-deploy.sh). /api/health reports the
 # running commit (RENDER_GIT_COMMIT) and an overall status.
 #
 # A newer commit that only adds docs on top of <commit-sha> counts as this
@@ -22,6 +23,7 @@ set -uo pipefail
 base_url="$1"
 sha="$2"
 timeout="${3:-1200}"
+interval="${WAIT_INTERVAL:-15}"
 
 deadline=$((SECONDS + timeout))
 last=""
@@ -55,7 +57,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   fi
 
   echo "Waiting for $base_url to serve $sha ($last)"
-  sleep 15
+  sleep "$interval"
 done
 
 echo "::error::Timed out after ${timeout}s waiting for $base_url to serve $sha ($last)"

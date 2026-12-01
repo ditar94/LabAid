@@ -16,6 +16,12 @@ concurrency:
   group: deploy-pipeline
   cancel-in-progress: false
 
+# Read-only by default: the test and smoke jobs install and run third-party
+# packages, and main now deploys to production without approval. Only the jobs
+# that move main or open issues get write access.
+permissions:
+  contents: read
+
 jobs:
   # ── Tests ────────────────────────────────────────────────────────────────────
   test:
@@ -208,7 +214,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
-      superseded: ${{ steps.wait.outputs.superseded }}
+      superseded: ${{ steps.recheck.outputs.superseded || steps.wait.outputs.superseded }}
     env:
       BASE_URL: https://labaid-staging.onrender.com
     steps:
@@ -252,6 +258,23 @@ jobs:
         working-directory: e2e
         run: npx playwright test
 
+      # Render deploys every beta push straight away, so staging may have
+      # switched to newer code while the tests ran. Then the tests did not
+      # (only) exercise this commit, and the newer run promotes instead.
+      - name: Check staging still serves this commit
+        id: recheck
+        if: steps.wait.outputs.superseded == 'false'
+        run: |
+          code=0
+          scripts/wait-for-deploy.sh "$BASE_URL" "$GITHUB_SHA" 300 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" -eq 0 ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
       - name: Upload smoke test report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -284,7 +307,7 @@ jobs:
       # verify-production rolls back to this commit if the release is unhealthy.
       - name: Record the commit production runs now
         id: previous
-        run: echo "sha=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse --verify origin/main)" >> "$GITHUB_OUTPUT"
 
       # Push the commit that passed tests and smoke tests, not whatever beta's
       # tip is by now.
@@ -350,10 +373,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Exit 3 means production already runs a newer release (for example when
+      # an old run is re-run), which that release's own run verifies. Rolling
+      # back from here would undo it, so stop without checking or rolling back.
       - name: Wait for production to serve this commit
-        run: scripts/wait-for-deploy.sh "$PROD_URL" "$GITHUB_SHA" 1200
+        id: wait
+        run: |
+          code=0
+          scripts/wait-for-deploy.sh "$PROD_URL" "$GITHUB_SHA" 1200 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
 
       - name: Check the app and API respond
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           curl -fsS --max-time 60 -o /dev/null "$PROD_URL/"
           curl -fsS --max-time 60 "$PROD_URL/api/health" | jq -e '.status == "ok"'
@@ -366,7 +401,23 @@ jobs:
         id: rollback
         if: failure()
         run: |
-          git push origin "${PREVIOUS_SHA}:refs/heads/main" --force
+          # An empty source would make this push delete main.
+          if [ -z "$PREVIOUS_SHA" ]; then
+            echo "::error::No previous release recorded, so there is nothing to roll back to."
+            exit 1
+          fi
+          # Only undo this release. main may have gained docs-only commits on
+          # top of it (docs-sync.yml), but if it carries newer code, leave it.
+          git fetch -q origin main
+          current=$(git rev-parse --verify origin/main)
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            newer_code=$(git diff --name-only --no-renames "$GITHUB_SHA" "$current" | grep -vE '^$|\.md$|^docs/|^LICENSE$|^\.gitignore$' || true)
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "$current" || [ -n "$newer_code" ]; then
+              echo "::error::main has moved to $current, which is not this release, so it was not rolled back."
+              exit 1
+            fi
+          fi
+          git push origin "${PREVIOUS_SHA}:refs/heads/main" --force-with-lease="refs/heads/main:${current}"
 
       - name: Open an issue
         if: failure()

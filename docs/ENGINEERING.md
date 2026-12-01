@@ -66,14 +66,14 @@ Every push to `beta` (except docs-only pushes) runs `.github/workflows/deploy.ym
 
 | Stage | What it checks |
 |---|---|
-| Tests, Build Docker image | the same backend and frontend checks as PR CI, plus the production image build |
-| Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. If staging is already serving newer code, the newer run takes over and this one stops without promoting |
+| Tests, Build Docker image | backend tests with migration checks, frontend typecheck and the production image build. Lint, security scans and the coverage floor run only in PR CI, so code reaches `beta` through pull requests |
+| Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. If staging is serving newer code, before or after the tests run, the newer run takes over and this one stops without promoting |
 | Promote to production | moves `main` to the tested commit and tags the release. There is no manual approval; the smoke tests are the gate |
-| Verify production | waits until `https://labaid.io/api/health` reports the commit with status `ok`, and `/` loads. Production gets no smoke tests, because they create data. If the check fails or times out, the job pushes the previous release back to `main` (Render redeploys it), opens a GitHub issue assigned to the owner and fails the run, so GitHub emails the owner |
+| Verify production | waits until `https://labaid.io/api/health` reports the commit with status `ok`, and `/` loads. Production gets no smoke tests, because they create data. If the check fails or times out, the job pushes the previous release back to `main` (Render redeploys it), opens a GitHub issue assigned to the owner and fails the run, so GitHub emails the owner. It never rolls back over a newer release: if production already runs newer code, the job stops, and the rollback refuses to push if `main` has moved to newer code |
 
 A rollback restores the old code, not the database. If the failed release ran a migration, the old code may not start against the new schema, so someone must check production after every rollback.
 
-Runs queue rather than cancel each other, so a newer push never interrupts a promotion or rollback. Docs-only pushes skip this pipeline, and `docs-sync.yml` fast-forwards `main` when the only changes are docs.
+Runs queue rather than cancel each other, so a newer push never interrupts a promotion or rollback. Docs-only pushes skip this pipeline, and `docs-sync.yml` fast-forwards `main` when the only changes are docs. `scripts/test-wait-for-deploy.sh` tests the promote, supersede and wait decisions, and runs in PR CI.
 
 ## Review checklists
 

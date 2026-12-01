@@ -56,6 +56,9 @@ async function signUp(page: Page, account: Account): Promise<void> {
 export const test = base.extend<{ labPage: Page }, { lab: SignedUpLab }>({
   lab: [
     async ({ browser }, use, workerInfo) => {
+      // A failed test restarts the worker, which signs up again. Signup allows
+      // 3 per minute per IP, so space later signups out to stay under it.
+      if (workerInfo.workerIndex > 0) await new Promise((resolve) => setTimeout(resolve, 21_000));
       const account = newAccount();
       const context = await browser.newContext({ baseURL: workerInfo.project.use.baseURL });
       await signUp(await context.newPage(), account);
