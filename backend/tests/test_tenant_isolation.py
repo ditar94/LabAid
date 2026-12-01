@@ -1,6 +1,5 @@
 """A user in one lab must not be able to read or change another lab's records."""
 
-import os
 import uuid
 from datetime import date, timedelta
 
@@ -25,7 +24,7 @@ from app.models.models import (
 
 
 @pytest.fixture()
-def other_lab(db):
+def other_lab(db, tmp_path):
     """A second lab with one of each record type."""
     lab = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={"storage_enabled": True})
     user = User(
@@ -56,15 +55,22 @@ def other_lab(db):
         expiration_date=date.today() + timedelta(days=7),
         created_by=user.id,
     )
+    # A real file, so a missing lab filter would serve it instead of 404ing.
+    # pytest deletes tmp_path after the test.
+    pdf = tmp_path / "other_qc.pdf"
+    pdf.write_bytes(b"%PDF-1.4 other lab")
     document = LotDocument(
         id=uuid.uuid4(), lab_id=lab.id, lot_id=lot.id, user_id=user.id,
-        file_path="other/qc.pdf", file_name="qc.pdf",
+        file_path=str(pdf), file_name="qc.pdf",
     )
-    # A real file, so a missing lab filter would serve it instead of 404ing.
-    os.makedirs("other", exist_ok=True)
-    with open("other/qc.pdf", "wb") as f:
-        f.write(b"%PDF-1.4 other lab")
-    db.add_all([lab, user, antibody, lot, unit, cell, vial, ticket, recipe, cocktail_lot, document])
+    deleted_document = LotDocument(
+        id=uuid.uuid4(), lab_id=lab.id, lot_id=lot.id, user_id=user.id,
+        file_path=str(pdf), file_name="old.pdf", is_deleted=True,
+    )
+    db.add_all([
+        lab, user, antibody, lot, unit, cell, vial, ticket, recipe, cocktail_lot,
+        document, deleted_document,
+    ])
     db.commit()
     return {
         "lab": lab,
@@ -73,6 +79,7 @@ def other_lab(db):
         "unit": unit.id,
         "cell": cell.id,
         "document": document.id,
+        "deleted_document": deleted_document.id,
         "vial": vial.id,
         "ticket": ticket.id,
         "recipe": recipe.id,
@@ -229,3 +236,12 @@ def test_own_vial_cannot_be_opened_into_other_lab_cell(client, db, lab, headers,
     assert res.status_code in (400, 403, 404), res.text
     db.expire_all()
     assert db.get(Vial, vial.id).status == VialStatus.SEALED
+
+
+def test_cannot_restore_other_lab_deleted_document(client, db, headers, other_lab):
+    res = client.post(f"/api/documents/{other_lab['deleted_document']}/restore", headers=headers)
+
+    assert res.status_code == 404, res.text
+    assert res.json()["detail"] == "Deleted document not found"
+    db.expire_all()
+    assert db.get(LotDocument, other_lab["deleted_document"]).is_deleted is True
