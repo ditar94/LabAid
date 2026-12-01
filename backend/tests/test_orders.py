@@ -639,6 +639,13 @@ class TestExports:
         assert items("?date_from=2026-03-01") == ["Apr 1 start", "Mar 1 start", "Mar 31 late"]
         assert items("?date_to=2026-02-28") == ["Feb 28 late"]
 
+    @pytest.mark.parametrize("path", ["/api/orders/purchasing-list.csv", "/api/orders/history.csv"])
+    def test_exports_neutralize_spreadsheet_formulas(self, client, db, lab, admin_user, auth_headers, path):
+        _make_order(db, lab, admin_user, ReagentOrderStatus.APPROVED, item_name="=cmd|' /C calc'!A0", vendor="+Acme")
+        row = dict(zip(*_csv_rows(client.get(path, headers=auth_headers))))
+        assert row["Item"] == "'=cmd|' /C calc'!A0"
+        assert row["Vendor"] == "'+Acme"
+
     def test_exports_need_approver(self, client, tech_headers):
         assert client.get("/api/orders/purchasing-list.csv", headers=tech_headers).status_code == 403
         assert client.get("/api/orders/history.csv", headers=tech_headers).status_code == 403
