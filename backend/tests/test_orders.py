@@ -1,7 +1,10 @@
 """Integration tests for reagent ordering endpoints."""
 
+import csv
+import io
 import json
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -120,6 +123,22 @@ def other_lab(db):
 @pytest.fixture()
 def other_tech(db, other_lab):
     return _make_user(db, other_lab, UserRole.TECH, "tech@other.com")
+
+
+@pytest.fixture(autouse=True)
+def sent(monkeypatch):
+    """Capture order emails instead of sending them."""
+    captured = []
+    monkeypatch.setattr("app.routers.orders.send_order_emails", lambda emails: captured.extend(emails))
+    return captured
+
+
+def _csv_rows(res):
+    return list(csv.reader(io.StringIO(res.text)))
+
+
+def _utc(*args):
+    return datetime(*args, tzinfo=timezone.utc)
 
 
 def _audit_rows(db, order_id):
@@ -562,6 +581,142 @@ class TestRoles:
         assert res.status_code == 403
         db.refresh(order)
         assert order.status == ReagentOrderStatus.ORDERED
+
+
+class TestExports:
+    def test_purchasing_list_groups_approved_orders_by_vendor(self, client, db, lab, auth_headers, antibody, other_lab, other_tech):
+        _request(client, auth_headers, item_name="Tubes", vendor="Corning", quantity=10, unit_price="4.50")
+        _request(client, auth_headers, antibody_id=str(antibody.id), quantity=2, unit_price="185")
+        placed = _request(client, auth_headers, item_name="Beads", vendor="Abcam", quantity=1).json()
+        client.post(f"/api/orders/{placed['id']}/order", json={}, headers=auth_headers)
+        _make_order(db, other_lab, other_tech, ReagentOrderStatus.APPROVED, item_name="Other lab item", vendor="Acme")
+
+        res = client.get("/api/orders/purchasing-list.csv", headers=auth_headers)
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/csv")
+        rows = _csv_rows(res)
+        assert rows[0][:3] == ["Vendor", "Catalog #", "Item"]
+        assert rows[1][:6] == ["BioLegend", "300406", "CD3-FITC", "2", "185.00", "370.00"]
+        assert rows[2][:6] == ["Corning", "", "Tubes", "10", "4.50", "45.00"]
+        assert len(rows) == 3
+
+    def test_order_history_includes_delivery_days(self, client, db, lab, admin_user, auth_headers, antibody):
+        _make_order(
+            db, lab, admin_user, ReagentOrderStatus.RECEIVED, antibody_id=antibody.id, quantity=1, quantity_received=1,
+            po_number="PO-9", ordered_at=_utc(2026, 3, 2, 23, 30), received_at=_utc(2026, 3, 9, 0, 15),
+        )
+        res = client.get("/api/orders/history.csv", headers=auth_headers)
+        rows = _csv_rows(res)
+        assert len(rows) == 2
+        row = dict(zip(rows[0], rows[1]))
+        assert row["Item"] == "CD3-FITC"
+        assert row["Status"] == "received"
+        assert row["PO #"] == "PO-9"
+        assert row["Ordered"] == "2026-03-02"
+        assert row["Delivered"] == "2026-03-09"
+        assert row["Days to Deliver"] == "7"
+
+    def test_order_history_excludes_other_labs(self, client, db, lab, admin_user, auth_headers, other_lab, other_tech):
+        _make_order(db, lab, admin_user, item_name="Ours")
+        _make_order(db, other_lab, other_tech, item_name="Theirs")
+        items = [r[1] for r in _csv_rows(client.get("/api/orders/history.csv", headers=auth_headers))[1:]]
+        assert items == ["Ours"]
+
+    def test_order_history_date_range_is_inclusive(self, client, db, lab, admin_user, auth_headers):
+        for name, created in [
+            ("Feb 28 late", _utc(2026, 2, 28, 23, 59, 59)),
+            ("Mar 1 start", _utc(2026, 3, 1, 0, 0, 0)),
+            ("Mar 31 late", _utc(2026, 3, 31, 23, 59, 59)),
+            ("Apr 1 start", _utc(2026, 4, 1, 0, 0, 0)),
+        ]:
+            _make_order(db, lab, admin_user, item_name=name, created_at=created)
+
+        def items(query):
+            res = client.get(f"/api/orders/history.csv{query}", headers=auth_headers)
+            return sorted(r[1] for r in _csv_rows(res)[1:])
+
+        assert items("?date_from=2026-03-01&date_to=2026-03-31") == ["Mar 1 start", "Mar 31 late"]
+        assert items("?date_from=2026-03-01") == ["Apr 1 start", "Mar 1 start", "Mar 31 late"]
+        assert items("?date_to=2026-02-28") == ["Feb 28 late"]
+
+    @pytest.mark.parametrize("path", ["/api/orders/purchasing-list.csv", "/api/orders/history.csv"])
+    def test_exports_neutralize_spreadsheet_formulas(self, client, db, lab, admin_user, auth_headers, path):
+        _make_order(db, lab, admin_user, ReagentOrderStatus.APPROVED, item_name="=cmd|' /C calc'!A0", vendor="+Acme")
+        row = dict(zip(*_csv_rows(client.get(path, headers=auth_headers))))
+        assert row["Item"] == "'=cmd|' /C calc'!A0"
+        assert row["Vendor"] == "'+Acme"
+
+    def test_exports_need_approver(self, client, tech_headers):
+        assert client.get("/api/orders/purchasing-list.csv", headers=tech_headers).status_code == 403
+        assert client.get("/api/orders/history.csv", headers=tech_headers).status_code == 403
+
+
+class TestNotifications:
+    def test_request_emails_only_active_approvers_in_the_lab(self, client, db, lab, admin_user, tech, tech_headers, antibody, sent, other_lab):
+        supervisor = _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
+        inactive = _make_user(db, lab, UserRole.SUPERVISOR, "gone@test.com")
+        inactive.is_active = False
+        _make_user(db, lab, UserRole.TECH, "tech2@test.com")
+        _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        _make_user(db, other_lab, UserRole.LAB_ADMIN, "admin@other.com")
+        db.commit()
+
+        _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1)
+        assert sorted(e.to for e in sent) == sorted([admin_user.email, supervisor.email])
+        assert "Tech requested 1" in sent[0].html
+
+    def test_status_changes_email_requester(self, client, db, lab, tech, tech_headers, auth_headers, antibody, sent):
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=2).json()
+        sent.clear()
+        client.post(f"/api/orders/{order['id']}/approve", headers=auth_headers)
+        client.post(f"/api/orders/{order['id']}/order", json={"expected_date": "2026-12-20"}, headers=auth_headers)
+        assert [e.to for e in sent] == [tech.email, tech.email]
+        assert "approved" in sent[0].subject
+        assert "Expected 2026-12-20" in sent[1].html
+
+        sent.clear()
+        lot = _make_lot(db, lab, antibody)
+        client.post(f"/api/orders/{order['id']}/receive", json={"lot_id": str(lot.id), "quantity": 1}, headers=auth_headers)
+        assert sent == []
+
+    def test_no_email_when_status_unchanged(self, client, tech_headers, antibody, sent):
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
+        sent.clear()
+        client.patch(f"/api/orders/{order['id']}", json={"notes": "Any brand"}, headers=tech_headers)
+        assert sent == []
+
+    def test_auto_approved_order_from_tech_tells_approvers(self, client, db, lab, admin_user, tech_headers, antibody, sent):
+        lab.settings = {"order_approval_required": False}
+        db.commit()
+        _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1)
+        assert [e.to for e in sent] == [admin_user.email]
+        assert "ready to order" in sent[0].html
+
+    def test_approver_own_order_sends_nothing(self, client, admin_user, auth_headers, antibody, sent):
+        _request(client, auth_headers, antibody_id=str(antibody.id), quantity=1)
+        assert sent == []
+
+    def test_user_text_is_escaped_in_body_not_subject(self, client, db, lab, admin_user, tech, tech_headers, sent):
+        tech.full_name = "<b>Tech</b>"
+        db.commit()
+        _request(client, tech_headers, item_name="CD4 & <script>x</script>", quantity=1)
+        assert "<script>" not in sent[0].html
+        assert "&lt;script&gt;" in sent[0].html
+        assert "&lt;b&gt;Tech&lt;/b&gt;" in sent[0].html
+        assert sent[0].subject == "LabAid: order request for CD4 & <script>x</script>"
+
+    @pytest.mark.parametrize("action,body,status", [
+        ("reject", {"rejection_note": "<img src=x onerror=alert(1)>"}, "rejected"),
+        ("cancel", {"cancel_note": "<img src=x onerror=alert(1)>"}, "cancelled"),
+    ])
+    def test_reason_is_escaped(self, client, tech, tech_headers, auth_headers, antibody, sent, action, body, status):
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
+        sent.clear()
+        client.post(f"/api/orders/{order['id']}/{action}", json=body, headers=auth_headers)
+        assert [e.to for e in sent] == [tech.email]
+        assert status in sent[0].subject
+        assert "<img" not in sent[0].html
+        assert "Reason: &lt;img src=x onerror=alert(1)&gt;" in sent[0].html
 
 
 class TestLabDeletion:
