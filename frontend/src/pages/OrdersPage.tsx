@@ -219,6 +219,24 @@ export default function OrdersPage() {
     }
   };
 
+  const downloadCsv = async (path: string, fallbackName: string) => {
+    try {
+      const res = await api.get(path, { responseType: "blob" });
+      const match = (res.headers["content-disposition"] || "").match(/filename="?([^"]+)"?/);
+      const filename = match ? match[1] : fallbackName;
+      const url = URL.createObjectURL(res.data as Blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      addToast("Download failed", "danger");
+    }
+  };
+
   const canEditOrder = (o: ReagentOrder) =>
     (o.requested_by === user?.id && o.status === "requested") || (isApprover && isOpenOrder(o));
 
@@ -227,6 +245,24 @@ export default function OrdersPage() {
       <div className="page-header">
         <h1>Orders</h1>
         <div className="filters">
+          {isApprover && (
+            <>
+              <button
+                className="btn-chip btn-chip-secondary"
+                title="Approved orders not yet placed, grouped by vendor"
+                onClick={() => downloadCsv("/orders/purchasing-list.csv", "PurchasingList.csv")}
+              >
+                Purchasing list
+              </button>
+              <button
+                className="btn-chip btn-chip-secondary"
+                title="All orders with prices, cost centers and delivery times"
+                onClick={() => downloadCsv("/orders/history.csv", "OrderHistory.csv")}
+              >
+                Order history
+              </button>
+            </>
+          )}
           {canWrite && (
             <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(true)}>
               + New Order

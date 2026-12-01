@@ -1,11 +1,13 @@
+from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.middleware.auth import get_current_user, require_role
-from app.models.models import ReagentOrder, User, UserRole
+from app.models.models import ReagentOrder, ReagentOrderStatus, User, UserRole
 from app.schemas.schemas import (
     ReagentOrderBackorder,
     ReagentOrderCancel,
@@ -17,6 +19,8 @@ from app.schemas.schemas import (
     ReagentOrderUpdate,
 )
 from app.services import order_service
+from app.services.csv_renderer import render_order_history_csv, render_purchasing_list_csv
+from app.services.order_email import send_order_emails
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
@@ -30,10 +34,26 @@ def _lab_id(user: User) -> UUID:
     return user.lab_id
 
 
-def _respond(db: Session, order: ReagentOrder) -> ReagentOrderOut:
+def _respond(
+    db: Session,
+    order: ReagentOrder,
+    actor: User,
+    background_tasks: BackgroundTasks,
+    prev_status: ReagentOrderStatus | None,
+) -> ReagentOrderOut:
     db.commit()
     db.refresh(order)
+    if order.status != prev_status:
+        background_tasks.add_task(send_order_emails, order_service.build_notifications(db, order, actor))
     return order_service.enrich_orders(db, [order])[0]
+
+
+def _csv(content: bytes, filename: str) -> Response:
+    return Response(
+        content=content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/", response_model=list[ReagentOrderOut])
@@ -54,95 +74,130 @@ def pending_count(
     return {"count": order_service.pending_approval_count(db, _lab_id(current_user))}
 
 
+@router.get("/purchasing-list.csv")
+def purchasing_list_csv(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_APPROVERS)),
+):
+    rows = order_service.purchasing_list(db, _lab_id(current_user))
+    return _csv(render_purchasing_list_csv(rows), f"PurchasingList_{date.today().isoformat()}.csv")
+
+
+@router.get("/history.csv")
+def order_history_csv(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_APPROVERS)),
+):
+    rows = order_service.order_history(db, _lab_id(current_user), date_from, date_to)
+    return _csv(render_order_history_csv(rows), f"OrderHistory_{date.today().isoformat()}.csv")
+
+
 @router.post("/", response_model=ReagentOrderOut)
 def create_order(
     body: ReagentOrderCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
     _lab_id(current_user)
     order = order_service.create_order(db, current_user, body)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, None)
 
 
 @router.patch("/{order_id}", response_model=ReagentOrderOut)
 def update_order(
     order_id: UUID,
     body: ReagentOrderUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.update_order(db, current_user, order, body)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/approve", response_model=ReagentOrderOut)
 def approve_order(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.approve_order(db, current_user, order)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/reject", response_model=ReagentOrderOut)
 def reject_order(
     order_id: UUID,
     body: ReagentOrderReject,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.reject_order(db, current_user, order, body.rejection_note)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/order", response_model=ReagentOrderOut)
 def place_order(
     order_id: UUID,
     body: ReagentOrderPlace,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.place_order(db, current_user, order, body)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/backorder", response_model=ReagentOrderOut)
 def backorder_order(
     order_id: UUID,
     body: ReagentOrderBackorder,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.backorder_order(db, current_user, order, body.expected_date)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/cancel", response_model=ReagentOrderOut)
 def cancel_order(
     order_id: UUID,
     body: ReagentOrderCancel,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.cancel_order(db, current_user, order, body.cancel_note)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)
 
 
 @router.post("/{order_id}/receive", response_model=ReagentOrderOut)
 def receive_order(
     order_id: UUID,
     body: ReagentOrderReceive,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
     order_service.receive_against_order(db, current_user, order, body.lot_id, body.quantity)
-    return _respond(db, order)
+    return _respond(db, order, current_user, background_tasks, prev_status)

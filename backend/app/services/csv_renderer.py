@@ -89,3 +89,21 @@ def render_cocktail_lot_csv(data: list[dict]) -> bytes:
             row["components"],
         ] for row in data],
     )
+
+
+def render_purchasing_list_csv(data: list[dict]) -> bytes:
+    return _render(
+        ["Vendor", "Catalog #", "Item", "Quantity", "Unit Price", "Line Total", "Cost Center", "Requested By", "Notes"],
+        [[row["vendor"], row["catalog_number"], row["item"], row["quantity"], row["unit_price"],
+          row["line_total"], row["cost_center"], row["requested_by"], row["notes"]] for row in data],
+    )
+
+
+def render_order_history_csv(data: list[dict]) -> bytes:
+    return _render(
+        ["Requested", "Item", "Vendor", "Catalog #", "Quantity", "Received", "Unit Price", "Line Total",
+         "Cost Center", "Status", "Requested By", "Ordered", "PO #", "Delivered", "Days to Deliver"],
+        [[row["requested"], row["item"], row["vendor"], row["catalog_number"], row["quantity"],
+          row["quantity_received"], row["unit_price"], row["line_total"], row["cost_center"], row["status"],
+          row["requested_by"], row["ordered"], row["po_number"], row["received"], row["lead_days"]] for row in data],
+    )
