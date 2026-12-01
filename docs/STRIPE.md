@@ -4,11 +4,11 @@
 
 ## Current State
 
-Production runs on **Stripe live mode**. The keys were set on Render when LabAid moved off Google Cloud (December 2026). Staging has no Stripe settings yet, so billing is off there until Stripe **test-mode** keys are added.
+Production runs on **Stripe live mode**. The keys were set on Render when LabAid moved off Google Cloud (December 2026). Staging runs on **Stripe test mode** (set up December 2026), so checkout can be tested there with Stripe's test cards and the `billing.spec.ts` smoke test runs on every release.
 
 | Environment | Render service | Stripe mode | Webhook URL |
 |-------------|----------------|-------------|-------------|
-| Staging | `labaid-staging` | Not configured | — |
+| Staging | `labaid-staging` | Test | `https://labaid-staging.onrender.com/api/stripe/webhook` |
 | Production | `labaid` | Live | `https://labaid.io/api/stripe/webhook` |
 
 Settings (entered in the Render dashboard, `sync: false` in `render.yaml`, never committed):
@@ -51,9 +51,11 @@ Handled today:
 2. Copy its signing secret into `STRIPE_WEBHOOK_SECRET` on the matching Render service.
 3. Delete endpoints that point at addresses no longer served, so Stripe stops retrying them. Changing an existing endpoint's URL keeps its signing secret.
 
-### Set up Stripe on staging
+### Stripe on staging
 
-Use test-mode keys, test-mode prices and a test-mode webhook pointing at the staging address, entered on the `labaid-staging` service.
+Staging uses its own test-mode objects, entered on the `labaid-staging` service: the products "LabAid Standard" ($1,800/yr) and "LabAid Enterprise" ($5,400/yr), a webhook at the staging address with the events above, and a default Customer Portal configuration matching production's (payment method, invoice history, email/address/tax ID updates, cancel at period end, no plan switching). If any of these is recreated, update the matching staging variable.
+
+Checkout's card form sits behind a captcha, so automated checks stop at the `cs_test_` checkout page. To exercise the webhook end to end, create a subscription in test mode for a staging lab's Stripe customer (card `pm_card_visa`) and confirm its events show as delivered.
 
 ### Verify
 
