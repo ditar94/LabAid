@@ -298,3 +298,69 @@ class TestListing:
         db.commit()
         res = client.post(f"/api/orders/{foreign.id}/approve", headers=auth_headers)
         assert res.status_code == 404
+
+
+class TestExports:
+    def test_purchasing_list_groups_approved_orders_by_vendor(self, client, db, lab, auth_headers, antibody):
+        _request(client, auth_headers, item_name="Tubes", vendor="Corning", quantity=10, unit_price="4.50")
+        _request(client, auth_headers, antibody_id=str(antibody.id), quantity=2, unit_price="185")
+        placed = _request(client, auth_headers, item_name="Beads", vendor="Abcam", quantity=1).json()
+        client.post(f"/api/orders/{placed['id']}/order", json={}, headers=auth_headers)
+
+        res = client.get("/api/orders/purchasing-list.csv", headers=auth_headers)
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/csv")
+        lines = res.text.strip().splitlines()
+        assert lines[0].startswith("Vendor,Catalog #,Item")
+        assert lines[1].startswith("BioLegend,300406,CD3-FITC,2,185.00,370.00")
+        assert lines[2].startswith("Corning,,Tubes,10,4.50,45.00")
+        assert len(lines) == 3
+
+    def test_order_history_includes_delivery_days(self, client, db, lab, auth_headers, antibody):
+        order = _request(client, auth_headers, antibody_id=str(antibody.id), quantity=1).json()
+        client.post(f"/api/orders/{order['id']}/order", json={"po_number": "PO-9"}, headers=auth_headers)
+        lot = _make_lot(db, lab, antibody)
+        client.post(f"/api/orders/{order['id']}/receive", json={"lot_id": str(lot.id), "quantity": 1}, headers=auth_headers)
+
+        res = client.get("/api/orders/history.csv", headers=auth_headers)
+        row = res.text.strip().splitlines()[1].split(",")
+        assert row[1] == "CD3-FITC"
+        assert row[9] == "received"
+        assert row[12] == "PO-9"
+        assert row[14] == "0"
+
+    def test_exports_need_approver(self, client, tech_headers):
+        assert client.get("/api/orders/purchasing-list.csv", headers=tech_headers).status_code == 403
+        assert client.get("/api/orders/history.csv", headers=tech_headers).status_code == 403
+
+
+class TestNotifications:
+    @pytest.fixture()
+    def sent(self, monkeypatch):
+        captured = []
+        monkeypatch.setattr("app.routers.orders.send_order_emails", lambda emails: captured.extend(emails))
+        return captured
+
+    def test_request_emails_approvers_not_requester(self, client, admin_user, tech, tech_headers, antibody, sent):
+        _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1)
+        assert [e.to for e in sent] == [admin_user.email]
+        assert "Tech requested 1" in sent[0].html
+
+    def test_status_changes_email_requester(self, client, db, lab, tech, tech_headers, auth_headers, antibody, sent):
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=2).json()
+        sent.clear()
+        client.post(f"/api/orders/{order['id']}/approve", headers=auth_headers)
+        client.post(f"/api/orders/{order['id']}/order", json={"expected_date": "2026-12-20"}, headers=auth_headers)
+        assert [e.to for e in sent] == [tech.email, tech.email]
+        assert "approved" in sent[0].subject
+        assert "Expected 2026-12-20" in sent[1].html
+
+        sent.clear()
+        lot = _make_lot(db, lab, antibody)
+        client.post(f"/api/orders/{order['id']}/receive", json={"lot_id": str(lot.id), "quantity": 1}, headers=auth_headers)
+        assert sent == []
+
+    def test_user_text_is_escaped(self, client, admin_user, tech_headers, sent):
+        _request(client, tech_headers, item_name="<script>x</script>", quantity=1)
+        assert "<script>" not in sent[0].html
+        assert "&lt;script&gt;" in sent[0].html

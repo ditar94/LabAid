@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -22,6 +22,7 @@ from app.schemas.schemas import (
     ReagentOrderUpdate,
 )
 from app.services.audit import is_support, log_audit
+from app.services.order_email import OrderEmail, order_requested_email, order_status_email
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -344,3 +345,98 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
         f"{quantity} received into lot {lot.lot_number} ({order.quantity_received}/{order.quantity})",
     )
     return order
+
+
+def _item_label(db: Session, order: ReagentOrder) -> str:
+    if order.antibody_id:
+        ab = db.query(Antibody).filter(Antibody.id == order.antibody_id).first()
+        return antibody_label(ab) or order.item_name or "Unnamed item"
+    return order.item_name or "Unnamed item"
+
+
+def build_notifications(db: Session, order: ReagentOrder, actor: User) -> list[OrderEmail]:
+    """Emails for the order's current status: approvers on a new request, the requester on later steps."""
+    item = _item_label(db, order)
+    if order.status == ReagentOrderStatus.REQUESTED:
+        approvers = (
+            db.query(User)
+            .filter(
+                User.lab_id == order.lab_id,
+                User.is_active.is_(True),
+                User.role.in_((UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
+                User.id != actor.id,
+            )
+            .all()
+        )
+        return [order_requested_email(u.email, item, order.quantity, actor.full_name) for u in approvers]
+
+    if order.requested_by == actor.id:
+        return []
+    requester = db.query(User).filter(User.id == order.requested_by, User.is_active.is_(True)).first()
+    if not requester:
+        return []
+    details = {
+        ReagentOrderStatus.APPROVED: None,
+        ReagentOrderStatus.REJECTED: f"Reason: {order.rejection_note}",
+        ReagentOrderStatus.ORDERED: f"Expected {order.expected_date.isoformat()}" if order.expected_date else None,
+        ReagentOrderStatus.BACKORDERED: f"New expected date {order.expected_date.isoformat()}" if order.expected_date else None,
+        ReagentOrderStatus.RECEIVED: None,
+        ReagentOrderStatus.CANCELLED: f"Reason: {order.cancel_note}" if order.cancel_note else None,
+    }
+    if order.status not in details:
+        return []
+    return [order_status_email(requester.email, item, order.quantity, order.status.value, details[order.status])]
+
+
+def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:
+    enriched = enrich_orders(db, orders)
+    rows = []
+    for o in enriched:
+        lead_days = None
+        if o.ordered_at and o.received_at:
+            lead_days = (o.received_at.date() - o.ordered_at.date()).days
+        line_total = o.unit_price * o.quantity if o.unit_price is not None else None
+        rows.append({
+            "item": o.antibody_label or o.item_name or "",
+            "vendor": o.vendor or "",
+            "catalog_number": o.catalog_number or "",
+            "quantity": o.quantity,
+            "quantity_received": o.quantity_received,
+            "unit_price": f"{o.unit_price:.2f}" if o.unit_price is not None else "",
+            "line_total": f"{line_total:.2f}" if line_total is not None else "",
+            "cost_center": o.cost_center or "",
+            "status": o.status.value,
+            "requested_by": o.requested_by_name or "",
+            "requested": o.created_at.date().isoformat() if o.created_at else "",
+            "ordered": o.ordered_at.date().isoformat() if o.ordered_at else "",
+            "po_number": o.po_number or "",
+            "received": o.received_at.date().isoformat() if o.received_at else "",
+            "lead_days": "" if lead_days is None else str(lead_days),
+            "notes": o.notes or "",
+        })
+    return rows
+
+
+def purchasing_list(db: Session, lab_id: UUID) -> list[dict]:
+    """Approved orders not yet placed, grouped by vendor for whoever does purchasing."""
+    orders = (
+        db.query(ReagentOrder)
+        .options(selectinload(ReagentOrder.receipts))
+        .filter(ReagentOrder.lab_id == lab_id, ReagentOrder.status == ReagentOrderStatus.APPROVED)
+        .all()
+    )
+    rows = _order_rows(db, orders)
+    return sorted(rows, key=lambda r: (r["vendor"].lower(), r["catalog_number"], r["item"].lower()))
+
+
+def order_history(db: Session, lab_id: UUID, date_from: date | None, date_to: date | None) -> list[dict]:
+    q = (
+        db.query(ReagentOrder)
+        .options(selectinload(ReagentOrder.receipts))
+        .filter(ReagentOrder.lab_id == lab_id)
+    )
+    if date_from:
+        q = q.filter(ReagentOrder.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc))
+    if date_to:
+        q = q.filter(ReagentOrder.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
+    return _order_rows(db, q.order_by(ReagentOrder.created_at.desc()).all())
