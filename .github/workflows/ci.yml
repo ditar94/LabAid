@@ -241,26 +241,32 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          files=$(git diff --name-only --diff-filter=ACMR "origin/$BASE_REF...HEAD" -- 'frontend/src/*.ts' 'frontend/src/*.tsx' | sed 's#^frontend/##')
-          if [ -z "$files" ]; then
+          # Pathspecs are rooted with ":/" because this step runs in frontend/.
+          # -M pairs renames with their old path so a renamed file is compared
+          # against its own history instead of an empty baseline.
+          changes=$(git diff --name-status -M --diff-filter=ACMR "origin/$BASE_REF...HEAD" -- ':/frontend/src/*.ts' ':/frontend/src/*.tsx')
+          if [ -z "$changes" ]; then
             echo "No changed frontend source files."
             exit 0
           fi
           count() { (npx eslint -f json "$@" || true) | jq '[.[].errorCount] | add // 0'; }
           fail=0
-          for f in $files; do
+          while IFS=$'\t' read -r -u 3 status path1 path2; do
+            new_path="${path2:-$path1}"
+            old_path="$path1"
+            f="${new_path#frontend/}"
             head=$(count "$f")
-            if git cat-file -e "origin/$BASE_REF:frontend/$f" 2>/dev/null; then
-              base=$(git show "origin/$BASE_REF:frontend/$f" | count --stdin --stdin-filename "$f")
+            if git cat-file -e "origin/$BASE_REF:$old_path" 2>/dev/null; then
+              base=$(git show "origin/$BASE_REF:$old_path" | count --stdin --stdin-filename "$f")
             else
               base=0
             fi
             if [ "$head" -gt "$base" ]; then
-              echo "::error file=frontend/$f::ESLint errors went from $base to $head"
+              echo "::error file=$new_path::ESLint errors went from $base to $head"
               npx eslint "$f" || true
               fail=1
             fi
-          done
+          done 3<<< "$changes"
           exit $fail
 
   secret-scan:
