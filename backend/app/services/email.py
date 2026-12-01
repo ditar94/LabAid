@@ -1,5 +1,6 @@
 import logging
 import smtplib
+from html import escape
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from urllib.parse import quote
@@ -35,10 +36,10 @@ def notify_new_ticket(lab_name: str, user_name: str, subject: str, message: str)
     _send(
         f"[LabAid] New ticket from {lab_name}: {subject}",
         f"<h3>New Support Ticket</h3>"
-        f"<p><strong>Lab:</strong> {lab_name}<br>"
-        f"<strong>From:</strong> {user_name}<br>"
-        f"<strong>Subject:</strong> {subject}</p>"
-        f"<p>{message}</p>",
+        f"<p><strong>Lab:</strong> {escape(lab_name)}<br>"
+        f"<strong>From:</strong> {escape(user_name)}<br>"
+        f"<strong>Subject:</strong> {escape(subject)}</p>"
+        f"<p>{escape(message)}</p>",
     )
 
 
@@ -48,10 +49,10 @@ def notify_ticket_reply(
     _send(
         f"[LabAid] Reply on ticket: {ticket_subject}",
         f"<h3>New Reply on Ticket</h3>"
-        f"<p><strong>Lab:</strong> {lab_name}<br>"
-        f"<strong>From:</strong> {user_name}<br>"
-        f"<strong>Ticket:</strong> {ticket_subject}</p>"
-        f"<p>{reply_message}</p>",
+        f"<p><strong>Lab:</strong> {escape(lab_name)}<br>"
+        f"<strong>From:</strong> {escape(user_name)}<br>"
+        f"<strong>Ticket:</strong> {escape(ticket_subject)}</p>"
+        f"<p>{escape(reply_message)}</p>",
     )
 
 
@@ -63,6 +64,7 @@ def _build_link(token: str) -> str:
 
 
 def _invite_html(full_name: str, link: str) -> str:
+    full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Welcome to LabAid, {full_name}!</h2>"
@@ -78,6 +80,7 @@ def _invite_html(full_name: str, link: str) -> str:
 
 
 def _reset_html(full_name: str, link: str) -> str:
+    full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Reset Your Password</h2>"
@@ -93,7 +96,6 @@ def _reset_html(full_name: str, link: str) -> str:
 
 
 def _send_via_resend(to: str, subject: str, html_body: str) -> bool:
-    import sys
     try:
         import resend
         resend.api_key = settings.RESEND_API_KEY
@@ -103,16 +105,15 @@ def _send_via_resend(to: str, subject: str, html_body: str) -> bool:
             "subject": subject,
             "html": html_body,
         })
-        print(f"[EMAIL] Resend OK to={to} id={getattr(result, 'id', result)}", file=sys.stderr, flush=True)
+        logger.info("Resend email sent: id=%s", getattr(result, "id", result))
         return True
     except Exception as exc:
-        print(f"[EMAIL] Resend FAILED to={to} error={type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        logger.error("Resend email failed: %s: %s", type(exc).__name__, exc)
         return False
 
 
 def _send_via_console(to: str, subject: str, html_body: str) -> bool:
-    logger.info("=== EMAIL (console backend) ===")
-    logger.info("To: %s | Subject: %s", to, subject)
+    logger.info("Email (console backend, not sent): %s", subject)
     return True
 
 
@@ -137,6 +138,7 @@ def send_reset_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
 
 
 def _forgot_password_html(full_name: str, link: str) -> str:
+    full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Reset Your Password</h2>"
@@ -155,9 +157,6 @@ def send_forgot_password_email(to: str, full_name: str, token: str) -> tuple[boo
     link = _build_link(token) + "&mode=reset"
     html = _forgot_password_html(full_name, link)
     success = _send_invite_or_reset(to, "LabAid — Reset Your Password", html)
-    if settings.EMAIL_BACKEND == "console":
-        import sys
-        print(f"[EMAIL] Forgot password link for {to}: {link}", file=sys.stderr, flush=True)
     return success, link
 
 
@@ -177,6 +176,7 @@ def _demo_ready_html(login_link: str) -> str:
 
 
 def _trial_welcome_html(full_name: str, trial_end_date: str) -> str:
+    full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Welcome to LabAid, {full_name}!</h2>"
@@ -213,6 +213,7 @@ def send_demo_ready_email(to: str, login_link: str) -> bool:
 
 def _deletion_request_html(lab_name: str) -> str:
     confirm_link = f"{settings.APP_URL}/confirm-deletion"
+    lab_name = escape(lab_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Action Required: Confirm Data Deletion</h2>"
@@ -246,6 +247,7 @@ def send_deletion_request_email(to: str, lab_name: str) -> bool:
 
 
 def _deletion_confirmation_html(lab_name: str, deleted_date: str) -> str:
+    lab_name = escape(lab_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
         f"<h2>Your LabAid Account Data Has Been Deleted</h2>"
