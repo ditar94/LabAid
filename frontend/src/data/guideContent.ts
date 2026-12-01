@@ -453,7 +453,9 @@ If the unit still has vials in it, the delete will be rejected. Move all vials o
       {
         id: "request-order",
         title: "How to Request a Reagent Order",
-        body: `There are two ways to start an order.
+        body: `Most of the time you don't need to start one. When an antibody's sealed vials drop below its Low Stock Amount, LabAid adds an order request for it on the Orders page and emails supervisors and lab admins. The request asks for the antibody's Order Quantity (or the Low Stock Amount if that's blank), and its note says how low stock was. Nothing is sent to a vendor. Supervisors can change the quantity before approving. Lab admins can turn this off in Settings ("Flag low stock for ordering").
+
+You can also start an order yourself, in two ways.
 
 From the Dashboard:
 1. Open the Low Stock list.
@@ -689,6 +691,9 @@ When ON, a QC document must be uploaded to a lot before its QC status can be app
 
 Order approval
 When ON, reagent orders requested by techs wait for a supervisor or lab admin to approve them. When OFF, every order is approved as soon as it is requested.
+
+Flag low stock for ordering
+When ON (the default), an antibody that drops below its Low Stock Amount gets an order request on the Orders page, and supervisors and lab admins get an email. It is never sent to a vendor. When OFF, low stock only shows as the red "Reorder" badge.
 
 Expiry warning
 Set the number of days before expiration to flag lots as expiring soon. Lots within this window appear in the "Expiring Lots" section on the Dashboard. Accepts values from 1 to 365.

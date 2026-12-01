@@ -577,6 +577,9 @@ export default function InventoryPage() {
           approved_low_threshold: abForm.approved_low_threshold
             ? parseInt(abForm.approved_low_threshold, 10)
             : null,
+          reorder_quantity: abForm.reorder_quantity
+            ? parseInt(abForm.reorder_quantity, 10)
+            : null,
         },
         { params }
       );
@@ -790,6 +793,7 @@ export default function InventoryPage() {
       stability_days: ab.stability_days != null ? String(ab.stability_days) : "",
       low_stock_threshold: ab.low_stock_threshold != null ? String(ab.low_stock_threshold) : "",
       approved_low_threshold: ab.approved_low_threshold != null ? String(ab.approved_low_threshold) : "",
+      reorder_quantity: ab.reorder_quantity != null ? String(ab.reorder_quantity) : "",
     });
     setEditAbId(ab.id);
   };
@@ -845,6 +849,9 @@ export default function InventoryPage() {
           : null,
         approved_low_threshold: editAbForm.approved_low_threshold
           ? parseInt(editAbForm.approved_low_threshold, 10)
+          : null,
+        reorder_quantity: editAbForm.reorder_quantity
+          ? parseInt(editAbForm.reorder_quantity, 10)
           : null,
       });
       setEditAbId(null);

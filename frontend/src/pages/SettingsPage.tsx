@@ -101,6 +101,19 @@ export default function SettingsPage() {
 
       <div className="setting-row">
         <div className="setting-label">
+          <div className="setting-title">Flag low stock for ordering</div>
+          <div className="setting-desc">When an antibody drops below its Low Stock Amount, add an order request on the Orders page and email supervisors</div>
+        </div>
+        <ToggleSwitch
+          checked={labSettings.flag_low_stock ?? true}
+          onChange={() => updateSetting({
+            flag_low_stock: !(labSettings.flag_low_stock ?? true),
+          })}
+        />
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
           <div className="setting-title">Expiry warning</div>
           <div className="setting-desc">Days before expiration to flag lots as expiring soon</div>
         </div>

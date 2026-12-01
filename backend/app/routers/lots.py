@@ -7,7 +7,7 @@ A lot is one vendor lot of an antibody. Its vials are handled in
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session, subqueryload
 
@@ -16,7 +16,9 @@ from app.middleware.auth import get_current_user, require_role
 from app.models.models import Antibody, Lab, Lot, LotDocument, QCStatus, StorageCell, StorageUnit, User, UserRole, Vial, VialStatus
 from app.schemas.schemas import LotArchiveRequest, LotCreate, LotOut, LotStorageLocation, LotUpdate, LotUpdateQC, LotWithCounts, VialCounts, VialOut
 from app.services.audit import log_audit, snapshot_lot
+from app.services import order_service
 from app.services.object_storage import object_storage
+from app.services.order_email import send_order_emails
 from app.services.vial_service import deplete_all_opened, deplete_all_lot
 from app.services.vendor_catalog_service import (
     update_shared_catalog_from_catalog_number,
@@ -24,6 +26,11 @@ from app.services.vendor_catalog_service import (
 )
 
 router = APIRouter(prefix="/api/lots", tags=["lots"])
+
+
+def _flag_low_stock(db: Session, user: User, lot: Lot, background_tasks: BackgroundTasks) -> None:
+    """After a lot's sealed stock shrank, request an order if its antibody is now below the reorder point."""
+    background_tasks.add_task(send_order_emails, order_service.flag_low_stock(db, user, {lot.antibody_id}))
 
 
 @router.get("/", response_model=list[LotWithCounts])
@@ -273,6 +280,7 @@ def update_lot(
 def update_qc_status(
     lot_id: UUID,
     body: LotUpdateQC,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
@@ -325,6 +333,8 @@ def update_qc_status(
     )
 
     db.commit()
+    if body.qc_status == QCStatus.FAILED:
+        _flag_low_stock(db, current_user, lot, background_tasks)
     db.refresh(lot)
     return lot
 
@@ -344,18 +354,22 @@ def deplete_all_vials(
 @router.post("/{lot_id}/deplete-all-lot", response_model=list[VialOut])
 def deplete_entire_lot(
     lot_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
     """Deplete every sealed and opened vial in the lot."""
-    return deplete_all_lot(db, lot_id=lot_id, user=current_user)
+    vials = deplete_all_lot(db, lot_id=lot_id, user=current_user)
+    _flag_low_stock(db, current_user, db.get(Lot, lot_id), background_tasks)
+    return vials
 
 
 @router.patch("/{lot_id}/archive", response_model=LotOut)
 def archive_lot(
     lot_id: UUID,
+    background_tasks: BackgroundTasks,
     body: LotArchiveRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(
@@ -413,6 +427,8 @@ def archive_lot(
             doc.storage_class = new_class
 
     db.commit()
+    if lot.is_archived:
+        _flag_low_stock(db, current_user, lot, background_tasks)
     db.refresh(lot)
     return lot
 

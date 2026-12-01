@@ -182,6 +182,7 @@ class LabSettingsUpdate(BaseModel):
     setup_complete: bool | None = None
     billing_url: str | None = None
     order_approval_required: bool | None = None
+    flag_low_stock: bool | None = None
 
 
 class SetupRequest(BaseModel):
@@ -245,6 +246,7 @@ class AntibodyCreate(BaseModel):
     stability_days: int | None = None
     low_stock_threshold: int | None = None
     approved_low_threshold: int | None = None
+    reorder_quantity: int | None = Field(default=None, ge=1)
     components: list[ReagentComponentBase] | None = None
 
     @model_validator(mode="after")
@@ -275,6 +277,7 @@ class AntibodyUpdate(BaseModel):
     stability_days: int | None = None
     low_stock_threshold: int | None = None
     approved_low_threshold: int | None = None
+    reorder_quantity: int | None = Field(default=None, ge=1)
     components: list[ReagentComponentBase] | None = None
 
 
@@ -297,6 +300,7 @@ class AntibodyOut(BaseModel):
     stability_days: int | None
     low_stock_threshold: int | None
     approved_low_threshold: int | None
+    reorder_quantity: int | None = None
     components: list[ReagentComponentOut] = []
     is_active: bool
     created_at: datetime

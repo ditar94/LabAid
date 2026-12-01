@@ -6,7 +6,7 @@ where the rules live.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -23,6 +23,8 @@ from app.schemas.schemas import (
     VialOpenRequest,
     VialOut,
 )
+from app.services import order_service
+from app.services.order_email import send_order_emails
 from app.services.vial_service import (
     correct_vial,
     deplete_vial,
@@ -35,6 +37,12 @@ from app.services.vial_service import (
 )
 
 router = APIRouter(prefix="/api/vials", tags=["vials"])
+
+
+def _flag_low_stock(db: Session, user: User, vials: list[Vial], background_tasks: BackgroundTasks) -> None:
+    """After vials leave sealed stock, request orders for antibodies now below their reorder point."""
+    antibody_ids = order_service.antibody_ids_for_lots(db, user.lab_id, {v.lot_id for v in vials})
+    background_tasks.add_task(send_order_emails, order_service.flag_low_stock(db, user, antibody_ids))
 
 
 @router.get("/", response_model=list[VialOut])
@@ -91,12 +99,13 @@ def intake_vials(
 def open_vial_endpoint(
     vial_id: UUID,
     body: VialOpenRequest,
+    background_tasks: BackgroundTasks,
     force: bool = False,
     skip_older_lot_note: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
-    return open_vial(
+    vial = open_vial(
         db,
         vial_id=vial_id,
         cell_id=body.cell_id,
@@ -104,6 +113,8 @@ def open_vial_endpoint(
         force=force,
         skip_older_lot_note=skip_older_lot_note,
     )
+    _flag_low_stock(db, current_user, [vial], background_tasks)
+    return vial
 
 
 @router.post("/{vial_id}/deplete", response_model=VialOut)
@@ -118,16 +129,19 @@ def deplete_vial_endpoint(
 @router.post("/bulk-open", response_model=list[VialOut])
 def bulk_open_vials(
     body: BulkOpenRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
-    return open_vials_bulk(
+    vials = open_vials_bulk(
         db,
         cell_ids=body.cell_ids,
         user=current_user,
         force=body.force,
         skip_older_lot_note=body.skip_older_lot_note,
     )
+    _flag_low_stock(db, current_user, vials, background_tasks)
+    return vials
 
 
 @router.post("/bulk-deplete", response_model=list[VialOut])
