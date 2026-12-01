@@ -264,7 +264,7 @@ export default function OrdersPage() {
 
       <div className="dash-card-list">
         {visible.map((o) => (
-          <div key={o.id} className="dash-card order-card">
+          <div key={o.id} className="dash-card order-card" data-testid="order-card">
             <div className="dash-card-title">
               {orderItemLabel(o)}
               <span className={`badge ${ORDER_STATUS_BADGE[o.status]}`}>{ORDER_STATUS_LABEL[o.status]}</span>

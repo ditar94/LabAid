@@ -4,11 +4,11 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 
 ## How a change ships
 
-1. **Branch from `beta`, and open the pull request against `beta`.** `beta` is the integration branch. A merge into `beta` deploys to staging automatically. Production deploys from the same pipeline, but only after a manual approval in the `production` GitHub environment, and then `main` is force-synced from `beta`. Anything merged only into `main` is lost at the next release.
+1. **Branch from `beta`, and open the pull request against `beta`.** `beta` is the integration branch, and a merge into `beta` ships to production with no manual step (see [Release pipeline](#release-pipeline)). Anything merged only into `main` is lost at the next release.
 2. **Keep pull requests small and focused on one concern.** A refactor, a feature and a dependency bump go in separate PRs. Before you touch a shared file (`main.py`, `models.py`, `schemas.py`, `App.css`, `App.tsx`, `Layout.tsx`, CI workflows, `CLAUDE.md`), check whether another open PR changes it, and coordinate with its owner.
 3. **CI must pass.** See [CI gates](#ci-gates). A red check is never merged, and a check is never disabled or skipped to get green.
 4. **Three specialist reviews must pass**, using the checklists below: security, architecture and design, and test quality. Each reviewer reads the diff against its own checklist and either approves or lists blocking findings. Every blocking finding is fixed, or answered with a reason the reviewer accepts, before merge.
-5. **The owner merges.** These changes go to the product owner first instead: anything that deletes or migrates production data, shuts down infrastructure, changes billing or pricing, or sends something to customers that they didn't get before.
+5. **The owner merges.** Because merging into `beta` now ships to production automatically, these pull requests must have the product owner's explicit OK before they are merged: anything that changes customer-facing legal text (terms, privacy policy), changes pricing or billing, deletes or migrates production data, shuts down infrastructure, or sends email or anything else to customers that they didn't get before.
 
 ## Code standards
 
@@ -54,10 +54,26 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 | Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite with a coverage floor |
 | Frontend Typecheck | npm audit and `tsc` |
 | Docker Build | the production image (root `Dockerfile`) builds |
+| Smoke Tests Typecheck | `tsc` over the Playwright smoke suite in `e2e/`, so a broken smoke test is caught before it can block a release |
 | Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, and no new ESLint errors in changed frontend files |
 | Secret Scan | gitleaks over the PR's commits |
 
 A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
+
+### Release pipeline
+
+Every push to `beta` (except docs-only pushes) runs `.github/workflows/deploy.yml`, and each stage must pass before the next starts:
+
+| Stage | What it checks |
+|---|---|
+| Tests, Build Docker image | backend tests with migration checks, frontend typecheck and the production image build. Lint, security scans and the coverage floor run only in PR CI, so code reaches `beta` through pull requests |
+| Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. If staging is serving newer code, before or after the tests run, the newer run takes over and this one stops without promoting |
+| Promote to production | moves `main` to the tested commit and tags the release. There is no manual approval; the smoke tests are the gate |
+| Verify production | waits until `https://labaid.io/api/health` reports the commit with status `ok`, and `/` loads. Production gets no smoke tests, because they create data. If the check fails or times out, the job pushes the previous release back to `main` (Render redeploys it), opens a GitHub issue assigned to the owner and fails the run, so GitHub emails the owner. It never rolls back over a newer release: if production already runs newer code, the job stops, and the rollback refuses to push if `main` has moved to newer code |
+
+A rollback restores the old code, not the database. If the failed release ran a migration, the old code may not start against the new schema, so someone must check production after every rollback.
+
+Runs queue rather than cancel each other, so a newer push never interrupts a promotion or rollback. Docs-only pushes skip this pipeline, and `docs-sync.yml` fast-forwards `main` when the only changes are docs. `scripts/test-wait-for-deploy.sh` tests the promote, supersede and wait decisions, and runs in PR CI.
 
 ## Review checklists
 
