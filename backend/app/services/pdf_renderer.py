@@ -59,7 +59,7 @@ class LabAidPDF(FPDF):
 
     def header(self):
         self.set_font("Helvetica", "B", 14)
-        self.cell(0, 8, self.report_title, new_x="LMARGIN", new_y="NEXT")
+        self.cell(0, 8, _safe(self.report_title), new_x="LMARGIN", new_y="NEXT")
         self.set_font("Helvetica", "", 9)
         self.set_text_color(100, 100, 100)
         parts = [f"Lab: {self.lab_name}"]
@@ -68,7 +68,7 @@ class LabAidPDF(FPDF):
         if self.pulled_by:
             parts.append(f"Pulled by: {self.pulled_by}")
         parts.append(f"Generated: {self.generated_at}")
-        self.cell(0, 5, "  |  ".join(parts), new_x="LMARGIN", new_y="NEXT")
+        self.cell(0, 5, _safe("  |  ".join(parts)), new_x="LMARGIN", new_y="NEXT")
         self.set_text_color(0, 0, 0)
         self.ln(3)
 
