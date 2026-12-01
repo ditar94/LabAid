@@ -18,7 +18,7 @@ LabAid runs on Render (`render.yaml`) with uploaded documents in Cloudflare R2. 
 - **Production**: `labaid-db` (PostgreSQL 16, Basic 256 MB, Ohio)
 - **Staging**: `labaid-db-staging` (same plan, separate database)
 - **Point-in-time recovery (PITR)**: on for all paid Render databases. The window is the past 3 days on a Hobby workspace and the past 7 days on Pro or higher.
-- **Logical backups**: Render no longer makes daily ones. Create an export on demand from the database's **Recovery** page (kept 7 days, downloaded as `.dir.tar.gz`), or run `pg_dump` against the external connection string.
+- **Logical backups**: Render no longer makes daily ones. Create an export on demand from the database's **Recovery** page (kept 7 days, downloaded as a `.dir.tar.gz` directory-format dump), or run `pg_dump` against the external connection string.
 
 Take a logical export (or `pg_dump`) before any risky migration or data change, and keep a copy outside Render if the window above is too short.
 
@@ -41,14 +41,14 @@ Use this when data was corrupted or accidentally deleted and you know approximat
 2. Pick the target time (UTC). Render creates a **new** database instance with the data as of that time. The original is untouched.
 3. Connect to the new instance with its external connection string and run the validation queries below.
 4. If it looks right, choose one:
-   - **Swap**: point the `labaid` service's `DATABASE_URL` at the new instance (Environment tab), redeploy, and update `render.yaml` so the Blueprint references the new database.
-   - **Copy back selected rows**: export the affected tables from the restored instance and import them into `labaid-db`.
+   - **Copy back selected rows** (preferred for production): export the affected tables from the restored instance and import them into `labaid-db`. Nothing about the services changes.
+   - **Swap to the restored instance**: a database URL changed only in the dashboard is reverted by the next Blueprint sync, because `render.yaml` binds it to `labaid-db` by name. So, in this order: (1) take a logical export of `labaid-db`; (2) in `render.yaml`, change every `fromDatabase: name: labaid-db` to the restored instance's name and add that database under `databases:`; (3) remove the old `labaid-db` entry only once the swap is verified, because removing it from the Blueprint can delete it; (4) merge through the normal approved release so Render re-syncs.
 5. Delete the temporary instance once you're done with it.
 
 ### Scenario 2: Restore from a logical export
 
 1. Download the export from the database's **Recovery** page (or use your own `pg_dump` file).
-2. Create a new Render database (or use an empty one) and restore with `pg_restore --no-owner --dbname "$TARGET_URL" <dump>`.
+2. Create a new Render database (or use an empty one). For a Render export, extract it first (`tar -xzf <export>.dir.tar.gz`) and restore the directory with `pg_restore -Fd --no-owner --dbname "$TARGET_URL" <extracted dir>`. For your own custom-format `pg_dump` file, use `pg_restore --no-owner --dbname "$TARGET_URL" <file>`.
 3. Validate and promote as in Scenario 1, step 4.
 
 ### Scenario 3: Deleted documents
@@ -58,7 +58,7 @@ R2 has no undelete. Recover from whatever copy exists outside R2 (the lab's orig
 ### Scenario 4: Full outage of the web service
 
 1. Check the `labaid` service's **Events** and **Logs** in Render.
-2. Roll back with **Manual Deploy → Rollback** to the last good deploy, or redeploy the previous `main` commit.
+2. Roll back from the service's **Events** page: pick the last good deploy and click **Rollback**. **Caveat:** if the bad deploy ran a migration, the older image fails at start (`alembic upgrade head` can't find the newer revision in its code), so a rollback won't work. Fix forward on `beta` instead, or restore the database first (Scenario 1).
 3. If Render itself is down, check status.render.com. The Blueprint (`render.yaml`) can recreate every service in a new Render workspace; secrets marked `sync: false` must be re-entered.
 
 ---

@@ -15,7 +15,7 @@
 
 ### Automated
 
-- **Health check**: `/api/health` checks DB connectivity + object storage. Render uses it as the service health check: a deploy that fails it never goes live, and an unhealthy running instance is restarted.
+- **Health check**: `/api/health` reports DB connectivity and object storage. It always answers HTTP 200 and puts `"status": "degraded"` in the body when a check fails, so Render's health check only catches a server that isn't answering at all. Read the `status` field rather than relying on the HTTP code.
 - **Render notifications**: Render emails the workspace on failed deploys and service outages (configure under the workspace's **Notifications** settings).
 - **Render metrics**: CPU, memory, and HTTP response metrics on each service's **Metrics** tab.
 
@@ -45,7 +45,8 @@
 
 ```bash
 # Health check (database + object storage)
-curl -sf https://labaid.io/api/health | python3 -m json.tool
+# Read "status" (ok / degraded) and "checks"; the HTTP code is 200 either way
+curl -s https://labaid.io/api/health | python3 -m json.tool
 ```
 
 ### 3. Mitigate
@@ -54,7 +55,7 @@ curl -sf https://labaid.io/api/health | python3 -m json.tool
 
 | Issue | Action |
 |-------|--------|
-| Bad deploy broke prod | In Render, open `labaid` → **Events**, pick the last good deploy and click **Rollback**. Then fix forward on `beta` |
+| Bad deploy broke prod | In Render, open `labaid` → **Events**, pick the last good deploy and click **Rollback**, then fix forward on `beta`. If the bad deploy ran a migration, rollback fails (the old image can't find the newer Alembic revision): fix forward instead |
 | Database connection errors | Check `labaid-db` status and connection count in Render; restart the `labaid` service if connections are stuck |
 | Database corruption | Restore from backup (see [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)) |
 | Auth/cookie issues | Verify APP_URL and CORS_ORIGINS match the site address, check SECRET_KEY hasn't changed in Render |

@@ -21,12 +21,7 @@ Both are defined in `render.yaml`. Production and staging are separate database 
 
 The app and Alembic both connect as the database owner Render created. That's simpler than the old Google Cloud setup, which ran the app as a DML-only user, but it means a compromised app process could change the schema.
 
-The code still supports splitting them: `alembic/env.py` uses `DATABASE_URL_MIGRATE` when it's set and falls back to `DATABASE_URL`. `scripts/setup_db_users.sql` grants the privileges for `labaid_app` (DML only), `labaid_migrate` (DDL) and `labaid_readonly`. To restore least privilege:
-
-1. Create the three roles with URL-safe passwords (`openssl rand -hex 24`, never `-base64`), connected as the owner.
-2. Run `scripts/setup_db_users.sql` against the database.
-3. In Render, set `DATABASE_URL` to the `labaid_app` connection string and `DATABASE_URL_MIGRATE` to the `labaid_migrate` one.
-4. Change the Docker `CMD` to `unset DATABASE_URL_MIGRATE` after `alembic upgrade head` and before starting uvicorn, so the DDL credentials aren't in the server's environment.
+The fix is to run migrations as the owner (so every table keeps a single owner that later migrations can alter) and have the app connect as a separate DML-only `labaid_app` role. That change comes in its own PR together with the `render.yaml` and Dockerfile changes it needs.
 
 ---
 
