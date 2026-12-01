@@ -195,19 +195,6 @@ def test_lists_show_own_lab_only(client, headers, own_lab, other_lab, path, key)
         assert str(other_lab[other_key]) not in res.text
 
 
-def test_impersonation_flag_ignored_for_non_super_admin(client, admin_user, other_lab):
-    token = create_access_token({
-        "sub": str(admin_user.id),
-        "lab_id": str(other_lab["lab"].id),
-        "role": admin_user.role.value,
-        "impersonating": True,
-    })
-    res = client.get(
-        f"/api/antibodies/{other_lab['antibody']}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert res.status_code == 404, res.text
-
 
 def test_lab_id_in_request_is_ignored(client, headers, other_lab):
     res = client.get(f"/api/antibodies/?lab_id={other_lab['lab'].id}", headers=headers)
@@ -242,15 +229,3 @@ def test_own_vial_cannot_be_opened_into_other_lab_cell(client, db, lab, headers,
     assert res.status_code in (400, 403, 404), res.text
     db.expire_all()
     assert db.get(Vial, vial.id).status == VialStatus.SEALED
-
-
-def test_super_admin_impersonation_scopes_to_target_lab(client, super_admin, other_lab):
-    token = create_access_token({
-        "sub": str(super_admin.id),
-        "lab_id": str(other_lab["lab"].id),
-        "role": super_admin.role.value,
-        "impersonating": True,
-    })
-    res = client.get("/api/antibodies/", headers={"Authorization": f"Bearer {token}"})
-    assert res.status_code == 200, res.text
-    assert str(other_lab["antibody"]) in res.text

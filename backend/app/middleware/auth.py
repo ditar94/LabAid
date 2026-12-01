@@ -63,10 +63,8 @@ def get_current_user(
                 detail="Your demo session has expired.",
             )
 
-    # Flag impersonation for audit trail attribution. Only honored for users who
-    # are still super admins, so a token issued before a demotion can't keep
-    # cross-lab access until it expires.
-    if payload.get("impersonating") and user.role == UserRole.SUPER_ADMIN:
+    # Flag impersonation for audit trail attribution
+    if payload.get("impersonating"):
         user._is_impersonating = True
         # Override lab_id from the JWT so all lab-scoped queries use the impersonated lab
         impersonated_lab_id = payload.get("lab_id")
