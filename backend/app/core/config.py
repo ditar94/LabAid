@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     S3_BUCKET: str = "labaid-documents"
     S3_REGION: str = "us-east-1"
     S3_USE_PATH_STYLE: bool = True
+    S3_OBJECT_TAGGING: bool = True  # Cloudflare R2 does not support object tags
 
     # Server
     PORT: int = 8000
@@ -36,8 +37,20 @@ class Settings(BaseSettings):
     # File upload limits
     MAX_UPLOAD_SIZE_MB: int = 50
 
-    # Google Cloud Error Reporting (set GCP_PROJECT to enable)
+    # "development" (default), "staging" or "production". Anything other than
+    # development turns on production safety checks and hides the API docs.
+    ENVIRONMENT: str = "development"
+
+    # Set on Google Cloud Run (legacy hosting): enables Error Reporting and
+    # Secret Manager, and counts as production. Remove after the Render cutover.
     GCP_PROJECT: str | None = None
+    INTERNAL_OIDC_AUDIENCE: str | None = None
+
+    # Built frontend (Vite dist) served by the backend when set
+    FRONTEND_DIST_DIR: str | None = None
+
+    # Key used to encrypt SSO client secrets stored in the database
+    SSO_SECRET_KEY: str | None = None
 
     # Email notifications (SMTP)
     SMTP_HOST: str | None = None
@@ -59,27 +72,32 @@ class Settings(BaseSettings):
     STRIPE_ENTERPRISE_PRICE_ID: str | None = None
     STRIPE_CHECK_ADDRESS: str | None = None
 
-    # Internal endpoints (Cloud Scheduler OIDC audience = Cloud Run service URI)
-    INTERNAL_OIDC_AUDIENCE: str | None = None
+    # Shared secret that scheduled jobs send to /api/internal/* endpoints
+    INTERNAL_CRON_SECRET: str | None = None
 
     # Demo environment
     DEMO_SEND_EMAIL: bool = False  # True on staging/prod to email magic links
 
     class Config:
         env_file = ".env"
+        extra = "ignore"
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT != "development" or bool(self.GCP_PROJECT)
 
 
 settings = Settings()
 
 _DEFAULT_SECRET = "change-me-in-production-use-a-real-secret"
-if settings.GCP_PROJECT:
+if settings.is_production:
     if settings.SECRET_KEY == _DEFAULT_SECRET:
         raise RuntimeError(
             "SECRET_KEY is still the default value. "
-            "Set a real secret via environment variable or GCP Secret Manager."
+            "Set a real secret via the SECRET_KEY environment variable."
         )
     if not settings.COOKIE_SECURE:
         raise RuntimeError(
-            "COOKIE_SECURE must be True in production (GCP_PROJECT is set). "
+            "COOKIE_SECURE must be True in production. "
             "Set COOKIE_SECURE=True via environment variable."
         )

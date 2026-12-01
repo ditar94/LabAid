@@ -189,6 +189,15 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.app.json
 
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t labaid:ci .
+
   stripe-terraform-validate:
     name: Stripe Terraform Validate
     if: contains(github.event.pull_request.title, 'stripe') || contains(github.event.pull_request.title, 'terraform') || contains(github.event.pull_request.title, 'webhook')

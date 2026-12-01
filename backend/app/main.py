@@ -155,6 +155,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _CACHEABLE = {"/api/antibodies/", "/api/fluorochromes/", "/api/storage/units", "/api/lots/"}
     # Endpoints that must never be cached
     _NO_STORE = {"/api/auth/login", "/api/auth/me", "/api/auth/setup", "/api/auth/signup"}
+    _FRONTEND_CSP = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; "
+        "connect-src 'self' https://*.labaid.io; frame-ancestors 'none'"
+    )
 
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
@@ -162,12 +168,25 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         if settings.COOKIE_SECURE:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        # Cache-control: allow conditional caching for list endpoints, no-store for auth
         path = request.url.path
+        if not path.startswith("/api"):
+            # Frontend pages and static assets
+            response.headers["Content-Security-Policy"] = self._FRONTEND_CSP
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            if path.startswith("/assets/"):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif path.startswith("/screenshots/"):
+                response.headers["Cache-Control"] = "public, max-age=2592000"
+            else:
+                response.headers.setdefault("Cache-Control", "no-cache")
+            return response
+
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+
+        # Cache-control: allow conditional caching for list endpoints, no-store for auth
         if request.method != "GET" or path in self._NO_STORE:
             response.headers.setdefault("Cache-Control", "no-store")
         elif path in self._CACHEABLE:
@@ -275,7 +294,7 @@ from slowapi.errors import RateLimitExceeded
 from app.routers.auth import limiter
 
 _docs_kwargs = {}
-if settings.GCP_PROJECT:
+if settings.is_production:
     _docs_kwargs = {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="LabAid - Flow Cytometry Inventory", version="1.0.0", **_docs_kwargs)
 app.state.limiter = limiter
@@ -301,8 +320,8 @@ if settings.GCP_PROJECT:
 
 # Middleware order: outermost runs first
 # SecurityHeaders → SlidingWindow → Suspension → CORS
-# CSRF protection relies on SameSite=lax cookies (Firebase Hosting strips
-# all cookies except __session, so double-submit CSRF cookies won't work).
+# CSRF protection relies on SameSite=lax cookies (the auth cookie is named
+# __session, a holdover from Firebase Hosting which stripped all other cookies).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SlidingWindowMiddleware)
 app.add_middleware(LabSuspensionMiddleware)
@@ -374,3 +393,29 @@ def health():
 
     overall = "ok" if all(v == "ok" or v == "disabled" for v in checks.values()) else "degraded"
     return {"status": overall, "checks": checks}
+
+
+# ── Frontend (built Vite app, served when FRONTEND_DIST_DIR is set) ─────────
+
+if settings.FRONTEND_DIST_DIR:
+    from pathlib import Path
+
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    _dist = Path(settings.FRONTEND_DIST_DIR).resolve()
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if not full_path:
+            return FileResponse(_dist / "index.html")
+        candidate = (_dist / full_path).resolve()
+        if candidate.is_relative_to(_dist):
+            if candidate.is_file():
+                return FileResponse(candidate)
+            html = candidate.with_name(candidate.name + ".html")
+            if html.is_file():
+                return FileResponse(html)
+        return FileResponse(_dist / "app.html")

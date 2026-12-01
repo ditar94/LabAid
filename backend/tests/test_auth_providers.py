@@ -667,7 +667,7 @@ class TestSecretStorage:
         assert res.status_code == 200
         mock_store.assert_not_called()
 
-    @patch("app.routers.auth_providers.store_secret", side_effect=ValueError("GCP_PROJECT not configured"))
+    @patch("app.routers.auth_providers.store_secret", side_effect=ValueError("SSO_SECRET_KEY not configured"))
     def test_create_provider_store_secret_failure_returns_error(self, mock_store, client, db, super_token, lab):
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         db.commit()

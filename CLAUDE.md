@@ -6,8 +6,8 @@ Flow cytometry lab inventory system. Multi-tenant SaaS.
 
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL + Alembic migrations
 - **Frontend**: React 19 + TypeScript + Vite (single `App.css` for styles)
-- **Infra**: GCP (Cloud Run, Cloud SQL, Secret Manager, GCS). Terraform in `terraform/`.
-- **CI/CD**: GitHub Actions — auto-deploy on push to `beta`, manual approval for staging/prod
+- **Infra**: Moving from GCP (Cloud Run, Cloud SQL, Secret Manager, GCS; Terraform in `terraform/`) to Render + Cloudflare R2 (`render.yaml`, root `Dockerfile`: one service serving API + built frontend). Both run until the DNS cutover; GCP-only code is marked "Remove after the Render cutover".
+- **CI/CD**: GitHub Actions — auto-deploy to GCP on push to `beta`, manual approval for staging/prod. Render auto-deploys staging from `beta` and production from `main`.
 
 ## Local Dev
 
