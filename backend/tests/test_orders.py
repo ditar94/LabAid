@@ -665,6 +665,13 @@ class TestNotifications:
         assert sorted(e.to for e in sent) == sorted([admin_user.email, supervisor.email])
         assert "Tech requested 1" in sent[0].html
 
+    def test_demo_lab_orders_send_no_email(self, client, db, lab, tech, tech_headers, auth_headers, antibody, sent):
+        lab.is_demo = True
+        db.commit()
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
+        client.post(f"/api/orders/{order['id']}/approve", headers=auth_headers)
+        assert sent == []
+
     def test_status_changes_email_requester(self, client, db, lab, tech, tech_headers, auth_headers, antibody, sent):
         order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=2).json()
         sent.clear()

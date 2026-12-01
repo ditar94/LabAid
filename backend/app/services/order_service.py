@@ -382,6 +382,9 @@ def notifications_for_change(
     """
     if order.status == prev_status:
         return []
+    # Demo labs are used by anonymous visitors trying the app; their orders never email anyone.
+    if db.query(Lab.is_demo).filter(Lab.id == order.lab_id).scalar():
+        return []
     item = _item_label(db, order)
     if prev_status is None:
         if order.status == ReagentOrderStatus.REQUESTED:
@@ -456,6 +459,11 @@ def purchasing_list(db: Session, lab_id: UUID) -> list[dict]:
 
 
 def order_history(db: Session, lab_id: UUID, date_from: date | None, date_to: date | None) -> list[dict]:
+    """Every order in the lab, newest first, optionally limited to those created in a date range.
+
+    Both bounds are inclusive whole UTC days, so date_to includes orders
+    created at any time on that day.
+    """
     q = (
         db.query(ReagentOrder)
         .options(selectinload(ReagentOrder.receipts))
