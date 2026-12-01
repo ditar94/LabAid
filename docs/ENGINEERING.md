@@ -1,0 +1,96 @@
+# LabAid engineering standards
+
+This is how code gets written, reviewed and shipped in LabAid. It applies to every change, whoever writes it. For how the codebase is laid out and how a request flows through it, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## How a change ships
+
+1. **Branch from `beta`, and open the pull request against `beta`.** `beta` is the integration branch. A merge into `beta` deploys to staging automatically. Production deploys from the same pipeline, but only after a manual approval in the `production` GitHub environment, and then `main` is force-synced from `beta`. Anything merged only into `main` is lost at the next release.
+2. **Keep pull requests small and focused on one concern.** A refactor, a feature and a dependency bump go in separate PRs. Before you touch a shared file (`main.py`, `models.py`, `schemas.py`, `App.css`, `App.tsx`, `Layout.tsx`, CI workflows, `CLAUDE.md`), check whether another open PR changes it, and coordinate with its owner.
+3. **CI must pass.** See [CI gates](#ci-gates). A red check is never merged, and a check is never disabled or skipped to get green.
+4. **Three specialist reviews must pass**, using the checklists below: security, architecture and design, and test quality. Each reviewer reads the diff against its own checklist and either approves or lists blocking findings. Every blocking finding is fixed, or answered with a reason the reviewer accepts, before merge.
+5. **The owner merges.** These changes go to the product owner first instead: anything that deletes or migrates production data, shuts down infrastructure, changes billing or pricing, or sends something to customers that they didn't get before.
+
+## Code standards
+
+### Backend (FastAPI, SQLAlchemy)
+
+- **Routers, then services, then models.** Routers handle HTTP concerns: parsing, auth dependencies, status codes, committing the session. Business rules live in `services/`.
+- **Tenancy.** Every query on lab-owned data filters by `lab_id`, and that `lab_id` comes from the authenticated user, never from the request. A record that belongs to another lab returns 404. Endpoints a super admin can reach without a lab must handle `lab_id is None` with a clear 4xx, never a 500.
+- **Audit.** Every data mutation calls `log_audit()` with before and after snapshots, and passes `is_support_action=is_support(user)` so impersonated actions are marked. Audit rows are never updated or deleted.
+- **Migrations.** Every schema change has an Alembic migration that chains from the current head and has a working `downgrade()`. Prefer additive changes. A migration that drops or rewrites existing data counts as a production-data change (see step 5 above).
+- **Validation at the edge.** Request bodies are Pydantic schemas with constraints (`Field(gt=0)` and so on). Services still enforce state rules, such as which status transitions are allowed.
+- **Errors.** Raise `HTTPException` with a message a lab user can act on. Don't catch exceptions you can't handle, and don't log secrets, tokens or personal data such as email addresses.
+- **Configuration.** Settings come from `core/config.py` and environment variables. Never commit secrets; the repository is public.
+
+### Frontend (React, TypeScript)
+
+- TypeScript must pass `npx tsc --noEmit -p tsconfig.app.json` and ESLint, with no `any` added to silence errors.
+- Server state goes through TanStack Query. Shared reference data comes from `SharedDataContext`.
+- Gate features on lab settings (for example `labSettings.storage_enabled`) and on role, both in the UI and on the server. The server check is the one that matters.
+- Styles live in `App.css`. Search it for an existing class before adding one, and keep new rules next to related ones.
+- Escape or render user text as text. Never use `dangerouslySetInnerHTML` with user data.
+
+### General
+
+- No dead code, debug logging or commented-out blocks. Remove code once nothing calls it, but first check open PRs as well as `beta` for callers.
+- Match the naming and structure of the surrounding code.
+- Comments explain *why*, not *what*.
+- Don't commit generated files or local artifacts, such as test uploads in `backend/uploads/`, build output or `.env` files.
+
+## Testing standards
+
+- New behavior comes with tests that would fail without the change. Bug fixes come with a regression test.
+- Every new endpoint gets a cross-lab test: a user from another lab gets 404 or 403, and list endpoints don't leak other labs' rows (see `backend/tests/test_tenant_isolation.py`).
+- Test role restrictions (an under-privileged role gets 403), invalid input (422 or 400) and invalid state transitions, not only the happy path.
+- Tests are independent of order and don't write into the repository.
+- Coverage must not drop below the CI floor.
+
+## CI gates
+
+Every pull request into `beta` runs `.github/workflows/ci.yml`:
+
+| Gate | What it checks |
+|---|---|
+| Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite |
+| Frontend Typecheck | npm audit and `tsc` |
+| Docker Build | the production image builds |
+| Terraform checks | validate, plan and a check for destructive changes to stateful resources (when Terraform changes) |
+
+A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
+
+## Review checklists
+
+Reviewers work through their own list and report each finding as **blocking** or **suggestion**, with the file, line and a concrete failure scenario.
+
+### Security
+
+- [ ] Every new or changed query on lab data filters by `lab_id` taken from the authenticated user.
+- [ ] Every new endpoint has an auth dependency (`get_current_user` or `require_role`) with the narrowest roles that work.
+- [ ] No IDOR: IDs from the request are looked up within the caller's lab, including IDs nested in request bodies (`lot_id`, `antibody_id` and so on).
+- [ ] User input reaching SQL, HTML (including emails), file paths, shell commands, redirects or headers is parameterized, escaped or validated.
+- [ ] No secrets, tokens, passwords or personal data in code, logs, error messages or test fixtures.
+- [ ] Cookies, CORS, CSP and rate limits aren't weakened. Client IPs aren't taken from spoofable headers.
+- [ ] File uploads check size and type, and storage keys can't be steered by the client.
+- [ ] New dependencies are needed, maintained and pinned. CI workflows don't run unpinned remote scripts, and secrets in workflows are masked and scoped to the jobs that need them.
+- [ ] Impersonated (super admin support) actions are marked in the audit log.
+
+### Architecture and design
+
+- [ ] Business logic is in `services/`, and routers stay thin.
+- [ ] Every mutation is audited with meaningful before and after snapshots.
+- [ ] Migrations chain from the current head, are reversible and don't lose data.
+- [ ] The change fits existing patterns (naming, error handling, schemas, React Query keys) rather than adding a parallel way to do the same thing.
+- [ ] The scope matches the PR description, there is no unrelated change, and the PR doesn't collide with other open PRs.
+- [ ] No dead code, debug leftovers or commented-out code. Nothing deleted is still used on `beta` or in open PRs.
+- [ ] Feature gates (lab settings, roles) are applied on the server, and in the UI where relevant.
+- [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
+- [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
+
+### Test quality
+
+- [ ] New behavior and each bug fix have tests that fail without the change.
+- [ ] Tests cover the edges: wrong role, other lab, invalid input, invalid state transition and empty data.
+- [ ] Assertions check outcomes (response body, database state, audit rows), not just status codes.
+- [ ] Tests are deterministic: no reliance on wall-clock timing, ordering or network access. External services are faked.
+- [ ] Tests don't write into the repository or leak state between tests.
+- [ ] Coverage doesn't drop, and the full suite passes locally and in CI.

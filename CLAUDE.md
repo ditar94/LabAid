@@ -55,3 +55,7 @@ cd backend && alembic upgrade head
 - Don't add error handling for scenarios that can't happen.
 - Keep changes minimal and focused on what was asked.
 - Always read files before modifying them — never assume you know the current state.
+
+## Standards
+
+- Follow `docs/ENGINEERING.md` (process, code and testing standards, CI gates, review checklists). `docs/ARCHITECTURE.md` maps the codebase.
