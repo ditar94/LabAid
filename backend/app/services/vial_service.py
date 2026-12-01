@@ -714,7 +714,12 @@ def correct_vial(
     revert_to: VialStatus,
     restore_cell_id: UUID | None = None,
 ) -> Vial:
-    """Revert a vial status change (undo open or deplete)."""
+    """Undo one status change made by mistake: an open or a depletion.
+
+    Reverting to SEALED undoes an open and may put the vial back in a cell
+    of the user's lab. Reverting to OPENED undoes a depletion. Any other
+    starting status is refused with 400 and nothing is written.
+    """
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
@@ -723,12 +728,29 @@ def correct_vial(
     if not vial:
         raise HTTPException(status_code=404, detail="Vial not found")
 
+    # Each correction undoes exactly one step. Labs with sealed_counts_only
+    # deplete a vial as soon as it is opened, so undoing that open starts
+    # from DEPLETED.
+    if revert_to == VialStatus.SEALED:
+        allowed_from = {VialStatus.OPENED}
+        lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
+        if lab and (lab.settings or {}).get("sealed_counts_only", False):
+            allowed_from.add(VialStatus.DEPLETED)
+    else:
+        allowed_from = {VialStatus.DEPLETED}
+    if vial.status not in allowed_from:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot revert a '{vial.status.value}' vial to '{revert_to.value}'",
+        )
+
     before = snapshot_vial(vial, db=db)
 
-    vial.status = revert_to
     if revert_to == VialStatus.SEALED:
         vial.opened_at = None
         vial.opened_by = None
+        vial.depleted_at = None
+        vial.depleted_by = None
         if restore_cell_id:
             cell = (
                 db.query(StorageCell)
@@ -747,9 +769,10 @@ def correct_vial(
             if existing:
                 raise HTTPException(status_code=400, detail="Cell is occupied by another vial")
             vial.location_cell_id = restore_cell_id
-    elif revert_to == VialStatus.OPENED:
+    else:
         vial.depleted_at = None
         vial.depleted_by = None
+    vial.status = revert_to
 
     log_audit(
         db,
