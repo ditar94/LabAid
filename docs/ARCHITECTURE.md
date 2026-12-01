@@ -1,6 +1,6 @@
 # LabAid architecture
 
-This is a map of the codebase for engineers new to LabAid. It covers how a request moves through the system, the rules every change must follow, and where each piece of logic lives. For running the app locally, see the [README](../README.md).
+This is a map of the codebase for engineers new to LabAid. It covers how a request moves through the system, the mechanisms that span every feature, and where each piece of logic lives. For running the app locally, see the [README](../README.md). For coding standards and the review process, see [ENGINEERING.md](ENGINEERING.md).
 
 ## What LabAid does
 
@@ -49,7 +49,7 @@ scripts/            Database setup, seeding and restore drills
 4. The router validates input with a Pydantic schema, then calls a function in `services/` for anything beyond simple reads.
 5. The service changes models, calls `log_audit()`, and the router commits the session and returns a response schema.
 
-## Rules every change must follow
+## Cross-cutting mechanisms
 
 ### Every query is scoped by lab
 
