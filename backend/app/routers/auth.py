@@ -529,7 +529,7 @@ def signup(
         trial_end = lab.trial_ends_at.strftime("%B %d, %Y") if lab.trial_ends_at else "7 days from now"
         send_trial_welcome_email(body.email.lower(), full_name, trial_end)
     except Exception:
-        logger.warning("Failed to send trial welcome email to %s", body.email)
+        logger.warning("Failed to send trial welcome email for lab %s", lab.id)
 
     token = create_access_token(
         {"sub": str(user.id), "lab_id": str(lab.id), "role": user.role.value}

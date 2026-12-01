@@ -162,7 +162,7 @@ def _try_assign_waitlisted(db: Session, lab: Lab) -> bool:
         try:
             send_demo_ready_email(lead.email, login_link)
         except Exception:
-            logger.error("Failed to send demo ready email to %s", lead.email)
+            logger.error("Failed to send demo ready email for lead %s", lead.id)
 
     return True
 
@@ -304,7 +304,7 @@ def try_demo(
         try:
             send_demo_ready_email(email, login_link)
         except Exception:
-            logger.error("Failed to send demo ready email to %s", email)
+            logger.error("Failed to send demo ready email")
 
     return TryDemoResponse(
         status="assigned",
@@ -608,7 +608,7 @@ def resend_magic_link(
     try:
         email_sent = send_demo_ready_email(lead.email, login_link)
     except Exception:
-        logger.error("Failed to send demo ready email to %s", lead.email)
+        logger.error("Failed to send demo ready email for lead %s", lead.id)
 
     return DemoResendResponse(login_link=login_link, email_sent=email_sent)
 
@@ -696,7 +696,7 @@ def assign_lead(
         try:
             send_demo_ready_email(lead.email, login_link)
         except Exception:
-            logger.error("Failed to send demo ready email to %s", lead.email)
+            logger.error("Failed to send demo ready email for lead %s", lead.id)
 
     db.refresh(lead)
     return lead

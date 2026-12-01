@@ -215,7 +215,7 @@ async def sso_callback(
                 db.add(ext_identity)
 
     if not user:
-        logger.warning("SSO user_not_found: email=%s, provider_lab_id=%s", email, provider.lab_id)
+        logger.warning("SSO user_not_found: provider_lab_id=%s", provider.lab_id)
         error_url = f"{settings.APP_URL.rstrip('/')}/auth/callback?error=user_not_found"
         return RedirectResponse(url=error_url, status_code=302)
 

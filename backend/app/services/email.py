@@ -33,30 +33,26 @@ def _send(subject: str, html_body: str) -> None:
 
 
 def notify_new_ticket(lab_name: str, user_name: str, subject: str, message: str) -> None:
-    lab_name, user_name, subject, message = map(escape, (lab_name, user_name, subject, message))
     _send(
         f"[LabAid] New ticket from {lab_name}: {subject}",
         f"<h3>New Support Ticket</h3>"
-        f"<p><strong>Lab:</strong> {lab_name}<br>"
-        f"<strong>From:</strong> {user_name}<br>"
-        f"<strong>Subject:</strong> {subject}</p>"
-        f"<p>{message}</p>",
+        f"<p><strong>Lab:</strong> {escape(lab_name)}<br>"
+        f"<strong>From:</strong> {escape(user_name)}<br>"
+        f"<strong>Subject:</strong> {escape(subject)}</p>"
+        f"<p>{escape(message)}</p>",
     )
 
 
 def notify_ticket_reply(
     lab_name: str, user_name: str, ticket_subject: str, reply_message: str
 ) -> None:
-    lab_name, user_name, ticket_subject, reply_message = map(
-        escape, (lab_name, user_name, ticket_subject, reply_message)
-    )
     _send(
         f"[LabAid] Reply on ticket: {ticket_subject}",
         f"<h3>New Reply on Ticket</h3>"
-        f"<p><strong>Lab:</strong> {lab_name}<br>"
-        f"<strong>From:</strong> {user_name}<br>"
-        f"<strong>Ticket:</strong> {ticket_subject}</p>"
-        f"<p>{reply_message}</p>",
+        f"<p><strong>Lab:</strong> {escape(lab_name)}<br>"
+        f"<strong>From:</strong> {escape(user_name)}<br>"
+        f"<strong>Ticket:</strong> {escape(ticket_subject)}</p>"
+        f"<p>{escape(reply_message)}</p>",
     )
 
 
@@ -117,8 +113,7 @@ def _send_via_resend(to: str, subject: str, html_body: str) -> bool:
 
 
 def _send_via_console(to: str, subject: str, html_body: str) -> bool:
-    logger.info("=== EMAIL (console backend) ===")
-    logger.info("To: %s | Subject: %s", to, subject)
+    logger.info("Email (console backend, not sent): %s", subject)
     return True
 
 
@@ -162,9 +157,6 @@ def send_forgot_password_email(to: str, full_name: str, token: str) -> tuple[boo
     link = _build_link(token) + "&mode=reset"
     html = _forgot_password_html(full_name, link)
     success = _send_invite_or_reset(to, "LabAid — Reset Your Password", html)
-    if settings.EMAIL_BACKEND == "console":
-        import sys
-        print(f"[EMAIL] Forgot password link for {to}: {link}", file=sys.stderr, flush=True)
     return success, link
 
 
