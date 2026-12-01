@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import (
@@ -111,6 +112,14 @@ def list_orders(
         q = q.filter(ReagentOrder.antibody_id == antibody_id)
     orders = q.order_by(ReagentOrder.created_at.desc()).all()
     return enrich_orders(db, orders)
+
+
+def delete_lab_orders(db: Session, lab_id: UUID) -> None:
+    """Hard-delete a lab's orders and receipts. Run before deleting the lab's lots, antibodies or users,
+    which these rows reference."""
+    lab_order_ids = select(ReagentOrder.id).where(ReagentOrder.lab_id == lab_id)
+    db.query(ReagentOrderReceipt).filter(ReagentOrderReceipt.order_id.in_(lab_order_ids)).delete(synchronize_session=False)
+    db.query(ReagentOrder).filter(ReagentOrder.lab_id == lab_id).delete(synchronize_session=False)
 
 
 def pending_approval_count(db: Session, lab_id: UUID) -> int:
@@ -314,6 +323,8 @@ def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None)
 
 
 def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: UUID, quantity: int) -> ReagentOrder:
+    # Lock the row so two receipts at once can't both pass the outstanding-quantity check.
+    db.refresh(order, with_for_update=True)
     _require_status(order, *RECEIVABLE_STATUSES)
     remaining = order.quantity - order.quantity_received
     if quantity > remaining:

@@ -5,6 +5,7 @@ import io
 import json
 import uuid
 from datetime import datetime, timezone
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -17,6 +18,7 @@ from app.models.models import (
     Lot,
     QCStatus,
     ReagentOrder,
+    ReagentOrderReceipt,
     ReagentOrderStatus,
     User,
     UserRole,
@@ -324,6 +326,12 @@ class TestCancelAndEdit:
         res = client.patch(f"/api/orders/{order['id']}", json={"quantity": 2}, headers=auth_headers)
         assert res.status_code == 400
 
+    def test_edit_cannot_clear_both_antibody_and_name(self, client, tech_headers):
+        order = _request(client, tech_headers, item_name="FACS tubes", quantity=1).json()
+        res = client.patch(f"/api/orders/{order['id']}", json={"item_name": "  "}, headers=tech_headers)
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Choose an antibody or enter an item name"
+
     def test_other_tech_cannot_edit(self, client, db, lab, tech_headers, antibody):
         order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
         other = _make_user(db, lab, UserRole.TECH, "other@test.com")
@@ -574,6 +582,7 @@ class TestRoles:
         db.refresh(order)
         assert order.status == ReagentOrderStatus.ORDERED
 
+
 class TestExports:
     def test_purchasing_list_groups_approved_orders_by_vendor(self, client, db, lab, auth_headers, antibody, other_lab, other_tech):
         _request(client, auth_headers, item_name="Tubes", vendor="Corning", quantity=10, unit_price="4.50")
@@ -701,3 +710,69 @@ class TestNotifications:
         assert status in sent[0].subject
         assert "<img" not in sent[0].html
         assert "Reason: &lt;img src=x onerror=alert(1)&gt;" in sent[0].html
+
+
+class TestLabDeletion:
+    """Orders reference lots, antibodies and users, so lab deletion and demo resets must remove them first.
+
+    The lab deletion code uses raw SQL with Postgres-only functions and string UUIDs that match nothing
+    on SQLite, so these tests record the statements in order and check the order rows are really gone.
+    """
+
+    @pytest.fixture()
+    def executed(self, db, monkeypatch):
+        statements = []
+        real_execute = db.execute
+
+        def execute(statement, *args, **kwargs):
+            sql = " ".join(str(statement).split())
+            statements.append(sql)
+            if "now()" in sql or "wipe_demo_audit_logs" in sql:
+                return MagicMock()
+            return real_execute(statement, *args, **kwargs)
+
+        monkeypatch.setattr(db, "execute", execute)
+        return statements
+
+    def _received_order(self, db, lab, user, antibody):
+        order = _make_order(db, lab, user, ReagentOrderStatus.RECEIVED, antibody_id=antibody.id, quantity=1, quantity_received=1)
+        db.add(ReagentOrderReceipt(order_id=order.id, lot_id=_make_lot(db, lab, antibody).id, quantity=1, received_by=user.id))
+        db.commit()
+        return order
+
+    @pytest.fixture()
+    def other_lab_order(self, db, other_lab, other_tech):
+        other_ab = Antibody(id=uuid.uuid4(), lab_id=other_lab.id, target="CD4", designation=Designation.RUO)
+        db.add(other_ab)
+        db.commit()
+        return self._received_order(db, other_lab, other_tech, other_ab)
+
+    def _assert_orders_deleted_first(self, db, executed, other_lab_order):
+        assert [o.id for o in db.query(ReagentOrder).all()] == [other_lab_order.id]
+        assert [r.order_id for r in db.query(ReagentOrderReceipt).all()] == [other_lab_order.id]
+
+        def first(prefix):
+            return next(i for i, sql in enumerate(executed) if sql.startswith(prefix))
+
+        orders_deleted = first("DELETE FROM reagent_orders")
+        assert first("DELETE FROM reagent_order_receipts") < orders_deleted
+        for table in ("lots", "antibodies"):
+            assert orders_deleted < first(f"DELETE FROM {table} ")
+
+    def test_soft_delete_lab_removes_orders(self, db, lab, admin_user, antibody, other_lab_order, executed):
+        from app.routers.labs import _soft_delete_lab
+
+        self._received_order(db, lab, admin_user, antibody)
+        _soft_delete_lab(db, lab)
+        self._assert_orders_deleted_first(db, executed, other_lab_order)
+
+    def test_demo_wipe_removes_orders(self, db, lab, admin_user, antibody, other_lab_order, executed):
+        from app.services.demo_service import wipe_demo_lab
+
+        lab.is_demo = True
+        db.commit()
+        self._received_order(db, lab, admin_user, antibody)
+        wipe_demo_lab(db, lab)
+        self._assert_orders_deleted_first(db, executed, other_lab_order)
+        users_deleted = next(i for i, sql in enumerate(executed) if sql.startswith("DELETE FROM users"))
+        assert executed.index(next(sql for sql in executed if sql.startswith("DELETE FROM reagent_orders"))) < users_deleted

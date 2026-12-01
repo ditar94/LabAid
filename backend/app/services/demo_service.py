@@ -35,6 +35,7 @@ from app.services.audit import (
     snapshot_lot,
 )
 from app.services.object_storage import object_storage
+from app.services.order_service import delete_lab_orders
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,9 @@ def wipe_demo_lab(db: Session, lab: Lab) -> None:
         text("DELETE FROM lot_requests WHERE lab_id = :id"),
         {"id": str(lab_id)},
     )
+
+    # Reagent orders reference lots, antibodies and users, so they go first
+    delete_lab_orders(db, lab_id)
 
     # 6. Object storage blobs for lot documents
     docs = (
