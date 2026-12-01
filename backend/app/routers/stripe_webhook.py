@@ -118,6 +118,32 @@ def _find_lab_by_customer(db: Session, customer_id: str) -> Lab | None:
     return db.query(Lab).filter(Lab.stripe_customer_id == customer_id).first()
 
 
+def _invoice_subscription_id(invoice: dict) -> str | None:
+    """Return the subscription an invoice bills, or None for a one-off invoice.
+
+    Since Stripe API version 2025-03-31 the id lives under
+    ``parent.subscription_details``; the top-level ``subscription`` field is
+    gone. The fallback keeps events sent with an older API version working.
+    """
+    details = (invoice.get("parent") or {}).get("subscription_details") or {}
+    return details.get("subscription") or invoice.get("subscription")
+
+
+def _lab_for_invoice(db: Session, invoice: dict) -> tuple[Lab, str] | None:
+    """Return the lab and subscription id when an invoice bills the lab's current subscription.
+
+    Invoices from a replaced subscription (an old trial, a cancelled plan) or
+    one-off invoices must not change the lab's billing state. The
+    ``customer.subscription.*`` events set the current subscription.
+    """
+    customer_id = invoice.get("customer")
+    lab = _find_lab_by_customer(db, customer_id) if customer_id else None
+    subscription_id = _invoice_subscription_id(invoice)
+    if not lab or not subscription_id or subscription_id != lab.stripe_subscription_id:
+        return None
+    return lab, subscription_id
+
+
 def _handle_checkout_completed(db: Session, session: dict) -> None:
     lab_id = session.get("client_reference_id")
     customer_id = session.get("customer")
@@ -163,15 +189,10 @@ def _handle_checkout_completed(db: Session, session: dict) -> None:
 
 
 def _handle_invoice_paid(db: Session, invoice: dict) -> None:
-    customer_id = invoice.get("customer")
-    if not customer_id:
+    match = _lab_for_invoice(db, invoice)
+    if not match:
         return
-    lab = _find_lab_by_customer(db, customer_id)
-    if not lab:
-        return
-    subscription_id = invoice.get("subscription")
-    if not subscription_id:
-        return
+    lab, subscription_id = match
     status = "active"
     period_end = None
     if settings.STRIPE_SECRET_KEY:
@@ -186,15 +207,12 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
 
 
 def _handle_invoice_payment_failed(db: Session, invoice: dict) -> None:
-    customer_id = invoice.get("customer")
-    if not customer_id:
+    match = _lab_for_invoice(db, invoice)
+    if not match:
         return
-    lab = _find_lab_by_customer(db, customer_id)
-    if not lab:
-        return
-    subscription_id = invoice.get("subscription")
+    lab, subscription_id = match
     status = "past_due"
-    if subscription_id and settings.STRIPE_SECRET_KEY:
+    if settings.STRIPE_SECRET_KEY:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
@@ -233,15 +251,12 @@ def _handle_async_payment_failed(db: Session, session: dict) -> None:
 
 def _handle_invoice_uncollectible(db: Session, invoice: dict) -> None:
     """F2: Uncollectible = terminal state. Fall back to 'canceled' if Stripe API unreachable."""
-    customer_id = invoice.get("customer")
-    if not customer_id:
+    match = _lab_for_invoice(db, invoice)
+    if not match:
         return
-    lab = _find_lab_by_customer(db, customer_id)
-    if not lab:
-        return
-    subscription_id = invoice.get("subscription")
+    lab, subscription_id = match
     status = "canceled"
-    if subscription_id and settings.STRIPE_SECRET_KEY:
+    if settings.STRIPE_SECRET_KEY:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)

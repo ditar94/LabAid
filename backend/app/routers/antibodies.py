@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.middleware.auth import get_current_user, require_role
-from app.models.models import Antibody, Designation, Fluorochrome, Lot, ReagentComponent, StorageCell, StorageUnit, User, UserRole, Vial, VialStatus
+from app.models.models import Antibody, Fluorochrome, Lot, ReagentComponent, StorageCell, StorageUnit, User, UserRole, Vial, VialStatus
 from app.schemas.schemas import (
     AntibodyArchiveRequest,
     AntibodyCreate,

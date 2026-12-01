@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { Fragment, useMemo, useState, type FormEvent } from "react";
 import { Search, ChevronDown, BookOpen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -128,7 +128,12 @@ function renderBody(text: string) {
     if (paraLines.length > 0) {
       elements.push(
         <p key={key++} className="guide-paragraph">
-          {renderInline(paraLines.join("\n"))}
+          {paraLines.map((text, j) => (
+            <Fragment key={j}>
+              {j > 0 && <br />}
+              {text.trim()}
+            </Fragment>
+          ))}
         </p>
       );
     }

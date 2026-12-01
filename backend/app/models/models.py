@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -59,6 +60,16 @@ class LotRequestStatus(str, enum.Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+class ReagentOrderStatus(str, enum.Enum):
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ORDERED = "ordered"
+    BACKORDERED = "backordered"
+    RECEIVED = "received"
+    CANCELLED = "cancelled"
 
 
 class Designation(str, enum.Enum):
@@ -451,6 +462,58 @@ class LotRequest(Base):
     lab = relationship("Lab")
     submitter = relationship("User", foreign_keys=[user_id])
     reviewer = relationship("User", foreign_keys=[reviewed_by])
+
+
+class ReagentOrder(Base):
+    __tablename__ = "reagent_orders"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
+    antibody_id = Column(UUID(as_uuid=True), ForeignKey("antibodies.id"), nullable=True, index=True)
+    item_name = Column(String(300), nullable=True)  # free-text product not yet in inventory
+    vendor = Column(String(200), nullable=True)
+    catalog_number = Column(String(100), nullable=True)
+    quantity = Column(Integer, nullable=False)
+    quantity_received = Column(Integer, nullable=False, default=0, server_default="0")
+    unit_price = Column(Numeric(10, 2), nullable=True)
+    cost_center = Column(String(100), nullable=True)
+    notes = Column(Text, nullable=True)
+    status = Column(
+        Enum(ReagentOrderStatus, name="reagentorderstatus", values_callable=lambda e: [x.value for x in e]),
+        nullable=False,
+        default=ReagentOrderStatus.REQUESTED,
+        index=True,
+    )
+    requested_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_note = Column(Text, nullable=True)
+    ordered_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    ordered_at = Column(DateTime(timezone=True), nullable=True)
+    po_number = Column(String(100), nullable=True)
+    vendor_order_number = Column(String(100), nullable=True)
+    expected_date = Column(Date, nullable=True)
+    received_at = Column(DateTime(timezone=True), nullable=True)
+    cancelled_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    antibody = relationship("Antibody")
+    receipts = relationship("ReagentOrderReceipt", back_populates="order", order_by="ReagentOrderReceipt.received_at")
+
+
+class ReagentOrderReceipt(Base):
+    __tablename__ = "reagent_order_receipts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    order_id = Column(UUID(as_uuid=True), ForeignKey("reagent_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    lot_id = Column(UUID(as_uuid=True), ForeignKey("lots.id"), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    received_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    received_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    order = relationship("ReagentOrder", back_populates="receipts")
 
 
 # ── Cocktail Tracking ─────────────────────────────────────────────────────

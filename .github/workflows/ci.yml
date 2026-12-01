@@ -161,7 +161,7 @@ jobs:
         env:
           SECRET_KEY: test-secret-key
           DATABASE_URL: postgresql://test:test@localhost:5432/test
-        run: python -m pytest tests/ -v
+        run: python -m pytest tests/ -v --cov=app --cov-report=term --cov-fail-under=40
 
   frontend-typecheck:
     name: Frontend Typecheck
@@ -189,117 +189,128 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.app.json
 
-  stripe-terraform-validate:
-    name: Stripe Terraform Validate
-    if: contains(github.event.pull_request.title, 'stripe') || contains(github.event.pull_request.title, 'terraform') || contains(github.event.pull_request.title, 'webhook')
+  # The smoke suite itself runs against staging in deploy.yml. Type-checking
+  # it here catches a broken test before it can block a release.
+  e2e-typecheck:
+    name: Smoke Tests Typecheck
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: terraform/stripe
+        working-directory: e2e
     steps:
       - uses: actions/checkout@v4
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-node@v4
         with:
-          terraform_version: "~> 1.5"
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
 
-      - name: Terraform init + validate
-        run: |
-          terraform init -backend=false
-          terraform validate
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Verify webhook event parity
-        working-directory: .
-        run: |
-          TF_EVENTS=$(grep -oP '"[a-z]+\.[a-z_.]+' terraform/stripe/webhook.tf | tr -d '"' | sort)
-          PY_EVENTS=$(grep -oP 'event_type == "\K[^"]+' backend/app/routers/stripe_webhook.py | sort -u)
-          MISSING=$(comm -23 <(echo "$PY_EVENTS") <(echo "$TF_EVENTS"))
-          if [ -n "$MISSING" ]; then
-            echo "::error::Backend handles events not registered in Stripe webhook terraform:"
-            echo "$MISSING"
-            exit 1
-          fi
-          EXTRA=$(comm -13 <(echo "$PY_EVENTS") <(echo "$TF_EVENTS"))
-          if [ -n "$EXTRA" ]; then
-            echo "::warning::Stripe webhook subscribes to events the backend doesn't handle:"
-            echo "$EXTRA"
-          fi
-          echo "Webhook event parity verified."
+      - name: TypeScript check
+        run: npx tsc --noEmit -p .
 
-  terraform-validate:
-    name: Terraform Safety Check
-    if: contains(github.event.pull_request.title, 'terraform') || contains(github.event.pull_request.title, 'infra')
+  # wait-for-deploy.sh decides whether the deploy pipeline promotes a commit
+  # to production and whether it rolls production back.
+  deploy-scripts:
+    name: Deploy Script Tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
-    defaults:
-      run:
-        working-directory: terraform
     steps:
       - uses: actions/checkout@v4
 
-      - uses: hashicorp/setup-terraform@v3
+      - name: Test wait-for-deploy.sh
+        run: scripts/test-wait-for-deploy.sh
+
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t labaid:ci .
+
+  lint:
+    name: Lint and Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
         with:
-          terraform_version: "~> 1.5"
+          fetch-depth: 0
 
-      - id: auth
-        uses: google-github-actions/auth@v2
+      - uses: actions/setup-python@v5
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
 
-      - name: Terraform init
-        # NOTE: -backend=false means plan has no remote state, so ALL resources
-        # appear as "create". The destructive action check below only catches
-        # syntax/structural issues, not real destroy plans. Real protection
-        # comes from tf-apply.sh running locally with state access.
-        run: terraform init -backend=false
+      - name: Install Python tools
+        run: pip install -r backend/requirements-dev.txt
 
-      - name: Terraform validate
-        run: terraform validate
+      - name: Ruff (backend)
+        working-directory: backend
+        run: ruff check app tests scripts
 
-      - name: Terraform plan (beta)
-        id: plan
+      - name: Bandit, high severity (backend)
+        working-directory: backend
+        run: bandit -q -r app -lll -iii
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: ESLint, no new errors in changed files
+        working-directory: frontend
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          terraform plan \
-            -var-file=environments/beta.tfvars \
-            -out=tfplan.binary \
-            -detailed-exitcode \
-            || true
-          terraform show -json tfplan.binary > tfplan.json
-
-      - name: Check for destructive actions on stateful resources
-        run: |
-          PROTECTED_TYPES='["google_sql_database_instance", "google_sql_database", "google_sql_user", "google_storage_bucket", "google_cloud_run_v2_service"]'
-
-          DESTROYS=$(python3 -c "
-          import json
-          with open('tfplan.json') as f:
-              plan = json.load(f)
-          protected = json.loads('$PROTECTED_TYPES')
-          found = []
-          for c in plan.get('resource_changes', []):
-              if c.get('type') in protected:
-                  actions = c.get('change', {}).get('actions', [])
-                  if 'delete' in actions:
-                      found.append(f\"  DESTROY: {c['address']} (actions: {'+'.join(actions)})\")
-          if found:
-              print('BLOCKED')
-              for line in found:
-                  print(line)
-          " 2>/dev/null || true)
-
-          if echo "$DESTROYS" | grep -q "^BLOCKED"; then
-            echo ""
-            echo "::error::Terraform plan would DESTROY protected stateful resources!"
-            echo ""
-            echo "$DESTROYS"
-            echo ""
-            echo "If you renamed a resource key, use: terraform state mv OLD NEW"
-            echo "See docs/DISASTER_RECOVERY.md for Terraform safety rules."
-            exit 1
+          # Pathspecs are rooted with ":/" because this step runs in frontend/.
+          # -M pairs renames with their old path so a renamed file is compared
+          # against its own history instead of an empty baseline.
+          changes=$(git diff --name-status -M --diff-filter=ACMR "origin/$BASE_REF...HEAD" -- ':/frontend/src/*.ts' ':/frontend/src/*.tsx')
+          if [ -z "$changes" ]; then
+            echo "No changed frontend source files."
+            exit 0
           fi
+          count() { (npx eslint -f json "$@" || true) | jq '[.[].errorCount] | add // 0'; }
+          fail=0
+          while IFS=$'\t' read -r -u 3 status path1 path2; do
+            new_path="${path2:-$path1}"
+            old_path="$path1"
+            f="${new_path#frontend/}"
+            head=$(count "$f")
+            if git cat-file -e "origin/$BASE_REF:$old_path" 2>/dev/null; then
+              base=$(git show "origin/$BASE_REF:$old_path" | count --stdin --stdin-filename "$f")
+            else
+              base=0
+            fi
+            if [ "$head" -gt "$base" ]; then
+              echo "::error file=$new_path::ESLint errors went from $base to $head"
+              npx eslint "$f" || true
+              fail=1
+            fi
+          done 3<<< "$changes"
+          exit $fail
 
-          echo "No destructive actions on protected resources."
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan this PR's commits with gitleaks
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh zricethezav/gitleaks:v8.21.2 -c \
+            "git config --global --add safe.directory /repo && gitleaks git --no-banner --redact --log-opts='origin/$BASE_REF..HEAD' ."

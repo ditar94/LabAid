@@ -1,8 +1,20 @@
+"""Vial lifecycle: receiving, opening, depleting, correcting and moving vials.
+
+A vial is one physical tube from a lot. It moves through
+SEALED -> OPENED -> DEPLETED. (``VialStatus.ARCHIVED`` exists in the model
+but nothing sets it.) While sealed, a vial occupies one storage cell, and
+opening it frees the cell. Every change writes an audit entry, and most
+functions here commit their own transaction.
+
+Labs with the ``sealed_counts_only`` setting don't track open vials, so
+opening one depletes it immediately and writes both audit entries.
+"""
+
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.models import (
@@ -31,6 +43,15 @@ def receive_vials(
     storage_unit_id: UUID | None,
     user: User,
 ) -> list[Vial]:
+    """Create ``quantity`` sealed vials for a lot and place them in storage.
+
+    Vials fill the first empty cells of the chosen unit in row-major order,
+    and the request fails if the unit doesn't have room. With no unit
+    chosen, they go to the lab's temporary storage, which grows to fit, or
+    stay unplaced if the lab has none.
+    One ``vial.received`` audit entry is written on the lot for the whole
+    batch, naming the cells used.
+    """
     lot = (
         db.query(Lot)
         .filter(Lot.id == lot_id, Lot.lab_id == user.lab_id)
@@ -169,6 +190,16 @@ def open_vial(
     force: bool = False,
     skip_older_lot_note: str | None = None,
 ) -> Vial:
+    """Open a sealed vial and take it out of storage.
+
+    ``cell_id`` must be the cell the vial is in. The user selects it on the
+    grid, which guards against pulling the wrong tube. A lot that hasn't
+    passed QC is refused with 409 unless ``force`` is set. The override is
+    recorded in the audit note, along with ``skip_older_lot_note`` when the
+    user chose this lot over an older one. The open vial's expiry is the
+    earlier of the antibody's open stability and the lot's expiration date,
+    using whichever of the two is set.
+    """
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
@@ -288,6 +319,7 @@ def deplete_vial(
     vial_id: UUID,
     user: User,
 ) -> Vial:
+    """Mark an opened vial as used up."""
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
@@ -682,7 +714,12 @@ def correct_vial(
     revert_to: VialStatus,
     restore_cell_id: UUID | None = None,
 ) -> Vial:
-    """Revert a vial status change (undo open or deplete)."""
+    """Undo one status change made by mistake: an open or a depletion.
+
+    Reverting to SEALED undoes an open and may put the vial back in a cell
+    of the user's lab. Reverting to OPENED undoes a depletion. Any other
+    starting status is refused with 400 and nothing is written.
+    """
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
@@ -691,13 +728,38 @@ def correct_vial(
     if not vial:
         raise HTTPException(status_code=404, detail="Vial not found")
 
+    # Each correction undoes exactly one step. Labs with sealed_counts_only
+    # deplete a vial as soon as it is opened, so undoing that open starts
+    # from DEPLETED.
+    if revert_to == VialStatus.SEALED:
+        allowed_from = {VialStatus.OPENED}
+        lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
+        if lab and (lab.settings or {}).get("sealed_counts_only", False):
+            allowed_from.add(VialStatus.DEPLETED)
+    else:
+        allowed_from = {VialStatus.DEPLETED}
+    if vial.status not in allowed_from:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot revert a '{vial.status.value}' vial to '{revert_to.value}'",
+        )
+
     before = snapshot_vial(vial, db=db)
 
-    vial.status = revert_to
     if revert_to == VialStatus.SEALED:
         vial.opened_at = None
         vial.opened_by = None
+        vial.depleted_at = None
+        vial.depleted_by = None
         if restore_cell_id:
+            cell = (
+                db.query(StorageCell)
+                .join(StorageUnit, StorageCell.storage_unit_id == StorageUnit.id)
+                .filter(StorageCell.id == restore_cell_id, StorageUnit.lab_id == user.lab_id)
+                .first()
+            )
+            if not cell:
+                raise HTTPException(status_code=404, detail="Storage cell not found")
             # Verify cell is empty
             existing = (
                 db.query(Vial)
@@ -707,9 +769,10 @@ def correct_vial(
             if existing:
                 raise HTTPException(status_code=400, detail="Cell is occupied by another vial")
             vial.location_cell_id = restore_cell_id
-    elif revert_to == VialStatus.OPENED:
+    else:
         vial.depleted_at = None
         vial.depleted_by = None
+    vial.status = revert_to
 
     log_audit(
         db,

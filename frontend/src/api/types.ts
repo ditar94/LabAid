@@ -40,6 +40,7 @@ export interface LabSettings {
   cancellation_reason?: string | null;
   plan_tier?: string;
   deletion_requested_at?: string | null;
+  order_approval_required?: boolean;
 }
 
 export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "invoice_pending";
@@ -519,6 +520,60 @@ export interface LotRequest {
   reviewed_at: string | null;
   rejection_note: string | null;
   created_at: string;
+}
+
+// ── Reagent Orders ────────────────────────────────────────────────────────
+
+export type ReagentOrderStatus =
+  | "requested"
+  | "approved"
+  | "rejected"
+  | "ordered"
+  | "backordered"
+  | "received"
+  | "cancelled";
+
+export interface ReagentOrderReceipt {
+  id: string;
+  lot_id: string;
+  lot_number: string | null;
+  quantity: number;
+  received_by: string;
+  received_by_name: string | null;
+  received_at: string | null;
+}
+
+export interface ReagentOrder {
+  id: string;
+  lab_id: string;
+  antibody_id: string | null;
+  antibody_label: string | null;
+  item_name: string | null;
+  vendor: string | null;
+  catalog_number: string | null;
+  quantity: number;
+  quantity_received: number;
+  unit_price: string | null;
+  cost_center: string | null;
+  notes: string | null;
+  status: ReagentOrderStatus;
+  requested_by: string;
+  requested_by_name: string | null;
+  approved_by: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+  rejection_note: string | null;
+  ordered_by: string | null;
+  ordered_by_name: string | null;
+  ordered_at: string | null;
+  po_number: string | null;
+  vendor_order_number: string | null;
+  expected_date: string | null;
+  received_at: string | null;
+  cancelled_at: string | null;
+  cancel_note: string | null;
+  created_at: string | null;
+  receipts: ReagentOrderReceipt[];
 }
 
 // ── Cocktail Tracking ─────────────────────────────────────────────────────

@@ -11,7 +11,6 @@ interface ViewToggleProps {
  * Card / List view toggle buttons for antibody displays.
  *
  * Renders two icon buttons in a segmented control style.
- * Used in InventoryPage, SearchPage, and ScanSearchPage filter bars.
  */
 export default function ViewToggle({ view, onChange }: ViewToggleProps) {
   return (

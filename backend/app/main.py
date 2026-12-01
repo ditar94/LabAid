@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from uuid import UUID
@@ -6,7 +7,6 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.config import settings
@@ -16,11 +16,9 @@ from app.middleware.auth import COOKIE_NAME
 from app.models.models import Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies
 
-from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, reports, scan, search, sso, storage, stripe_webhook, vials, labs, documents, fluorochromes, tickets
+from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, orders, reports, scan, search, sso, storage, stripe_webhook, vials, labs, documents, fluorochromes, tickets
 
 # ── Structured JSON logging ──────────────────────────────────────────────
-
-logger = logging.getLogger("labaid")
 
 
 class JSONFormatter(logging.Formatter):
@@ -155,6 +153,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _CACHEABLE = {"/api/antibodies/", "/api/fluorochromes/", "/api/storage/units", "/api/lots/"}
     # Endpoints that must never be cached
     _NO_STORE = {"/api/auth/login", "/api/auth/me", "/api/auth/setup", "/api/auth/signup"}
+    _FRONTEND_CSP = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; "
+        "connect-src 'self' https://*.labaid.io; frame-ancestors 'none'"
+    )
 
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
@@ -162,12 +166,25 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         if settings.COOKIE_SECURE:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        # Cache-control: allow conditional caching for list endpoints, no-store for auth
         path = request.url.path
+        if not path.startswith("/api"):
+            # Frontend pages and static assets
+            response.headers["Content-Security-Policy"] = self._FRONTEND_CSP
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            if path.startswith("/assets/"):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif path.startswith("/screenshots/"):
+                response.headers["Cache-Control"] = "public, max-age=2592000"
+            else:
+                response.headers.setdefault("Cache-Control", "no-cache")
+            return response
+
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+
+        # Cache-control: allow conditional caching for list endpoints, no-store for auth
         if request.method != "GET" or path in self._NO_STORE:
             response.headers.setdefault("Cache-Control", "no-store")
         elif path in self._CACHEABLE:
@@ -199,6 +216,27 @@ def _stripe_says_active(lab_id_str: str, subscription_id: str) -> bool | None:
         return not is_blocked
     except Exception:
         return None
+
+
+class TrustedProxyMiddleware:
+    """Set the client IP from X-Forwarded-For, trusting only the last `hops` entries.
+
+    Each proxy appends the address it received the request from, so the entry
+    `hops` from the right is the real client. Anything to its left was sent by
+    the client and is ignored.
+    """
+
+    def __init__(self, app, hops: int) -> None:
+        self.app = app
+        self.hops = hops
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            forwarded = b",".join(v for k, v in scope["headers"] if k == b"x-forwarded-for")
+            hosts = [h.strip() for h in forwarded.decode("latin-1").split(",") if h.strip()]
+            if len(hosts) >= self.hops:
+                scope = {**scope, "client": (hosts[-self.hops], 0)}
+        await self.app(scope, receive, send)
 
 
 class LabSuspensionMiddleware(BaseHTTPMiddleware):
@@ -275,34 +313,17 @@ from slowapi.errors import RateLimitExceeded
 from app.routers.auth import limiter
 
 _docs_kwargs = {}
-if settings.GCP_PROJECT:
+if settings.is_production:
     _docs_kwargs = {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="LabAid - Flow Cytometry Inventory", version="1.0.0", **_docs_kwargs)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Google Cloud Error Reporting (enabled when GCP_PROJECT is set)
-if settings.GCP_PROJECT:
-    try:
-        from google.cloud import error_reporting
-        _error_client = error_reporting.Client(project=settings.GCP_PROJECT)
-
-        @app.exception_handler(Exception)
-        async def gcp_error_handler(request: Request, exc: Exception):
-            _error_client.report_exception()
-            logger.exception("Unhandled exception: %s %s", request.method, request.url.path)
-            return JSONResponse(status_code=500, content={"detail": "Internal server error"})
-
-        logger.info("Google Cloud Error Reporting enabled for project: %s", settings.GCP_PROJECT)
-    except ImportError:
-        logger.warning("google-cloud-error-reporting not installed; GCP_PROJECT is set but reporting is disabled")
-    except Exception:
-        logger.warning("Google Cloud Error Reporting could not be initialized (missing credentials?)")
-
 # Middleware order: outermost runs first
 # SecurityHeaders → SlidingWindow → Suspension → CORS
-# CSRF protection relies on SameSite=lax cookies (Firebase Hosting strips
-# all cookies except __session, so double-submit CSRF cookies won't work).
+# CSRF protection relies on SameSite=lax cookies (the auth cookie is named
+# __session, a name kept from the old Firebase Hosting setup, which stripped
+# every other cookie).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SlidingWindowMiddleware)
 app.add_middleware(LabSuspensionMiddleware)
@@ -314,6 +335,8 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept"],
     expose_headers=["Content-Disposition"],
 )
+if settings.PROXY_HOPS:
+    app.add_middleware(TrustedProxyMiddleware, hops=settings.PROXY_HOPS)
 
 app.include_router(auth.router)
 app.include_router(auth_providers.router)
@@ -331,6 +354,7 @@ app.include_router(fluorochromes.router)
 app.include_router(tickets.router)
 app.include_router(search.router)
 app.include_router(lot_requests.router)
+app.include_router(orders.router)
 app.include_router(reports.router)
 app.include_router(cocktails.router)
 app.include_router(cocktail_documents.router)
@@ -373,4 +397,39 @@ def health():
         checks["storage"] = "disabled"
 
     overall = "ok" if all(v == "ok" or v == "disabled" for v in checks.values()) else "degraded"
-    return {"status": overall, "checks": checks}
+    # Render sets RENDER_GIT_COMMIT at runtime. The deploy pipeline polls for
+    # it to know when staging or production is serving the commit it tested.
+    return {"status": overall, "checks": checks, "commit": os.environ.get("RENDER_GIT_COMMIT")}
+
+
+# ── Frontend (built Vite app, served when FRONTEND_DIST_DIR is set) ─────────
+
+
+def mount_frontend(app: FastAPI, dist_dir: str) -> None:
+    """Serve the built SPA: `/` is the landing page, `/x` serves `x` or `x.html`,
+    and any other non-API path falls back to app.html."""
+    from pathlib import Path
+
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    dist = Path(dist_dir).resolve()
+
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_frontend(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if not full_path:
+            return FileResponse(dist / "index.html")
+        candidate = (dist / full_path).resolve()
+        if candidate != dist and candidate.is_relative_to(dist):
+            if candidate.is_file():
+                return FileResponse(candidate)
+            html = candidate.with_name(candidate.name + ".html")
+            if html.is_relative_to(dist) and html.is_file():
+                return FileResponse(html)
+        return FileResponse(dist / "app.html")
+
+
+if settings.FRONTEND_DIST_DIR:
+    mount_frontend(app, settings.FRONTEND_DIST_DIR)

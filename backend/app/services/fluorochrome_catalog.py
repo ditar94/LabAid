@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Canonical Fluorochrome Catalog
 
@@ -10,6 +8,8 @@ Usage:
     from app.services.fluorochrome_catalog import normalize_fluorochrome
     canonical = normalize_fluorochrome("BV 786")  # Returns "BV786"
 """
+
+from __future__ import annotations
 
 import re
 
@@ -326,16 +326,3 @@ def normalize_fluorochrome(value: str | None) -> str | None:
 
     # Fallback: return uppercased input (preserve structure)
     return value.strip().upper() or None
-
-
-def is_known_fluorochrome(value: str | None) -> bool:
-    """Check if a fluorochrome is in the known catalog."""
-    if not value:
-        return False
-    lookup_key = _normalize_for_lookup(value)
-    return lookup_key in FLUOROCHROME_CANONICAL
-
-
-def get_canonical_fluorochromes() -> list[str]:
-    """Get list of all canonical fluorochrome names (deduplicated)."""
-    return sorted(set(FLUOROCHROME_CANONICAL.values()))

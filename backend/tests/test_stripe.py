@@ -9,7 +9,7 @@ import pytest
 
 from stripe._error import SignatureVerificationError
 
-from app.models.models import Lab, StripeEvent
+from app.models.models import StripeEvent
 from app.services.stripe_service import apply_subscription_status, create_trial_subscription
 
 
@@ -215,13 +215,17 @@ class TestWebhookEndpoint:
     def test_invoice_payment_failed(self, mock_settings, mock_construct, client, db, lab, admin_user):
         mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
 
+        mock_settings.STRIPE_SECRET_KEY = None
+
         lab.stripe_customer_id = "cus_pastdue"
+        lab.stripe_subscription_id = "sub_pastdue"
         lab.billing_status = "active"
         lab.is_active = True
         db.commit()
 
         event = self._make_event("invoice.payment_failed", {
             "customer": "cus_pastdue",
+            "subscription": "sub_pastdue",
         })
         mock_construct.return_value = event
 
@@ -235,6 +239,153 @@ class TestWebhookEndpoint:
         db.refresh(lab)
         assert lab.billing_status == "past_due"
         assert lab.is_active is True
+
+    @staticmethod
+    def _current_api_invoice(customer_id, subscription_id):
+        """Invoice payload as Stripe API 2025-03-31 and later sends it (no top-level subscription)."""
+        return {
+            "customer": customer_id,
+            "parent": {
+                "type": "subscription_details",
+                "subscription_details": {"subscription": subscription_id},
+            },
+        }
+
+    def _post(self, client, mock_construct, event):
+        mock_construct.return_value = event
+        return client.post(
+            "/api/stripe/webhook",
+            content=json.dumps(event).encode(),
+            headers={"stripe-signature": "valid_sig"},
+        )
+
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_invoice_paid_current_api_reactivates_lab(
+        self, mock_settings, mock_construct, mock_get_client, client, db, lab, admin_user
+    ):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="active")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_renew"
+        lab.stripe_subscription_id = "sub_renew"
+        lab.billing_status = "past_due"
+        db.commit()
+
+        event = self._make_event("invoice.paid", self._current_api_invoice("cus_renew", "sub_renew"))
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        mock_client.subscriptions.retrieve.assert_called_once_with("sub_renew")
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.stripe_subscription_id == "sub_renew"
+
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_uncollectible_invoice_current_api_follows_subscription(
+        self, mock_settings, mock_construct, mock_get_client, client, db, lab, admin_user
+    ):
+        """An uncollectible invoice must not cancel a lab whose subscription Stripe still reports active."""
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="active")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_uncollect"
+        lab.stripe_subscription_id = "sub_uncollect"
+        lab.billing_status = "active"
+        lab.is_active = True
+        db.commit()
+
+        event = self._make_event(
+            "invoice.marked_uncollectible", self._current_api_invoice("cus_uncollect", "sub_uncollect")
+        )
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        mock_client.subscriptions.retrieve.assert_called_once_with("sub_uncollect")
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.is_active is True
+
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_invoice_paid_older_api_shape(
+        self, mock_settings, mock_construct, mock_get_client, client, db, lab, admin_user
+    ):
+        """Events sent with an API version before 2025-03-31 carry a top-level subscription."""
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="active")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_legacy"
+        lab.stripe_subscription_id = "sub_legacy"
+        lab.billing_status = "past_due"
+        db.commit()
+
+        event = self._make_event("invoice.paid", {"customer": "cus_legacy", "subscription": "sub_legacy"})
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+
+    @pytest.mark.parametrize("event_type", [
+        "invoice.marked_uncollectible", "invoice.payment_failed", "invoice.paid",
+    ])
+    @pytest.mark.parametrize("invoice", [
+        {"customer": "cus_keep", "parent": {"subscription_details": {"subscription": "sub_old"}}},
+        {"customer": "cus_keep", "parent": None},
+    ], ids=["replaced-subscription", "one-off"])
+    @patch("app.routers.stripe_webhook.get_stripe_client")
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_invoice_for_other_subscription_is_ignored(
+        self, mock_settings, mock_construct, mock_get_client, invoice, event_type, client, db, lab, admin_user
+    ):
+        """Only invoices for the lab's current subscription may change its billing state."""
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        mock_settings.STRIPE_SECRET_KEY = "sk_test"
+        mock_client = MagicMock()
+        mock_client.subscriptions.retrieve.return_value = MagicMock(status="canceled")
+        mock_get_client.return_value = mock_client
+
+        lab.stripe_customer_id = "cus_keep"
+        lab.stripe_subscription_id = "sub_new"
+        lab.billing_status = "active"
+        lab.is_active = True
+        db.commit()
+
+        assert self._post(client, mock_construct, self._make_event(event_type, invoice)).status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.is_active is True
+        assert lab.stripe_subscription_id == "sub_new"
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_one_off_invoice_ignored_for_lab_without_subscription(
+        self, mock_settings, mock_construct, client, db, lab, admin_user
+    ):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        lab.stripe_customer_id = "cus_nosub"
+        lab.billing_status = "active"
+        lab.is_active = True
+        db.commit()
+
+        event = self._make_event("invoice.marked_uncollectible", {"customer": "cus_nosub", "parent": None})
+        assert self._post(client, mock_construct, event).status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "active"
 
 
 class TestBillingEndpoints:
@@ -759,3 +910,56 @@ class TestValidateRedirectUrl:
                 svc.validate_redirect_url("https://evil.com/steal")
         finally:
             svc._ALLOWED_ORIGINS = original
+
+
+class TestReconcileSubscriptions:
+    """The hourly cron calls /api/internal/reconcile-subscriptions."""
+
+    def _run(self, client, client_mock):
+        from app.core.config import settings
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
+                patch.object(settings, "STRIPE_SECRET_KEY", "sk_test"), \
+                patch("app.services.stripe_service.get_stripe_client", return_value=client_mock):
+            return client.post("/api/internal/reconcile-subscriptions",
+                               headers={"Authorization": "Bearer cron-secret"})
+
+    def _stripe(self, status="active", invoice_status="open"):
+        stripe_client = MagicMock()
+        stripe_client.subscriptions.retrieve.return_value = MagicMock(
+            id="sub_r", status=status, latest_invoice="in_r", trial_end=None, cancel_at_period_end=False,
+        )
+        stripe_client.invoices.retrieve.return_value = MagicMock(status=invoice_status)
+        return stripe_client
+
+    def _lab(self, db, lab, billing_status):
+        lab.stripe_subscription_id = "sub_r"
+        lab.billing_status = billing_status
+        db.commit()
+
+    def test_fixes_drifted_status(self, client, db, lab, admin_user):
+        self._lab(db, lab, "past_due")
+        res = self._run(client, self._stripe("active", "paid"))
+        assert res.status_code == 200
+        assert res.json()["fixed"] == 1
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+
+    def test_no_change_when_in_sync(self, client, db, lab, admin_user):
+        self._lab(db, lab, "active")
+        res = self._run(client, self._stripe("active", "paid"))
+        assert res.json()["fixed"] == 0
+
+    def test_keeps_invoice_pending_until_paid(self, client, db, lab, admin_user):
+        self._lab(db, lab, "invoice_pending")
+        res = self._run(client, self._stripe("active", "open"))
+        assert res.json()["fixed"] == 0
+        db.refresh(lab)
+        assert lab.billing_status == "invoice_pending"
+
+    def test_fails_when_stripe_fails_for_every_lab(self, client, db, lab, admin_user):
+        """A bad key or outage must fail the cron run, not report success."""
+        self._lab(db, lab, "active")
+        stripe_client = MagicMock()
+        stripe_client.subscriptions.retrieve.side_effect = Exception("Invalid API key")
+        res = self._run(client, stripe_client)
+        assert res.status_code == 502

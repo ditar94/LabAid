@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class ObjectStorageService:
-    """S3-compatible object storage. Works with MinIO (dev) and GCS (prod)."""
+    """S3-compatible object storage. Works with MinIO (dev) and Cloudflare R2 (prod)."""
 
     def __init__(self) -> None:
         self._enabled = bool(settings.S3_ENDPOINT_URL and settings.S3_ACCESS_KEY)
@@ -64,7 +64,7 @@ class ObjectStorageService:
     ) -> str:
         """Upload a file. Returns the object key."""
         extra: dict = {"ContentType": content_type}
-        if tags:
+        if tags and settings.S3_OBJECT_TAGGING:
             extra["Tagging"] = urlencode(tags)
         self._client.upload_fileobj(data, self._bucket, key, ExtraArgs=extra)
         return key
@@ -103,6 +103,8 @@ class ObjectStorageService:
 
     def update_tags(self, key: str, tags: dict[str, str]) -> None:
         """Replace all tags on an object."""
+        if not settings.S3_OBJECT_TAGGING:
+            return
         tag_set = [{"Key": k, "Value": v} for k, v in tags.items()]
         self._client.put_object_tagging(
             Bucket=self._bucket,
