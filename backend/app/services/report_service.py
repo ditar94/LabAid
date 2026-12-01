@@ -6,7 +6,6 @@ All queries are lab-scoped and read-only.
 
 import calendar
 from datetime import date, datetime, timedelta, timezone
-from math import ceil
 from uuid import UUID
 
 from sqlalchemy import func as sa_func

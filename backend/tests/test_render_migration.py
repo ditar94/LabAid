@@ -1,0 +1,292 @@
+import uuid
+from unittest.mock import patch
+
+import pytest
+
+from app.core.config import settings
+from app.models.models import AuthProviderType, LabAuthProvider
+from app.services.oidc_service import resolve_secret, store_secret
+
+
+def _provider(config):
+    return LabAuthProvider(
+        id=uuid.uuid4(), lab_id=uuid.uuid4(),
+        provider_type=AuthProviderType.OIDC_MICROSOFT, config=config,
+    )
+
+
+class TestSsoSecretEncryption:
+    def test_round_trip(self):
+        with patch.object(settings, "SSO_SECRET_KEY", "k" * 40):
+            ref = store_secret("lab", "oidc_microsoft", "my-client-secret")
+            assert ref.startswith("enc:v1:")
+            assert "my-client-secret" not in ref
+            assert resolve_secret(_provider({"client_secret_ref": ref})) == "my-client-secret"
+
+    def test_store_without_key_raises(self):
+        with patch.object(settings, "SSO_SECRET_KEY", None), patch.object(settings, "GCP_PROJECT", None):
+            with pytest.raises(ValueError):
+                store_secret("lab", "oidc_microsoft", "x")
+
+    def test_wrong_key_returns_none(self):
+        with patch.object(settings, "SSO_SECRET_KEY", "key-one"):
+            ref = store_secret("lab", "oidc_microsoft", "secret")
+        with patch.object(settings, "SSO_SECRET_KEY", "key-two"):
+            assert resolve_secret(_provider({"client_secret_ref": ref})) is None
+
+    @patch("google.cloud.secretmanager.SecretManagerServiceClient", side_effect=RuntimeError("no credentials"))
+    def test_unreadable_gcp_ref_returns_none(self, _client):
+        assert resolve_secret(_provider({"client_secret_ref": "projects/p/secrets/s/versions/1"})) is None
+
+    @patch("app.services.oidc_service._store_gcp_secret", return_value="projects/p/secrets/s/versions/1")
+    def test_google_cloud_without_key_uses_secret_manager(self, mock_store):
+        with patch.object(settings, "SSO_SECRET_KEY", None), patch.object(settings, "GCP_PROJECT", "p"):
+            assert store_secret("lab", "oidc_microsoft", "x") == "projects/p/secrets/s/versions/1"
+        mock_store.assert_called_once()
+
+    @patch("app.services.oidc_service._store_gcp_secret")
+    def test_key_takes_precedence_over_google_cloud(self, mock_store):
+        with patch.object(settings, "SSO_SECRET_KEY", "k"), patch.object(settings, "GCP_PROJECT", "p"):
+            assert store_secret("lab", "oidc_microsoft", "x").startswith("enc:v1:")
+        mock_store.assert_not_called()
+
+    def test_plain_secret_still_supported(self):
+        assert resolve_secret(_provider({"client_secret": "plain"})) == "plain"
+
+
+class TestInternalCronSecret:
+    def test_disabled_without_secret(self, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", None):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer x"})
+        assert res.status_code == 403
+
+    def test_wrong_secret_rejected(self, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "right-secret"):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer wrong"})
+        assert res.status_code == 401
+
+    def test_missing_header_rejected(self, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "right-secret"):
+            res = client.post("/api/internal/stripe-cleanup")
+        assert res.status_code == 401
+
+    def test_correct_secret_runs_cleanup(self, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "right-secret"):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer right-secret"})
+        assert res.status_code == 200
+        assert res.json() == {"deleted": 0}
+
+
+    @patch("app.routers.internal._verify_google_oidc_token")
+    def test_google_cloud_scheduler_token_still_accepted(self, mock_verify, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer google-token"})
+        assert res.status_code == 200
+        mock_verify.assert_called_once_with("google-token")
+
+
+    @patch("app.routers.internal._verify_google_oidc_token")
+    def test_wrong_secret_on_google_cloud_falls_through_to_oidc(self, mock_verify, client):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "right-secret"), patch.object(settings, "GCP_PROJECT", "p"):
+            client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer wrong"})
+        mock_verify.assert_called_once_with("wrong")
+
+    @pytest.mark.parametrize("email,status", [
+        ("cloud-scheduler@p.iam.gserviceaccount.com", 200),
+        ("someone-else@p.iam.gserviceaccount.com", 401),
+        ("cloud-scheduler@other.iam.gserviceaccount.com", 401),
+    ])
+    def test_only_the_cloud_scheduler_account_is_accepted(self, client, email, status):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"), \
+                patch("google.oauth2.id_token.verify_oauth2_token", return_value={"email": email}):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer t"})
+        assert res.status_code == status
+
+    def test_failed_oidc_does_not_log_the_token(self, client, caplog):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"), \
+                patch("google.oauth2.id_token.verify_oauth2_token", side_effect=ValueError("bad token: SECRET-VALUE")):
+            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer SECRET-VALUE"})
+        assert res.status_code == 401
+        assert "SECRET-VALUE" not in caplog.text
+
+
+class TestSecurityHeaders:
+    def test_api_keeps_strict_csp(self, client):
+        res = client.get("/api/health")
+        assert res.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+
+
+class TestTrustedProxyMiddleware:
+    @staticmethod
+    def _client_seen(hops, forwarded):
+        import asyncio
+        from app.main import TrustedProxyMiddleware
+
+        seen = {}
+
+        async def app(scope, receive, send):
+            seen["client"] = scope["client"]
+
+        headers = [(b"x-forwarded-for", v.encode()) for v in forwarded]
+        scope = {"type": "http", "client": ("10.0.0.5", 1234), "headers": headers}
+        asyncio.run(TrustedProxyMiddleware(app, hops=hops)(scope, None, None))
+        return seen["client"][0]
+
+    def test_uses_entry_appended_by_proxy(self):
+        assert self._client_seen(1, ["203.0.113.7"]) == "203.0.113.7"
+
+    def test_ignores_client_supplied_entries(self):
+        assert self._client_seen(1, ["1.2.3.4, 5.6.7.8, 203.0.113.7"]) == "203.0.113.7"
+
+    def test_multiple_headers_are_combined(self):
+        assert self._client_seen(1, ["1.2.3.4", "203.0.113.7"]) == "203.0.113.7"
+
+    def test_two_hops(self):
+        assert self._client_seen(2, ["1.2.3.4, 203.0.113.7, 10.1.1.1"]) == "203.0.113.7"
+
+    def test_too_few_entries_keeps_peer(self):
+        assert self._client_seen(2, ["203.0.113.7"]) == "10.0.0.5"
+
+    def test_no_header_keeps_peer(self):
+        assert self._client_seen(1, []) == "10.0.0.5"
+
+
+@pytest.fixture()
+def frontend_client(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.main import SecurityHeadersMiddleware, mount_frontend
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "screenshots").mkdir()
+    (dist / "index.html").write_text("landing")
+    (dist / "app.html").write_text("spa")
+    (dist / "pricing.html").write_text("pricing")
+    (dist / "robots.txt").write_text("robots")
+    (dist / "assets" / "main.js").write_text("js")
+    (dist / "screenshots" / "shot.png").write_bytes(b"png")
+    (tmp_path / "dist.html").write_text("outside")
+    (tmp_path / "secret.txt").write_text("outside")
+
+    app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/api/ping")
+    def ping():
+        return {"ok": True}
+
+    mount_frontend(app, str(dist))
+    return TestClient(app)
+
+
+class TestFrontendRoute:
+    @pytest.mark.parametrize("path,body", [
+        ("/", "landing"),
+        ("/pricing", "pricing"),
+        ("/app", "spa"),
+        ("/robots.txt", "robots"),
+        ("/assets/main.js", "js"),
+        ("/dashboard", "spa"),
+        ("/inventory/123/lots", "spa"),
+        ("/assets/missing.js", "spa"),
+    ])
+    def test_serves_files_and_falls_back_to_app(self, frontend_client, path, body):
+        res = frontend_client.get(path)
+        assert res.status_code == 200
+        assert res.text == body
+
+    @pytest.mark.parametrize("path", ["/api", "/api/", "/api/unknown", "/api/auth/nope"])
+    def test_api_paths_are_not_served_the_spa(self, frontend_client, path):
+        res = frontend_client.get(path)
+        assert res.status_code == 404
+        assert res.json() == {"detail": "Not Found"}
+
+    def test_api_routes_still_work(self, frontend_client):
+        assert frontend_client.get("/api/ping").json() == {"ok": True}
+
+    @pytest.mark.parametrize("path", [
+        "/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt", "/.", "/assets/..", "/%2e",
+    ])
+    def test_never_serves_files_outside_dist(self, frontend_client, path):
+        res = frontend_client.get(path)
+        assert res.status_code == 200
+        assert res.text in ("spa", "landing")
+
+    def test_head_requests_are_allowed(self, frontend_client):
+        assert frontend_client.head("/dashboard").status_code == 200
+
+
+class TestFrontendHeaders:
+    def test_pages_get_frontend_csp_and_no_cache(self, frontend_client):
+        res = frontend_client.get("/dashboard")
+        assert "default-src 'self'" in res.headers["Content-Security-Policy"]
+        assert "frame-ancestors 'none'" in res.headers["Content-Security-Policy"]
+        assert res.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+        assert res.headers["X-Frame-Options"] == "DENY"
+        assert res.headers["Cache-Control"] == "no-cache"
+
+    def test_hashed_assets_are_immutable(self, frontend_client):
+        assert frontend_client.get("/assets/main.js").headers["Cache-Control"] == "public, max-age=31536000, immutable"
+
+    def test_screenshots_cache_for_30_days(self, frontend_client):
+        assert frontend_client.get("/screenshots/shot.png").headers["Cache-Control"] == "public, max-age=2592000"
+
+    def test_api_keeps_strict_headers(self, frontend_client):
+        res = frontend_client.get("/api/ping")
+        assert res.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+        assert res.headers["Cache-Control"] == "no-store"
+        assert "Cross-Origin-Opener-Policy" not in res.headers
+
+
+class TestIsProduction:
+    @pytest.mark.parametrize("environment,gcp_project,expected", [
+        ("development", None, False),
+        ("development", "labaid-prod", True),
+        ("staging", None, True),
+        ("production", None, True),
+        ("production", "labaid-prod", True),
+    ])
+    def test_matrix(self, environment, gcp_project, expected):
+        from app.core.config import Settings
+        s = Settings(_env_file=None, ENVIRONMENT=environment, GCP_PROJECT=gcp_project)
+        assert s.is_production is expected
+
+
+class TestObjectTagging:
+    @staticmethod
+    def _service():
+        from unittest.mock import MagicMock
+        from app.services.object_storage import ObjectStorageService
+
+        service = ObjectStorageService.__new__(ObjectStorageService)
+        service._client = MagicMock()
+        service._bucket = "bucket"
+        return service
+
+    def test_upload_sends_tags_when_enabled(self):
+        import io
+        service = self._service()
+        with patch.object(settings, "S3_OBJECT_TAGGING", True):
+            service.upload("k", io.BytesIO(b"x"), "application/pdf", tags={"storage-class": "hot"})
+        extra = service._client.upload_fileobj.call_args.kwargs["ExtraArgs"]
+        assert extra == {"ContentType": "application/pdf", "Tagging": "storage-class=hot"}
+
+    def test_upload_skips_tags_when_disabled(self):
+        import io
+        service = self._service()
+        with patch.object(settings, "S3_OBJECT_TAGGING", False):
+            service.upload("k", io.BytesIO(b"x"), "application/pdf", tags={"storage-class": "hot"})
+        assert service._client.upload_fileobj.call_args.kwargs["ExtraArgs"] == {"ContentType": "application/pdf"}
+
+    def test_update_tags_when_enabled(self):
+        service = self._service()
+        with patch.object(settings, "S3_OBJECT_TAGGING", True):
+            service.update_tags("k", {"storage-class": "cold"})
+        service._client.put_object_tagging.assert_called_once()
+
+    def test_update_tags_is_noop_when_disabled(self):
+        service = self._service()
+        with patch.object(settings, "S3_OBJECT_TAGGING", False):
+            service.update_tags("k", {"storage-class": "cold"})
+        service._client.put_object_tagging.assert_not_called()

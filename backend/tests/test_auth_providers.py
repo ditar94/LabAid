@@ -1,9 +1,8 @@
 """Tests for auth provider management and discovery endpoints."""
 
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
 
 from app.core.security import create_access_token, hash_password
 from app.models.models import AuthProviderType, ExternalIdentity, Lab, LabAuthProvider, User, UserRole
@@ -542,7 +541,6 @@ class TestSecurityVerification:
             assert "projects/p/secrets" not in str(p["config"])
 
     def test_tenant_isolation_sso_providers(self, client, db, super_token):
-        headers = {"Authorization": f"Bearer {super_token}"}
         lab_a = Lab(id=uuid.uuid4(), name="Lab A", is_active=True, settings={})
         lab_b = Lab(id=uuid.uuid4(), name="Lab B", is_active=True, settings={})
         db.add_all([lab_a, lab_b])
@@ -667,7 +665,7 @@ class TestSecretStorage:
         assert res.status_code == 200
         mock_store.assert_not_called()
 
-    @patch("app.routers.auth_providers.store_secret", side_effect=ValueError("GCP_PROJECT not configured"))
+    @patch("app.routers.auth_providers.store_secret", side_effect=ValueError("SSO_SECRET_KEY not configured"))
     def test_create_provider_store_secret_failure_returns_error(self, mock_store, client, db, super_token, lab):
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         db.commit()
@@ -691,7 +689,6 @@ class TestResolveSecretIntegration:
 
     @patch("app.services.oidc_service.resolve_secret")
     def test_resolve_secret_called_on_token_exchange(self, mock_resolve, client, db, lab):
-        from app.services.oidc_service import resolve_secret
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         provider = LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,

@@ -2,7 +2,6 @@
 
 import uuid
 
-import pytest
 
 from app.core.security import create_access_token, hash_password
 from app.models.models import User, UserRole

@@ -6,8 +6,8 @@ Flow cytometry lab inventory system. Multi-tenant SaaS.
 
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL + Alembic migrations
 - **Frontend**: React 19 + TypeScript + Vite (single `App.css` for styles)
-- **Infra**: GCP (Cloud Run, Cloud SQL, Secret Manager, GCS). Terraform in `terraform/`.
-- **CI/CD**: GitHub Actions — auto-deploy on push to `beta`, manual approval for staging/prod
+- **Infra**: Moving from GCP (Cloud Run, Cloud SQL, Secret Manager, GCS; Terraform in `terraform/`) to Render + Cloudflare R2 (`render.yaml`, root `Dockerfile`: one service serving API + built frontend). Both run until the DNS cutover; GCP-only code is marked "Remove after the Render cutover".
+- **CI/CD**: GitHub Actions — push to `beta` deploys GCP staging automatically, then production after manual approval (`deploy.yml`); docs-only pushes skip deploy and run `docs-sync.yml`. Render auto-deploys staging from `beta` and production from `main`.
 
 ## Local Dev
 
@@ -55,3 +55,7 @@ cd backend && alembic upgrade head
 - Don't add error handling for scenarios that can't happen.
 - Keep changes minimal and focused on what was asked.
 - Always read files before modifying them — never assume you know the current state.
+
+## Standards
+
+- Follow `docs/ENGINEERING.md` (process, code and testing standards, CI gates, review checklists). `docs/ARCHITECTURE.md` maps the codebase.

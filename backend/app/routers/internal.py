@@ -1,3 +1,4 @@
+import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -13,8 +14,8 @@ logger = logging.getLogger("labaid")
 router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 
-def _verify_oidc_token(request: Request) -> None:
-    if not settings.GCP_PROJECT:
+def _verify_internal_caller(request: Request) -> None:
+    if not settings.INTERNAL_CRON_SECRET and not settings.GCP_PROJECT:
         raise HTTPException(status_code=403, detail="Internal endpoints disabled")
 
     auth_header = request.headers.get("authorization", "")
@@ -22,6 +23,16 @@ def _verify_oidc_token(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
 
     token = auth_header[7:]
+    if settings.INTERNAL_CRON_SECRET and hmac.compare_digest(token.encode(), settings.INTERNAL_CRON_SECRET.encode()):
+        return
+    if settings.GCP_PROJECT:
+        _verify_google_oidc_token(token)
+        return
+    raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def _verify_google_oidc_token(token: str) -> None:
+    """Cloud Scheduler on the legacy Google Cloud hosting. Remove after the Render cutover."""
     try:
         from google.oauth2 import id_token
         from google.auth.transport import requests as google_requests
@@ -29,20 +40,18 @@ def _verify_oidc_token(request: Request) -> None:
         audience = settings.INTERNAL_OIDC_AUDIENCE
         claims = id_token.verify_oauth2_token(token, google_requests.Request(), audience=audience)
         email = claims.get("email", "")
-        if not email.endswith(".iam.gserviceaccount.com"):
-            raise ValueError(f"Not a service account: {email}")
+        if email != f"cloud-scheduler@{settings.GCP_PROJECT}.iam.gserviceaccount.com":
+            raise ValueError("Not the Cloud Scheduler service account")
     except ImportError:
         raise HTTPException(status_code=500, detail="Google auth library not available")
-    except HTTPException:
-        raise
     except Exception as e:
-        logger.warning("OIDC verification failed: %s", e)
+        logger.warning("OIDC verification failed: %s", type(e).__name__)
         raise HTTPException(status_code=401, detail="Invalid OIDC token")
 
 
 @router.post("/stripe-cleanup", status_code=200)
 def stripe_cleanup(request: Request, db: Session = Depends(get_db)):
-    _verify_oidc_token(request)
+    _verify_internal_caller(request)
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     count = db.query(StripeEvent).filter(StripeEvent.processed_at < cutoff).delete()
     db.commit()
@@ -60,7 +69,7 @@ _STRIPE_STATUS_MAP = {
 
 @router.post("/reconcile-subscriptions", status_code=200)
 def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
-    _verify_oidc_token(request)
+    _verify_internal_caller(request)
     from app.models.models import Lab
     from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period
 
