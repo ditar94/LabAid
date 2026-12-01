@@ -41,7 +41,7 @@ The following are out of scope:
 - Role-based access control with lab-level tenant isolation
 - Rate limiting on authentication endpoints
 - Immutable, append-only audit log
-- Automated daily database backups with 7-day point-in-time recovery
+- Continuous point-in-time recovery for the database (Render), plus on-demand logical exports
 
 ## Acknowledgments
 
