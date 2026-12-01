@@ -93,6 +93,29 @@ services:
           name: labaid
           envVarKey: INTERNAL_CRON_SECRET
 
+  - type: cron
+    name: labaid-hourly-jobs
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    # Expire finished demos (and email waitlisted visitors), then repair any
+    # lab whose billing status drifted from Stripe because a webhook was missed.
+    schedule: "15 * * * *"
+    buildCommand: "true"
+    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions
+    envVars:
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: web
+          name: labaid
+          property: hostport
+      - key: INTERNAL_CRON_SECRET
+        fromService:
+          type: web
+          name: labaid
+          envVarKey: INTERNAL_CRON_SECRET
+
   # ── Staging (free instance; sleeps when idle) ───────────────────────────
   - type: web
     name: labaid-staging
