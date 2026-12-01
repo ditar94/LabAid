@@ -1,3 +1,18 @@
+"""Stripe billing: customers, subscriptions, invoices and syncing their status onto labs.
+
+Stripe is the source of truth for whether a lab has paid. Webhooks
+(``routers/stripe_webhook.py``) and the read-through check in
+``sync_subscription_status`` both funnel into ``apply_subscription_status``,
+which maps the Stripe status onto ``Lab.billing_status`` and ``Lab.is_active``
+and writes an audit entry.
+
+Labs pay either by card (Stripe Checkout) or by invoice, which universities
+often need for purchase orders and checks. Calls that create or change
+billing objects pass an idempotency key. Keys that include
+``int(time.time() // 300)`` dedupe double-clicks within a five-minute window
+while still allowing a deliberate retry later.
+"""
+
 import logging
 import time
 from datetime import datetime, timezone
@@ -24,6 +39,7 @@ def _get_allowed_origins() -> set[str]:
 
 
 def validate_redirect_url(url: str) -> str:
+    """Reject redirect URLs outside our own origins, so Stripe can't be used as an open redirect."""
     parsed = urlparse(url)
     origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
     if origin not in _get_allowed_origins():
@@ -32,6 +48,8 @@ def validate_redirect_url(url: str) -> str:
 
 logger = logging.getLogger("labaid")
 
+# Stripe subscription status -> (Lab.billing_status, Lab.is_active).
+# past_due keeps the lab active while Stripe retries the payment.
 _STATUS_MAP = {
     "active": (BillingStatus.ACTIVE.value, True),
     "trialing": (BillingStatus.TRIAL.value, True),
@@ -59,6 +77,11 @@ def _resolve_price_id(plan_tier: str | None) -> str:
 
 
 def _get_subscription_item_and_price(sub) -> tuple[str | None, str | None]:
+    """Return (item_id, price_id) of the subscription's single line item.
+
+    Accepts both SDK objects and plain dicts (webhook payloads). See
+    ``_get_item_period`` for why ``sub["items"]`` is used.
+    """
     try:
         items = sub["items"] if not isinstance(sub, dict) else sub.get("items")
     except (KeyError, TypeError):
@@ -114,6 +137,13 @@ def _get_item_period(sub) -> tuple[int | None, int | None]:
 
 
 def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> None:
+    """Add the payment footer to a draft invoice, then finalize and email it.
+
+    Stripe leaves invoice-billed subscription invoices as drafts for about an
+    hour. Finalizing right away means the customer gets the invoice
+    immediately. Each step is best-effort, because the subscription already
+    exists and an admin can resend from the Stripe dashboard.
+    """
     if not latest_invoice:
         return
     if isinstance(latest_invoice, str):
@@ -142,6 +172,7 @@ def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> No
 
 
 def get_or_create_customer(db: Session, lab: Lab) -> str:
+    """Return the lab's Stripe customer id, creating the customer the first time."""
     if lab.stripe_customer_id:
         return lab.stripe_customer_id
     # Lock row to prevent duplicate Stripe customers on concurrent requests
@@ -166,6 +197,11 @@ def get_or_create_customer(db: Session, lab: Lab) -> str:
 
 
 def create_checkout_session(db: Session, lab: Lab, success_url: str, cancel_url: str, price_id: str | None = None, cancel_trial_sub: str | None = None) -> str:
+    """Start a card subscription in Stripe Checkout and return its URL.
+
+    ``cancel_trial_sub`` is stored in session metadata so the checkout webhook
+    can cancel the lab's trial subscription once the paid one exists.
+    """
     validate_redirect_url(success_url)
     validate_redirect_url(cancel_url)
     client = get_stripe_client()
@@ -193,6 +229,7 @@ def create_checkout_session(db: Session, lab: Lab, success_url: str, cancel_url:
 
 
 def create_portal_session(lab: Lab, return_url: str) -> str:
+    """Return a Stripe customer portal URL where the lab manages cards and invoices."""
     validate_redirect_url(return_url)
     if not lab.stripe_customer_id:
         raise ValueError("Lab has no Stripe customer")
@@ -205,6 +242,7 @@ def create_portal_session(lab: Lab, return_url: str) -> str:
 
 
 def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = None) -> str:
+    """Start an invoice-billed subscription (30 days to pay) and send the first invoice."""
     client = get_stripe_client()
     customer_id = get_or_create_customer(db, lab)
     if lab.stripe_subscription_id and lab.billing_status not in (BillingStatus.CANCELLED.value,):
@@ -232,6 +270,13 @@ def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = No
 
 
 def get_subscription_details(lab: Lab) -> dict | None:
+    """Fetch live subscription state from Stripe for the billing page.
+
+    Returns None if the lab has no subscription or Stripe can't be reached.
+    A cancellation that happened when a trial ran out is reported as
+    ``trial_expired`` rather than ``customer_requested``, since Stripe
+    records both the same way.
+    """
     if not lab.stripe_subscription_id:
         return None
     client = get_stripe_client()
@@ -274,6 +319,11 @@ def get_subscription_details(lab: Lab) -> dict | None:
 
 
 def create_trial_subscription(db: Session, lab: Lab, trial_days: int = 7) -> str | None:
+    """Create a no-card trial subscription that Stripe cancels when the trial ends.
+
+    Returns None on failure, so signup can continue without Stripe. The trial
+    then runs on ``Lab.trial_ends_at`` alone.
+    """
     try:
         customer_id = get_or_create_customer(db, lab)
         client = get_stripe_client()
@@ -304,6 +354,7 @@ def create_trial_subscription(db: Session, lab: Lab, trial_days: int = 7) -> str
 
 
 def convert_trial_to_invoice(db: Session, lab: Lab) -> str:
+    """End the trial now and bill the same subscription by invoice."""
     client = get_stripe_client()
     description = "LabAid Annual Subscription"
     if settings.STRIPE_CHECK_ADDRESS:
@@ -329,6 +380,7 @@ def convert_trial_to_invoice(db: Session, lab: Lab) -> str:
 
 
 def switch_to_invoice(lab: Lab) -> None:
+    """Move a card-billed subscription to invoice billing from the next renewal."""
     if not lab.stripe_subscription_id:
         raise ValueError("Lab has no subscription")
     client = get_stripe_client()
@@ -349,6 +401,7 @@ def switch_to_invoice(lab: Lab) -> None:
 
 
 def extend_trial(db: Session, lab: Lab, new_trial_end: datetime) -> None:
+    """Move the Stripe trial end date. Labs without a Stripe subscription are skipped."""
     if not lab.stripe_subscription_id:
         return
     client = get_stripe_client()
@@ -412,6 +465,13 @@ def apply_subscription_status(
     cancel_at_period_end: bool | None = None,
     cancellation_reason: str | None = None,
 ) -> None:
+    """Apply a Stripe subscription status to the lab and audit the change.
+
+    Webhooks have no signed-in user, so the entry is attributed to the lab's
+    first admin and marked "(system/webhook)". The suspension cache entry is
+    dropped so the middleware enforces the new status on the next request
+    rather than up to 60 seconds later.
+    """
     mapping = _STATUS_MAP.get(stripe_status)
     if not mapping:
         logger.warning("Unknown Stripe subscription status: %s", stripe_status)
@@ -471,6 +531,7 @@ def apply_subscription_status(
 
 
 def preview_upgrade(lab: Lab) -> dict:
+    """Preview the prorated charge for upgrading to Enterprise now. Amounts are in cents."""
     client = get_stripe_client()
     sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
     item_id, current_price_id = _get_subscription_item_and_price(sub)
@@ -507,6 +568,10 @@ def preview_upgrade(lab: Lab) -> dict:
 
 
 def upgrade_plan(db: Session, lab: Lab, user_id: UUID) -> str:
+    """Upgrade the subscription to Enterprise with proration.
+
+    ``Lab.plan_tier`` is updated by the resulting webhook, not here.
+    """
     if not settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise ValueError("Enterprise pricing is not configured")
     if not lab.stripe_subscription_id:

@@ -1,3 +1,10 @@
+"""Stripe webhook receiver.
+
+Stripe calls ``POST /api/stripe/webhook`` when checkouts, invoices and
+subscriptions change. Each ``_handle_*`` function updates the matching lab,
+mostly through ``stripe_service.apply_subscription_status``.
+"""
+
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -24,6 +31,15 @@ router = APIRouter(prefix="/api/stripe", tags=["stripe"])
 
 @router.post("/webhook", status_code=200)
 async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    """Verify, de-duplicate and dispatch one Stripe event.
+
+    The signature check is the only authentication, since Stripe can't send
+    a user token. Stripe delivers events at least once, so each event id is
+    recorded in ``StripeEvent``, whose unique constraint also catches two
+    deliveries racing each other. If a handler fails, the whole transaction,
+    including that record, is rolled back and a 500 is returned, so Stripe's
+    retry gets processed instead of being skipped as a duplicate.
+    """
     if not settings.STRIPE_WEBHOOK_SECRET:
         raise HTTPException(status_code=500, detail="Stripe webhook not configured")
 
