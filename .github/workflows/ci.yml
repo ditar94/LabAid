@@ -195,8 +195,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build production image
+      - name: Build Render image
         run: docker build -t labaid:ci .
+
+      - name: Build Cloud Run image
+        run: docker build -f backend/Dockerfile.prod -t labaid-backend:ci backend
 
   stripe-terraform-validate:
     name: Stripe Terraform Validate

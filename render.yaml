@@ -78,8 +78,11 @@ services:
     buildCommand: "true"
     startCommand: python backend/scripts/run_internal_job.py stripe-cleanup
     envVars:
-      - key: APP_URL
-        value: https://labaid.io
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: web
+          name: labaid
+          property: hostport
       - key: INTERNAL_CRON_SECRET
         fromService:
           type: web

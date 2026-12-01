@@ -40,12 +40,12 @@ def _verify_google_oidc_token(token: str) -> None:
         audience = settings.INTERNAL_OIDC_AUDIENCE
         claims = id_token.verify_oauth2_token(token, google_requests.Request(), audience=audience)
         email = claims.get("email", "")
-        if not email.endswith(".iam.gserviceaccount.com"):
-            raise ValueError(f"Not a service account: {email}")
+        if email != f"cloud-scheduler@{settings.GCP_PROJECT}.iam.gserviceaccount.com":
+            raise ValueError("Not the Cloud Scheduler service account")
     except ImportError:
         raise HTTPException(status_code=500, detail="Google auth library not available")
     except Exception as e:
-        logger.warning("OIDC verification failed: %s", e)
+        logger.warning("OIDC verification failed: %s", type(e).__name__)
         raise HTTPException(status_code=401, detail="Invalid OIDC token")
 
 

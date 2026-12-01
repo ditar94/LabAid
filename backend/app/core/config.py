@@ -83,10 +83,10 @@ class Settings(BaseSettings):
 
     class Config:
         env_file = ".env"
-        extra = "ignore"
 
     @property
     def is_production(self) -> bool:
+        # GCP_PROJECT check: remove after the Render cutover.
         return self.ENVIRONMENT != "development" or bool(self.GCP_PROJECT)
 
 

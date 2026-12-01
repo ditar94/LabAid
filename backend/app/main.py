@@ -321,7 +321,7 @@ app = FastAPI(title="LabAid - Flow Cytometry Inventory", version="1.0.0", **_doc
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Google Cloud Error Reporting (enabled when GCP_PROJECT is set)
+# Google Cloud Error Reporting (enabled when GCP_PROJECT is set). Remove after the Render cutover.
 if settings.GCP_PROJECT:
     try:
         from google.cloud import error_reporting
@@ -420,25 +420,32 @@ def health():
 
 # ── Frontend (built Vite app, served when FRONTEND_DIST_DIR is set) ─────────
 
-if settings.FRONTEND_DIST_DIR:
+
+def mount_frontend(app: FastAPI, dist_dir: str) -> None:
+    """Serve the built SPA: `/` is the landing page, `/x` serves `x` or `x.html`,
+    and any other non-API path falls back to app.html (mirrors firebase.json)."""
     from pathlib import Path
 
     from fastapi import HTTPException
     from fastapi.responses import FileResponse
 
-    _dist = Path(settings.FRONTEND_DIST_DIR).resolve()
+    dist = Path(dist_dir).resolve()
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def serve_frontend(full_path: str):
         if full_path == "api" or full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
         if not full_path:
-            return FileResponse(_dist / "index.html")
-        candidate = (_dist / full_path).resolve()
-        if candidate.is_relative_to(_dist):
+            return FileResponse(dist / "index.html")
+        candidate = (dist / full_path).resolve()
+        if candidate != dist and candidate.is_relative_to(dist):
             if candidate.is_file():
                 return FileResponse(candidate)
             html = candidate.with_name(candidate.name + ".html")
-            if html.is_file():
+            if html.is_relative_to(dist) and html.is_file():
                 return FileResponse(html)
-        return FileResponse(_dist / "app.html")
+        return FileResponse(dist / "app.html")
+
+
+if settings.FRONTEND_DIST_DIR:
+    mount_frontend(app, settings.FRONTEND_DIST_DIR)

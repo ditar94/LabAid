@@ -61,6 +61,7 @@ def store_secret(lab_id: str, provider_type: str, raw_secret: str) -> str:
     from app.core.config import settings
     if settings.SSO_SECRET_KEY or not settings.GCP_PROJECT:
         return _ENC_PREFIX + _fernet().encrypt(raw_secret.encode("UTF-8")).decode("ascii")
+    # Legacy Google Cloud hosting without SSO_SECRET_KEY. Remove after the Render cutover.
     return _store_gcp_secret(settings.GCP_PROJECT, lab_id, provider_type, raw_secret)
 
 
@@ -73,6 +74,7 @@ def resolve_secret(provider: LabAuthProvider) -> str | None:
         except (ValueError, InvalidToken):
             logger.exception("Failed to decrypt SSO client secret for provider %s", provider.id)
             return None
+    # Google Secret Manager refs from the legacy hosting. Remove after the Render cutover.
     if ref and ref.startswith("projects/"):
         try:
             from google.cloud import secretmanager
