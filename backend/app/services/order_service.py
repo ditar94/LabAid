@@ -22,7 +22,7 @@ from app.schemas.schemas import (
     ReagentOrderUpdate,
 )
 from app.services.audit import is_support, log_audit, snapshot_reagent_order
-from app.services.order_email import OrderEmail, order_requested_email, order_status_email
+from app.services.order_email import OrderEmail, order_ready_email, order_requested_email, order_status_email
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -341,30 +341,53 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
 
 def _item_label(db: Session, order: ReagentOrder) -> str:
     if order.antibody_id:
-        ab = db.query(Antibody).filter(Antibody.id == order.antibody_id).first()
+        ab = db.query(Antibody).filter(Antibody.id == order.antibody_id, Antibody.lab_id == order.lab_id).first()
         return antibody_label(ab) or order.item_name or "Unnamed item"
     return order.item_name or "Unnamed item"
 
 
-def build_notifications(db: Session, order: ReagentOrder, actor: User) -> list[OrderEmail]:
-    """Emails for the order's current status: approvers on a new request, the requester on later steps."""
-    item = _item_label(db, order)
-    if order.status == ReagentOrderStatus.REQUESTED:
-        approvers = (
-            db.query(User)
-            .filter(
-                User.lab_id == order.lab_id,
-                User.is_active.is_(True),
-                User.role.in_((UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
-                User.id != actor.id,
-            )
-            .all()
+def _approvers_to_notify(db: Session, order: ReagentOrder, actor: User) -> list[User]:
+    return (
+        db.query(User)
+        .filter(
+            User.lab_id == order.lab_id,
+            User.is_active.is_(True),
+            User.role.in_((UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
+            User.id != actor.id,
         )
-        return [order_requested_email(u.email, item, order.quantity, actor.full_name) for u in approvers]
+        .all()
+    )
+
+
+def notifications_for_change(
+    db: Session, order: ReagentOrder, actor: User, prev_status: ReagentOrderStatus | None,
+) -> list[OrderEmail]:
+    """Emails to send after an order changed; prev_status is None for a new order.
+
+    Approvers hear about new orders: requests waiting for approval, and orders
+    from non-approvers that went straight to approved because the lab turned
+    approval off (someone still has to place them). The requester hears about
+    every later status change made by someone else.
+    """
+    if order.status == prev_status:
+        return []
+    item = _item_label(db, order)
+    if prev_status is None:
+        if order.status == ReagentOrderStatus.REQUESTED:
+            build = order_requested_email
+        elif order.status == ReagentOrderStatus.APPROVED and not is_approver(actor):
+            build = order_ready_email
+        else:
+            return []
+        return [build(u.email, item, order.quantity, actor.full_name) for u in _approvers_to_notify(db, order, actor)]
 
     if order.requested_by == actor.id:
         return []
-    requester = db.query(User).filter(User.id == order.requested_by, User.is_active.is_(True)).first()
+    requester = (
+        db.query(User)
+        .filter(User.id == order.requested_by, User.lab_id == order.lab_id, User.is_active.is_(True))
+        .first()
+    )
     if not requester:
         return []
     details = {

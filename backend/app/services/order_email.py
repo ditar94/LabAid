@@ -1,4 +1,4 @@
-"""Email notifications for reagent orders. User-entered text is HTML-escaped."""
+"""Email notifications for reagent orders. User-entered text is HTML-escaped in the body; subjects are plain text."""
 
 from dataclasses import dataclass
 from html import escape
@@ -27,20 +27,26 @@ def _layout(heading: str, lines: list[str]) -> str:
 
 
 def order_requested_email(to: str, item: str, quantity: int, requester: str) -> OrderEmail:
-    item, requester = escape(item), escape(requester)
     return OrderEmail(
         to=to,
         subject=f"LabAid: order request for {item}",
-        html=_layout("New order request", [f"{requester} requested {quantity} &times; {item}. It is waiting for approval."]),
+        html=_layout("New order request", [f"{escape(requester)} requested {quantity} &times; {escape(item)}. It is waiting for approval."]),
+    )
+
+
+def order_ready_email(to: str, item: str, quantity: int, requester: str) -> OrderEmail:
+    return OrderEmail(
+        to=to,
+        subject=f"LabAid: new order to place for {item}",
+        html=_layout("New order to place", [f"{escape(requester)} added {quantity} &times; {escape(item)}. Your lab doesn't require approval, so it is ready to order."]),
     )
 
 
 def order_status_email(to: str, item: str, quantity: int, status: str, detail: str | None = None) -> OrderEmail:
-    item = escape(item)
-    lines = [f"Your order for {quantity} &times; {item} is now <strong>{escape(status)}</strong>."]
+    lines = [f"Your order for {quantity} &times; {escape(item)} is now <strong>{escape(status)}</strong>."]
     if detail:
         lines.append(escape(detail))
-    return OrderEmail(to=to, subject=f"LabAid: order {status} for {item}", html=_layout(f"Order {status}", lines))
+    return OrderEmail(to=to, subject=f"LabAid: order {status} for {item}", html=_layout(f"Order {escape(status)}", lines))
 
 
 def send_order_emails(emails: list[OrderEmail]) -> None:

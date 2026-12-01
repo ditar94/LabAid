@@ -43,8 +43,7 @@ def _respond(
 ) -> ReagentOrderOut:
     db.commit()
     db.refresh(order)
-    if order.status != prev_status:
-        background_tasks.add_task(send_order_emails, order_service.build_notifications(db, order, actor))
+    background_tasks.add_task(send_order_emails, order_service.notifications_for_change(db, order, actor, prev_status))
     return order_service.enrich_orders(db, [order])[0]
 
 
