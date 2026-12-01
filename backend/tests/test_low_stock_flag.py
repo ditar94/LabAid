@@ -132,6 +132,24 @@ class TestOpeningVials:
         assert order.quantity == 3
 
 
+class TestFailures:
+    def test_flagging_failure_does_not_fail_the_open(self, client, db, lab, tech, sent, monkeypatch):
+        ab, _, cells = _stock(db, lab, threshold=3, sealed=3)
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("lock timeout")
+
+        monkeypatch.setattr(order_service, "_sealed_stock", boom)
+        vial, cell = cells[0]
+        res = client.post(f"/api/vials/{vial.id}/open", json={"cell_id": str(cell.id)}, headers=_headers(tech))
+        assert res.status_code == 200
+        assert res.json()["status"] == "opened"
+        db.expire_all()
+        assert db.get(Vial, vial.id).status == VialStatus.OPENED
+        assert _orders(db, ab) == []
+        assert sent == []
+
+
 class TestWhenNothingIsRequested:
     def test_lab_can_turn_it_off(self, client, db, lab, tech, sent):
         lab.settings = {"flag_low_stock": False}

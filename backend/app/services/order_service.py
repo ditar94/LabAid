@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, time, timezone
 from uuid import UUID
 
@@ -46,6 +47,8 @@ RECEIVABLE_STATUSES = (
     ReagentOrderStatus.BACKORDERED,
 )
 APPROVER_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -462,8 +465,8 @@ def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
     Nothing goes to a vendor: the request shows on the Orders page as
     "Requested", the same as one a tech made, and approvers get an email.
 
-    Called after an action that can lower stock (opening or depleting vials,
-    archiving a lot, failing its QC, raising the reorder point). Skipped for
+    Called after an action that can lower stock (opening vials, depleting a
+    whole lot, archiving a lot, failing its QC) has committed. Skipped for
     demo labs and labs that turned "flag_low_stock" off. An antibody that
     already has an open order is left alone, so repeated drops never stack
     up requests. The antibody row is locked first, so two vials opened at the
@@ -476,7 +479,20 @@ def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
     log as reagent_order.flagged_low_stock under the user whose action triggered
     it, and commits. Returns the emails for approvers, for the caller to send
     after the response.
+
+    The user's own action has already been saved by then, so a failure here
+    (a lock timeout, say) must not turn it into an error: it is logged, the
+    flag work is rolled back, and no emails are returned.
     """
+    try:
+        return _flag_low_stock(db, user, antibody_ids)
+    except Exception:
+        db.rollback()
+        logger.exception("Low stock flagging failed for lab %s", user.lab_id)
+        return []
+
+
+def _flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
     ids = set(antibody_ids)
     if not ids:
         return []
