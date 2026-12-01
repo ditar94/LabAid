@@ -321,7 +321,8 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Middleware order: outermost runs first
 # SecurityHeaders → SlidingWindow → Suspension → CORS
 # CSRF protection relies on SameSite=lax cookies (the auth cookie is named
-# __session, a holdover from Firebase Hosting which stripped all other cookies).
+# __session, a name kept from the old Firebase Hosting setup, which stripped
+# every other cookie).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SlidingWindowMiddleware)
 app.add_middleware(LabSuspensionMiddleware)

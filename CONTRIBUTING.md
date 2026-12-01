@@ -5,8 +5,6 @@
 - **Node.js** 20+ (frontend)
 - **Python** 3.12+ (backend)
 - **Docker** & Docker Compose (local development)
-- **gcloud CLI** (deployments)
-- **Terraform** 1.5+ (infrastructure changes)
 
 ## Local Development
 
@@ -36,7 +34,7 @@ cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-Never commit `.env` files. Secrets belong in Secret Manager, not in code.
+Never commit `.env` files. Deployed secrets are set as environment variables in the Render dashboard, never in code.
 
 ### Running Tests
 
@@ -58,10 +56,10 @@ cd frontend && npx tsc --noEmit -p tsconfig.app.json
 ### Daily Workflow
 
 1. Test changes locally with `docker compose up`
-2. Push to `beta` branch to trigger the deploy pipeline
-3. Staging auto-deploys — test your changes on staging.labaid.io
-4. Approve **"Production"** in GitHub Actions — deploys to labaid.io
-5. After production deploys, `main` is automatically synced to match `beta`
+2. Open a PR into `beta`. CI (`ci.yml`) runs tests, typecheck, lint, the Docker build and a secret scan
+3. Merging into `beta` runs `deploy.yml` and Render auto-deploys staging (labaid-staging.onrender.com)
+4. Approve **production** in GitHub Actions. The `sync-main` job force-pushes the approved commit to `main`
+5. Render auto-deploys production (labaid.io) from `main`
 
 ### Versioning
 
@@ -69,35 +67,25 @@ The app version is in `frontend/package.json`. Bump it on `beta` when you're rea
 
 ## CI/CD Pipeline
 
-Everything is triggered by `git push origin beta`. One unified pipeline with approval gates.
-
 | Stage | What happens | Trigger |
 |-------|-------------|---------|
-| Tests | Backend pytest + frontend typecheck | Auto |
-| Start nonprod DB | Wake up Cloud SQL nonprod instance | Auto (parallel with tests) |
-| Staging | Deploy to staging.labaid.io | Auto (after tests pass + DB ready) |
-| Production | DB backup, then deploy to labaid.io | Manual approval in GitHub Actions |
-| Sync main | Fast-forward `main` to match `beta` | Auto (after production) |
+| Tests | Backend pytest (with migration checks) + frontend typecheck | Auto on push to `beta` |
+| Docker build | Builds the production image from the root `Dockerfile` | Auto (parallel with tests) |
+| Staging | Render deploys `beta` to labaid-staging.onrender.com | Auto (Render watches `beta`) |
+| Production | `sync-main` moves `main` to the approved commit; Render deploys labaid.io | Manual approval in GitHub Actions |
 
-PRs still run `ci.yml` (tests + typecheck) as a safety check.
-
-### Manual Fallback
-
-`deploy.sh` remains fully functional if CI/CD is unavailable:
-
-```bash
-./deploy.sh all              # Production
-./deploy.sh staging          # Staging
-```
+PRs run `ci.yml` as a safety check. Docs-only pushes run `docs-sync.yml`.
 
 ## Environments
 
-| Environment | URL | Backend Service | Cloud SQL Instance | Database | Email | Max Instances |
-|---|---|---|---|---|---|---|
-| Staging | staging.labaid.io | labaid-backend-staging | `labaid-db-nonprod` | `labaid_beta` | resend | 1 |
-| Production | labaid.io | labaid-backend | `labaid-db-prod` | `labaid` | resend | 3 |
+All services, databases and the weekly cron job are defined in `render.yaml` (a Render Blueprint).
 
-Staging uses `labaid_beta` on `labaid-db-nonprod`. Production has its own isolated instance (`labaid-db-prod`). See [docs/DATABASE_SECURITY.md](docs/DATABASE_SECURITY.md) for full security architecture.
+| Environment | URL | Render service | Database | Email |
+|---|---|---|---|---|
+| Staging | labaid-staging.onrender.com | `labaid-staging` (free, sleeps when idle) | `labaid-db-staging` | console |
+| Production | labaid.io | `labaid` | `labaid-db` | resend |
+
+Uploaded documents live in Cloudflare R2 (`labaid-documents` and `labaid-documents-staging`). See [docs/DATABASE_SECURITY.md](docs/DATABASE_SECURITY.md) for the security setup.
 
 ### Local vs Cloud Databases
 
@@ -106,13 +94,13 @@ Local Docker databases are **not** mirrors of cloud data — they're separate, e
 | Environment | Database | Data |
 |-------------|----------|------|
 | Local Docker | `labaid` on localhost:5433 | Your local test data only |
-| Beta/Staging | `labaid_beta` on Cloud SQL | Shared test data |
-| Production | `labaid` on Cloud SQL | Real customer data |
+| Staging | `labaid-db-staging` on Render | Shared test data |
+| Production | `labaid-db` on Render | Real customer data |
 
 **Schema stays in sync via Alembic migrations:**
 - Create migrations locally: `cd backend && alembic revision --autogenerate -m "description"`
 - Test locally: migrations run automatically when backend starts
-- Push to beta: staging deploys automatically, Cloud Run runs `alembic upgrade head`, applying your migrations to the cloud DB
+- Merge to beta: Render deploys staging, and the container runs `alembic upgrade head` on start, applying your migrations to the cloud DB
 - The *schema* syncs across environments, but *data* remains separate
 
 ### Destructive Migration Protection
@@ -138,24 +126,11 @@ def upgrade():
 
 ## Infrastructure Rules
 
-- **Never create GCP resources manually** — use Terraform. All infrastructure is defined in `terraform/`.
-- **Secret values go in Secret Manager**, never in code, env files, or Terraform state.
+- **Infrastructure changes go through `render.yaml`**, not the Render dashboard, so the repo stays the source of truth. Secret values are the exception: they are entered in the dashboard (`sync: false` in the Blueprint).
+- **Never commit secret values** to code, env files or `render.yaml`. The repo is public.
 - **Never share production database credentials** in chat sessions, `.env` files, or scripts. See [docs/DATABASE_SECURITY.md](docs/DATABASE_SECURITY.md).
 - **All production data changes go through code** — Alembic migrations via the deploy pipeline. No ad-hoc SQL against production.
-- **`deploy.sh` is the manual fallback**, CI/CD is the primary deployment path.
-- **Terraform manages service config**, CI/CD manages which Docker image is deployed.
-
-### Terraform Usage
-
-```bash
-cd terraform
-
-# Plan changes for an environment
-terraform plan -var-file=environments/prod.tfvars
-
-# Apply changes
-terraform apply -var-file=environments/prod.tfvars
-```
+- **Production only moves through the approved `sync-main` job.** Never push to `main` directly.
 
 ## Architecture Invariants
 

@@ -1,15 +1,15 @@
 -- ============================================================================
 -- Database Security Hardening — Privilege Grants
 -- ============================================================================
--- Run this script ONCE per database after the users are created by Terraform.
--- Connect as the postgres superuser.
+-- Run this script ONCE per database after creating the labaid_app,
+-- labaid_migrate and labaid_readonly roles. Connect as the database owner.
+-- See docs/DATABASE_SECURITY.md.
 --
--- Usage (via Cloud SQL Proxy):
---   psql -h 127.0.0.1 -U postgres -d labaid -f setup_db_users.sql
---   psql -h 127.0.0.1 -U postgres -d labaid_beta -f setup_db_users.sql
+-- Usage (with the external connection string from the Render dashboard):
+--   psql "$EXTERNAL_DATABASE_URL" -f scripts/setup_db_users.sql
 -- ============================================================================
 
--- ── App user (Cloud Run runtime — SELECT/INSERT/UPDATE/DELETE only) ──────────
+-- ── App user (web service runtime — SELECT/INSERT/UPDATE/DELETE only) ───────
 
 GRANT USAGE ON SCHEMA public TO labaid_app;
 
