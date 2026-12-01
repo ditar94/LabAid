@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.middleware.auth import get_current_user, require_role
+from app.middleware.auth import require_role
 from app.models.models import Lab, SupportTicket, TicketReply, TicketStatus, User, UserRole
 
 _DEMO_BLOCKED = "This action is not available in demo mode."

@@ -1,3 +1,9 @@
+"""Lot endpoints: list, create, edit, QC approval, bulk depletion and archiving.
+
+A lot is one vendor lot of an antibody. Its vials are handled in
+``routers/vials.py`` and ``services/vial_service.py``.
+"""
+
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -30,6 +36,12 @@ def list_lots(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """List the lab's lots with vial counts, QC-document flag and storage locations.
+
+    Counts, antibodies, QC documents and storage locations are each loaded
+    in one batch query for the whole page, rather than per lot. A super
+    admin may pass ``lab_id`` to list another lab's lots.
+    """
     q = db.query(Lot)
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         q = q.filter(Lot.lab_id == lab_id)
@@ -264,6 +276,11 @@ def update_qc_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Set a lot's QC status and record who approved it.
+
+    When the lab has the ``qc_doc_required`` setting, approval is refused
+    with 409 until a QC document is attached to the lot.
+    """
     q = db.query(Lot).filter(Lot.id == lot_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Lot.lab_id == current_user.lab_id)
@@ -320,6 +337,7 @@ def deplete_all_vials(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH
     )),
 ):
+    """Deplete every opened vial in the lot. Sealed vials are left alone."""
     return deplete_all_opened(db, lot_id=lot_id, user=current_user)
 
 
@@ -331,6 +349,7 @@ def deplete_entire_lot(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
+    """Deplete every sealed and opened vial in the lot."""
     return deplete_all_lot(db, lot_id=lot_id, user=current_user)
 
 
@@ -343,6 +362,12 @@ def archive_lot(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
+    """Toggle a lot between archived and active.
+
+    Archiving takes the lot's vials out of their storage cells and moves
+    its documents to the cold storage class. Unarchiving moves the
+    documents back to hot but doesn't put vials back in cells.
+    """
     q = db.query(Lot).filter(Lot.id == lot_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Lot.lab_id == current_user.lab_id)

@@ -8,19 +8,16 @@ Full-stack web application for Flow Cytometry labs to track antibody inventory, 
 - **Database**: PostgreSQL 16
 - **Frontend**: React / TypeScript / Vite
 - **Auth**: JWT (lab_id derived from token, never trusted from frontend)
-- **Infra**: GCP (Cloud Run, Cloud SQL, Firebase Hosting), Terraform, GitHub Actions CI/CD
+- **Infra**: Render (Docker web service + managed Postgres), Cloudflare R2 for uploads, GitHub Actions CI
 
 ## Environments & CI/CD
 
-All deployment details, branch strategy, and workflow instructions are in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-| Environment | URL | Email | DB | Max Instances |
+| Environment | Branch | URL | Email | Database |
 |---|---|---|---|---|
-| Beta | beta.labaid.io | console | labaid_beta | 1 |
-| Staging | staging.labaid.io | resend | labaid_beta (shared) | 1 |
-| Production | labaid.io | resend | labaid | 3 |
+| Staging | `beta` | labaid-staging.onrender.com | console | labaid-db-staging |
+| Production | `main` | labaid.io | resend | labaid-db |
 
-**Deploy flow**: Push to `beta` -> tests (auto) -> beta deploy (auto) -> staging deploy (approval) -> production deploy (approval) -> main synced.
+**Deploy flow** (fully automatic): merge to `beta` -> tests + Docker build -> Render deploys staging -> Playwright smoke tests against staging (`e2e/`) -> `main` moves to the tested commit -> Render deploys production -> production health check, which on failure rolls `main` back to the previous release and opens a GitHub issue.
 
 ## Getting Started
 
@@ -100,11 +97,11 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 ## Hosting & Data Architecture
 
 - **Model**: Site-managed SaaS — LabAid hosts and manages the platform on behalf of labs
-- **Compute**: Cloud Run (autoscaling containers, 0-3 instances per environment)
-- **Database**: Cloud SQL for PostgreSQL with automated daily backups, 7-day PITR, WAL archiving
-- **File storage**: GCS via `ObjectStorageService` (S3-compatible interface, local filesystem fallback for dev). Bucket versioning enabled, 30-day retention policy.
-- **Secrets**: GCP Secret Manager (JWT key, DB creds, API keys, storage keys)
-- **Monitoring**: Cloud Logging + Cloud Monitoring + Error Reporting
+- **Compute**: Render web service running the root `Dockerfile` (API + built frontend), defined in `render.yaml`
+- **Database**: Render managed PostgreSQL 16
+- **File storage**: Cloudflare R2 via `ObjectStorageService` (S3-compatible interface, local filesystem fallback for dev)
+- **Secrets**: Render environment variables (JWT key, DB URL, API keys, storage keys); SSO client secrets encrypted in the database with `SSO_SECRET_KEY`
+- **Monitoring**: Render logs and `/api/health` health checks
 - **Auth**: Pluggable per-lab authentication (password, Microsoft Entra ID, Google Workspace). JWT in HttpOnly cookies, bcrypt password hashing, rate-limited endpoints. SSO via OIDC with id_token signature validation.
 
 ### Data Retention
@@ -161,7 +158,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - [x] Add SPF record for `labaid.io` allowing Resend
 - [x] Add DKIM record for `labaid.io` from Resend dashboard
 - [x] Verify domain in Resend dashboard
-- [x] Create Resend account and generate API key -> store in GCP Secret Manager
+- [x] Create Resend account and generate API key -> store in Render environment
 - [x] Integration test: create user -> token stored -> accept-invite -> password set, token cleared, user logged in
 - [x] Integration test: expired token -> reject with 400
 - [x] Integration test: used token -> reject with 400
@@ -191,7 +188,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 
 ### Pending: Email Notifications
 
-> Scheduled alerts via Cloud Scheduler + daily digest endpoint. Uses existing Resend integration.
+> Scheduled alerts via a Render cron job + daily digest endpoint. Uses existing Resend integration.
 
 - [ ] Low stock alerts — notify lab admins when antibody inventory drops below threshold
 - [ ] Expiring reagent alerts — daily digest of lots expiring within configurable window
@@ -256,7 +253,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - SSO authenticates identity; LabAid assigns roles — roles never leave the app
 - Role-based access (super_admin, lab_admin, supervisor, tech, read_only)
 - Super admin impersonation with audit attribution
-- Lab admins self-configure SSO from Settings (client ID, tenant ID, client secret stored in GCP Secret Manager)
+- Lab admins self-configure SSO from Settings (client ID, tenant ID, client secret encrypted in the database)
 - Lockout prevention: password cannot be disabled until at least one lab admin has completed an SSO login
 - Email-based invite/password reset flow (invite tokens, Resend integration); skipped for SSO-only labs
 - Support ticket system, global search, lab setup wizard, support access toggle
@@ -275,11 +272,10 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - Extracted modules (StorageGridPanel, MovePanel, AntibodyForm, LotRegistrationForm, LotStorageDrilldown)
 
 ### Infrastructure
-- GitHub Actions CI/CD (unified pipeline with approval gates)
-- Three environments (beta/staging/production)
-- Cloud SQL with SSL, pgAudit, password policies, deletion protection
-- Dedicated Cloud Run service account with minimal permissions
-- Terraform IaC for all GCP resources
+- GitHub Actions CI/CD (tests, Docker build and browser smoke tests on staging gate an automatic production release, with a health check and automatic rollback)
+- Staging (from `beta`) and production (from `main`) on Render, each with its own database
+- Render Blueprint (`render.yaml`) describes every service, database and cron job
+- Uploaded documents in Cloudflare R2; SSO client secrets encrypted in the database
 
 ### Demo Environment
 - Self-service demo access from landing page (email → magic link → 72h session)

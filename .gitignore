@@ -7,14 +7,6 @@ dist/
 build/
 node_modules/
 .vite/
-.firebase/
-
-# Terraform
-terraform/.terraform/
-terraform/*.tfstate
-terraform/*.tfstate.backup
-terraform/*.tfplan
-terraform/.last-applied-tfvars
 
 # Local document uploads (dev fallback when object storage is off)
 backend/uploads/

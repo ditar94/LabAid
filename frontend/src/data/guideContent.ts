@@ -447,6 +447,54 @@ If the unit still has vials in it, the delete will be rejected. Move all vials o
     ],
   },
   {
+    id: "ordering",
+    title: "Ordering Reagents",
+    articles: [
+      {
+        id: "request-order",
+        title: "How to Request a Reagent Order",
+        body: `There are two ways to start an order.
+
+From the Dashboard:
+1. Open the Low Stock list.
+2. Click "Reorder" next to the antibody. The vendor, catalog number and a suggested quantity (enough to reach the reorder point) are filled in for you.
+3. Adjust the quantity if needed and click "Request Order."
+
+From the Orders page:
+1. Click "+ New Order."
+2. Choose an antibody, or tick "Item is not in inventory yet" and type a name to order something new, such as tubes or beads.
+3. Enter the quantity, and optionally the unit price, cost center and a note.
+4. Click "Request Order."
+
+If your lab requires order approval, the order waits for a supervisor or lab admin. Orders placed by supervisors and lab admins are approved right away.
+
+Once an antibody has an open order, the Dashboard and Inventory show "Requested" or "On Order" instead of asking you to reorder it again.`,
+      },
+      {
+        id: "approve-place-order",
+        title: "How to Approve and Place Orders",
+        role: "supervisor",
+        body: `The Orders link in the sidebar shows a count of requests waiting for approval.
+
+1. Go to the Orders page. The Open tab lists every order that isn't finished.
+2. For a new request, click "Approve" or "Reject." Rejecting asks for a short reason, which the requester can see.
+3. After you place the order with the vendor, click "Mark ordered." You can add the PO number, the vendor's order number and the expected delivery date.
+4. If the vendor reports a delay, click "Backordered" and enter the new expected date. Click "Back in stock" when the vendor ships it.`,
+      },
+      {
+        id: "receive-order",
+        title: "How to Receive an Order",
+        body: `When the box arrives, receive it the usual way on the Scan / Search page (see "How to Receive Vials into Inventory").
+
+After the vials are received, LabAid checks for an open order for that antibody. If it finds one, a prompt appears. Click its "Count toward order" button (it shows how many vials will be counted) to record the delivery against the order.
+
+If you missed the prompt, you can count them later from the Orders page: click "Receive" on the order, choose the lot you already received, and enter how many of its vials belong to this order. This only records the delivery against the order. It does not add vials to inventory, so always receive them on Scan / Search first.
+
+Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.`,
+      },
+    ],
+  },
+  {
     id: "cocktails",
     title: "Cocktails",
     articles: [
@@ -638,6 +686,9 @@ When ON, the dashboard and inventory skip opened/depleted vial tracking and only
 
 QC document required
 When ON, a QC document must be uploaded to a lot before its QC status can be approved. This enforces documentation compliance.
+
+Order approval
+When ON, reagent orders requested by techs wait for a supervisor or lab admin to approve them. When OFF, every order is approved as soon as it is requested.
 
 Expiry warning
 Set the number of days before expiration to flag lots as expiring soon. Lots within this window appear in the "Expiring Lots" section on the Dashboard. Accepts values from 1 to 365.

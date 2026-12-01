@@ -6,8 +6,8 @@ Flow cytometry lab inventory system. Multi-tenant SaaS.
 
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL + Alembic migrations
 - **Frontend**: React 19 + TypeScript + Vite (single `App.css` for styles)
-- **Infra**: GCP (Cloud Run, Cloud SQL, Secret Manager, GCS). Terraform in `terraform/`.
-- **CI/CD**: GitHub Actions — auto-deploy on push to `beta`, manual approval for staging/prod
+- **Infra**: Render (`render.yaml`: one Docker service from the root `Dockerfile` serving API + built frontend, managed Postgres, weekly cron) with uploads in Cloudflare R2.
+- **CI/CD**: A merge to `beta` ships to production with no manual step. `deploy.yml` runs tests and the Docker build; Render deploys staging from `beta`; the Playwright smoke tests in `e2e/` run against staging; `sync-main` then moves `main` to the tested commit (Render deploys production from `main`); `verify-production` checks production's `/api/health` and, on failure, rolls `main` back and opens an issue. Docs-only pushes run `docs-sync.yml`.
 
 ## Local Dev
 
@@ -46,12 +46,15 @@ cd backend && alembic upgrade head
 
 - Auth middleware `get_current_user` expunges user before overriding `lab_id` to avoid DB flush of impersonated lab_id onto the user row.
 - DB passwords must be URL-safe (`openssl rand -hex 24`, NOT `-base64`).
-- `terraform apply` is blocked by a hook — use `./scripts/tf-apply.sh` instead.
 - Frontend CSS is one large `App.css` file (~7700 lines). Search carefully before adding new styles to avoid duplicates.
 
 ## Code Style
 
-- Don't add comments, docstrings, or type annotations to code you didn't change.
+- Modules and public functions get docstrings. Comments explain why, not what the code does.
 - Don't add error handling for scenarios that can't happen.
 - Keep changes minimal and focused on what was asked.
 - Always read files before modifying them — never assume you know the current state.
+
+## Standards
+
+- Follow `docs/ENGINEERING.md` (process, code and testing standards, CI gates, review checklists). `docs/ARCHITECTURE.md` maps the codebase.

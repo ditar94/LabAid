@@ -70,10 +70,11 @@ export default function GlobalSearchPage() {
         Search across all labs for labs, antibodies, and lots.
       </p>
 
-      <div className="scan-search-bar" style={{ maxWidth: 600, marginBottom: "var(--space-xl)" }}>
-        <Search size={18} style={{ color: "var(--neutral-400)", flexShrink: 0 }} />
+      <div className="guide-search-wrapper" style={{ maxWidth: 600 }}>
+        <Search size={16} className="guide-search-icon" />
         <input
           type="text"
+          className="guide-search"
           placeholder="Search by lab name, antibody target, lot number, catalog #..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}

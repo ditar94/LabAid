@@ -78,20 +78,18 @@ We do not sell, rent, or share your personal information with third parties for 
 
 ### 4.1 Hosting and Infrastructure
 
-All data is hosted on Google Cloud Platform (GCP) in the **US-CENTRAL1** region. Our infrastructure includes:
+Our infrastructure includes:
 
-- **Google Cloud Run** for application compute.
-- **Google Cloud SQL** for the PostgreSQL database.
-- **Firebase Hosting** for the frontend web application.
-- **Google Cloud Storage (GCS)** for uploaded documents.
+- **Render** for application compute, the web application, and the PostgreSQL database, in Render's US East (Ohio) region.
+- **Cloudflare R2** for uploaded documents, stored in Cloudflare's Eastern North America location.
 
-All data processing occurs within the United States. We do not transfer data internationally.
+All Service data is stored in North America.
 
 ### 4.2 Security Measures
 
 We implement the following security measures to protect your data:
 
-- **Encryption at rest** -- all data stored in Cloud SQL, Cloud Storage, and backups is encrypted at rest using GCP's default encryption.
+- **Encryption at rest** -- the database, uploaded documents, and backups are encrypted at rest by our hosting providers (Render and Cloudflare).
 - **Encryption in transit** -- all data transmitted between your browser and our servers is encrypted using TLS (HTTPS).
 - **Password hashing** -- passwords are hashed using bcrypt before storage. Plaintext passwords are never stored or logged.
 - **Role-based access control** -- users can only access data and perform actions permitted by their assigned role.
@@ -132,7 +130,8 @@ We use a limited number of third-party services to operate LabAid:
 
 | Service | Purpose | Data Shared |
 |---|---|---|
-| **Google Cloud Platform** | Hosting, database, file storage, and infrastructure. | All Service data is stored on GCP infrastructure. |
+| **Render** | Application hosting and database. | All Service data except uploaded documents is stored on Render infrastructure. |
+| **Cloudflare** | Uploaded document storage (R2) and DNS. | Uploaded documents (e.g. QC files) are stored in Cloudflare R2. |
 | **Resend** | Transactional email delivery. | Email addresses of recipients, for the sole purpose of delivering account invitation and password reset emails. |
 
 We do not use any third-party analytics, advertising, or social media services.

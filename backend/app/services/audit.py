@@ -447,3 +447,30 @@ def snapshot_cocktail_lot(lot) -> dict:
         "is_archived": lot.is_archived,
         "location_cell_id": str(lot.location_cell_id) if lot.location_cell_id else None,
     }
+
+
+def snapshot_reagent_order(order) -> dict:
+    def _id(value):
+        return str(value) if value else None
+
+    return {
+        "id": str(order.id),
+        "antibody_id": _id(order.antibody_id),
+        "item_name": order.item_name,
+        "vendor": order.vendor,
+        "catalog_number": order.catalog_number,
+        "quantity": order.quantity,
+        "quantity_received": order.quantity_received,
+        "unit_price": str(order.unit_price) if order.unit_price is not None else None,
+        "cost_center": order.cost_center,
+        "notes": order.notes,
+        "status": order.status.value if order.status else None,
+        "approved_by": _id(order.approved_by),
+        "rejection_note": order.rejection_note,
+        "ordered_by": _id(order.ordered_by),
+        "po_number": order.po_number,
+        "vendor_order_number": order.vendor_order_number,
+        "expected_date": order.expected_date.isoformat() if order.expected_date else None,
+        "cancelled_by": _id(order.cancelled_by),
+        "cancel_note": order.cancel_note,
+    }
