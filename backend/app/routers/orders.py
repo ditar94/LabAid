@@ -200,3 +200,18 @@ def receive_order(
     prev_status = order.status
     order_service.receive_against_order(db, current_user, order, body.lot_id, body.quantity)
     return _respond(db, order, current_user, background_tasks, prev_status)
+
+
+@router.delete("/{order_id}/receipts/{receipt_id}", response_model=ReagentOrderOut)
+def undo_receipt(
+    order_id: UUID,
+    receipt_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_WRITERS)),
+):
+    """Undo counting a delivery toward this order. Sends no email."""
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
+    order_service.undo_receipt(db, current_user, order, receipt_id)
+    db.commit()
+    db.refresh(order)
+    return order_service.enrich_orders(db, [order])[0]

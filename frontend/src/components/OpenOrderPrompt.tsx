@@ -1,68 +1,95 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
 import api from "../api/client";
 import type { ReagentOrder } from "../api/types";
 import { useToast } from "../context/ToastContext";
-import { formatDay, isReceivableOrder, orderItemLabel } from "../utils/orders";
+import { countToward, type Counted, type OrderMatch } from "../utils/orderMatch";
+import { formatDate } from "../utils/format";
+import { formatDay, orderItemLabel } from "../utils/orders";
 
-export interface ReceivedVials {
-  antibodyId: string;
-  lotId: string;
-  quantity: number;
+const vials = (n: number) => `${n} vial${n === 1 ? "" : "s"}`;
+
+function orderDetails(order: ReagentOrder): string {
+  return [
+    `${order.quantity_received} of ${order.quantity} received`,
+    order.po_number ? `PO ${order.po_number}` : null,
+    order.expected_date ? `expected ${formatDay(order.expected_date)}` : null,
+  ].filter(Boolean).join(", ");
 }
 
-interface Props {
-  received: ReceivedVials;
-  onDone: () => void;
-}
-
-/** After vials are received, offers to count them toward an open order for the same antibody. */
-export default function OpenOrderPrompt({ received, onDone }: Props) {
+/** Banner for an OrderMatch: confirms an automatic count with Undo, or asks which order the vials are for. */
+export default function OpenOrderPrompt({ match, onDone }: { match: OrderMatch; onDone: () => void }) {
   const queryClient = useQueryClient();
   const { addToast } = useToast();
+  const [counted, setCounted] = useState<Counted | null>("counted" in match ? match.counted : null);
   const [saving, setSaving] = useState(false);
+  const { received } = match;
 
-  const { data: orders = [] } = useQuery({
-    queryKey: ["orders", "for-antibody", received.antibodyId],
-    queryFn: () =>
-      api.get<ReagentOrder[]>("/orders/", { params: { open_only: true, antibody_id: received.antibodyId } }).then((r) => r.data),
-  });
-  const order = orders.find(isReceivableOrder);
-  if (!order) return null;
-
-  const outstanding = order.quantity - order.quantity_received;
-  const quantity = Math.min(received.quantity, outstanding);
-
-  const handleLink = async () => {
+  const handlePick = async (order: ReagentOrder) => {
     setSaving(true);
     try {
-      await api.post(`/orders/${order.id}/receive`, { lot_id: received.lotId, quantity });
-      addToast(`Counted ${quantity} vial${quantity === 1 ? "" : "s"} toward the order`, "success");
+      setCounted(await countToward(order, received));
       queryClient.invalidateQueries({ queryKey: ["orders"] });
-      onDone();
     } catch {
       addToast("Could not update the order", "danger");
+    } finally {
       setSaving(false);
     }
   };
 
+  const handleUndo = async () => {
+    if (!counted) return;
+    setSaving(true);
+    try {
+      await api.delete(`/orders/${counted.order.id}/receipts/${counted.receiptId}`);
+      addToast("Undone. Those vials are no longer counted toward the order.", "success");
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      onDone();
+    } catch {
+      addToast("Could not undo", "danger");
+      setSaving(false);
+    }
+  };
+
+  if (counted) {
+    const complete = counted.order.status === "received";
+    return (
+      <div className="open-order-prompt" role="status">
+        <ShoppingCart size={18} />
+        <div className="open-order-prompt-text">
+          <strong>Counted {vials(counted.quantity)} toward the order for {orderItemLabel(counted.order)}</strong>
+          <span>{complete ? "All vials are in, so the order is marked received." : orderDetails(counted.order)}</span>
+        </div>
+        <div className="action-btns">
+          <button className="btn-chip btn-chip-secondary" onClick={handleUndo} disabled={saving}>Undo</button>
+          <button className="btn-chip btn-chip-secondary" onClick={onDone} disabled={saving}>Done</button>
+        </div>
+      </div>
+    );
+  }
+
+  const choices = "choices" in match ? match.choices : [];
   return (
     <div className="open-order-prompt" role="status">
       <ShoppingCart size={18} />
       <div className="open-order-prompt-text">
-        <strong>This matches an open order for {orderItemLabel(order)}</strong>
-        <span>
-          {order.quantity_received} of {order.quantity} received
-          {order.po_number ? `, PO ${order.po_number}` : ""}
-          {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
-        </span>
+        <strong>{received.quantity === 1 ? "Which order is this vial for?" : `Which order are these ${vials(received.quantity)} for?`}</strong>
+        <span>{orderItemLabel(choices[0])} has {choices.length} open orders.</span>
       </div>
-      <div className="action-btns">
-        <button className="btn-chip btn-chip-primary" onClick={handleLink} disabled={saving}>
-          Count {quantity} toward order
-        </button>
-        <button className="btn-chip btn-chip-secondary" onClick={onDone}>Not for an order</button>
+      <div className="open-order-prompt-choices">
+        {choices.map((order) => (
+          <div key={order.id} className="open-order-prompt-choice">
+            <span>
+              {orderDetails(order)}
+              {order.requested_by_name ? `, requested by ${order.requested_by_name} on ${formatDate(order.created_at)}` : ""}
+            </span>
+            <button className="btn-chip btn-chip-primary" onClick={() => handlePick(order)} disabled={saving}>
+              Count {Math.min(received.quantity, order.quantity - order.quantity_received)} toward this order
+            </button>
+          </div>
+        ))}
+        <button className="btn-chip btn-chip-secondary" onClick={onDone} disabled={saving}>Not for an order</button>
       </div>
     </div>
   );

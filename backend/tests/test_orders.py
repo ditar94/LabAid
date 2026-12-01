@@ -727,6 +727,106 @@ class TestNotifications:
         assert "Reason: &lt;img src=x onerror=alert(1)&gt;" in sent[0].html
 
 
+def _receive_into(client, headers, order, lot, quantity):
+    res = client.post(f"/api/orders/{order.id}/receive", json={"lot_id": str(lot.id), "quantity": quantity}, headers=headers)
+    assert res.status_code == 200, res.text
+    return res.json()["receipts"][-1]["id"]
+
+
+def _undo_receipt(client, headers, order, receipt_id):
+    return client.delete(f"/api/orders/{order.id}/receipts/{receipt_id}", headers=headers)
+
+
+class TestUndoReceipt:
+    """Undoing a delivery that was counted toward the wrong order."""
+
+    @pytest.fixture()
+    def ordered(self, db, lab, admin_user, antibody):
+        return _make_order(
+            db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=3,
+            ordered_at=datetime.now(timezone.utc),
+        )
+
+
+    def test_undo_reopens_a_completed_order(self, client, db, lab, antibody, ordered, tech_headers, sent):
+        lot = _make_lot(db, lab, antibody)
+        receipt_id = _receive_into(client, tech_headers, ordered, lot, 3)
+        sent.clear()
+
+        res = _undo_receipt(client, tech_headers, ordered, receipt_id)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["status"] == "ordered"
+        assert body["quantity_received"] == 0
+        assert body["receipts"] == []
+        db.refresh(ordered)
+        assert ordered.received_at is None
+        assert db.query(ReagentOrderReceipt).count() == 0
+        assert sent == []
+
+        audit = db.query(AuditLog).filter(AuditLog.action == "reagent_order.receipt_undone").one()
+        assert audit.entity_id == ordered.id
+        assert audit.note == "3 from lot LOT-001 no longer counted (0/3)"
+
+
+    def test_undo_of_a_never_ordered_order_returns_to_approved(self, client, db, lab, admin_user, antibody, tech_headers):
+        order = _make_order(db, lab, admin_user, ReagentOrderStatus.APPROVED, antibody_id=antibody.id, quantity=1)
+        receipt_id = _receive_into(client, tech_headers, order, _make_lot(db, lab, antibody), 1)
+        assert _undo_receipt(client, tech_headers, order, receipt_id).json()["status"] == "approved"
+
+
+    def test_undo_one_of_two_partial_deliveries(self, client, db, lab, antibody, ordered, tech_headers):
+        lot = _make_lot(db, lab, antibody)
+        first = _receive_into(client, tech_headers, ordered, lot, 1)
+        _receive_into(client, tech_headers, ordered, lot, 1)
+        body = _undo_receipt(client, tech_headers, ordered, first).json()
+        assert body["status"] == "ordered"
+        assert body["quantity_received"] == 1
+        assert len(body["receipts"]) == 1
+
+
+    def test_another_tech_cannot_undo_receipt(self, client, db, lab, antibody, ordered, tech_headers):
+        receipt_id = _receive_into(client, tech_headers, ordered, _make_lot(db, lab, antibody), 1)
+        other = _make_user(db, lab, UserRole.TECH, "tech2@test.com")
+        assert _undo_receipt(client, _headers(other), ordered, receipt_id).status_code == 403
+        db.refresh(ordered)
+        assert ordered.quantity_received == 1
+
+
+    def test_supervisor_can_undo_a_techs_receipt(self, client, db, lab, antibody, ordered, tech_headers):
+        receipt_id = _receive_into(client, tech_headers, ordered, _make_lot(db, lab, antibody), 1)
+        supervisor = _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
+        assert _undo_receipt(client, _headers(supervisor), ordered, receipt_id).status_code == 200
+
+
+    def test_read_only_cannot_undo_receipt(self, client, db, lab, antibody, ordered, tech_headers):
+        receipt_id = _receive_into(client, tech_headers, ordered, _make_lot(db, lab, antibody), 1)
+        viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        assert _undo_receipt(client, _headers(viewer), ordered, receipt_id).status_code == 403
+
+
+    def test_other_lab_cannot_undo_receipt(self, client, db, lab, antibody, ordered, tech_headers, other_tech):
+        receipt_id = _receive_into(client, tech_headers, ordered, _make_lot(db, lab, antibody), 1)
+        assert _undo_receipt(client, _headers(other_tech), ordered, receipt_id).status_code == 404
+        db.refresh(ordered)
+        assert ordered.quantity_received == 1
+
+
+    def test_receipt_must_belong_to_the_order(self, client, db, lab, admin_user, antibody, ordered, tech_headers):
+        other_order = _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=3)
+        receipt_id = _receive_into(client, tech_headers, other_order, _make_lot(db, lab, antibody), 1)
+        assert _undo_receipt(client, tech_headers, ordered, receipt_id).status_code == 404
+        db.refresh(other_order)
+        assert other_order.quantity_received == 1
+
+
+    def test_cancelled_order_cannot_be_changed(self, client, db, lab, antibody, ordered, tech_headers):
+        receipt_id = _receive_into(client, tech_headers, ordered, _make_lot(db, lab, antibody), 1)
+        ordered.status = ReagentOrderStatus.CANCELLED
+        db.commit()
+        assert _undo_receipt(client, tech_headers, ordered, receipt_id).status_code == 400
+
+
 class TestLabDeletion:
     """Orders reference lots, antibodies and users, so lab deletion and demo resets must remove them first.
 

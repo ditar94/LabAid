@@ -6821,6 +6821,22 @@ tr.lot-separator-row td {
   font-size: var(--text-sm);
 }
 
+.open-order-prompt-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  flex-basis: 100%;
+}
+
+.open-order-prompt-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm);
+}
+
 .order-form-toggle {
   display: flex;
   align-items: center;
