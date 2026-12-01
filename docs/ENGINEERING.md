@@ -24,7 +24,7 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 
 ### Frontend (React, TypeScript)
 
-- TypeScript must pass `npx tsc --noEmit -p tsconfig.app.json`, and changed files must pass `npm run lint`, with no `any` added to silence errors.
+- TypeScript must pass `npx tsc --noEmit -p tsconfig.app.json`, and a PR must not add ESLint errors to the files it changes (CI compares each changed file with `beta`). Don't add `any` to silence errors.
 - Server state goes through TanStack Query. Shared reference data comes from `SharedDataContext`.
 - Gate features on lab settings (for example `labSettings.storage_enabled`) and on role, both in the UI and on the server. The server check is the one that matters.
 - Styles live in `App.css`. Search it for an existing class before adding one, and keep new rules next to related ones.
@@ -43,7 +43,7 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 - Every new endpoint gets a cross-lab test: a user from another lab gets 404 or 403, and list endpoints don't leak other labs' rows (see `backend/tests/test_tenant_isolation.py`).
 - Test role restrictions (an under-privileged role gets 403), invalid input (422 or 400) and invalid state transitions, not only the happy path.
 - Tests are independent of order and don't write into the repository.
-- Overall test coverage must not drop.
+- Backend coverage must stay at or above the CI floor (`--cov-fail-under` in `ci.yml`). Raise the floor when coverage goes up; never lower it to get a PR green.
 
 ## CI gates
 
@@ -51,9 +51,12 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 
 | Gate | What it checks |
 |---|---|
-| Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite |
+| Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite with a coverage floor |
 | Frontend Typecheck | npm audit and `tsc` |
-| Stripe Terraform Validate, Terraform Safety Check | validate, plan and a check for destructive changes to stateful resources. These run only when the PR title mentions terraform, infra, stripe or webhook, so name Terraform PRs accordingly |
+| Docker Build | both production images build (root `Dockerfile` for Render, `backend/Dockerfile.prod` for Cloud Run) |
+| Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, and no new ESLint errors in changed frontend files |
+| Secret Scan | gitleaks over the PR's commits |
+| Stripe Terraform Validate, Terraform Safety Check | validate, plan and a check for destructive changes to stateful resources. They run when a PR changes `terraform/` (or the Stripe webhook router), or when its title mentions terraform, infra, stripe or webhook |
 
 A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
 
@@ -92,4 +95,5 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] Assertions check outcomes (response body, database state, audit rows), not just status codes.
 - [ ] Tests are deterministic: no reliance on wall-clock timing, ordering or network access. External services are faked.
 - [ ] Tests don't write into the repository or leak state between tests.
-- [ ] Coverage doesn't drop, and the full suite passes locally and in CI.
+- [ ] Removing any guard the PR adds (lab filter, role check, status check, audit call) makes a test fail.
+- [ ] Coverage stays above the CI floor, and the full suite passes locally and in CI.
