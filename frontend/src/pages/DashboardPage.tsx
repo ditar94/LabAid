@@ -129,7 +129,7 @@ export default function DashboardPage() {
 
   const cocktailsEnabled = labSettings.cocktails_enabled === true;
 
-  const { data: allCocktailLots = [] } = useQuery({
+  const { data: allCocktailLots = [], isSuccess: cocktailLotsLoaded } = useQuery({
     queryKey: ["cocktail-lots", selectedLab],
     queryFn: () => api.get<CocktailLot[]>("/cocktails/lots", { params: labParams }).then(r => r.data),
     enabled: !!selectedLab && cocktailsEnabled,
@@ -385,16 +385,19 @@ export default function DashboardPage() {
     { key: "expiring" as const, label: "Expiring Lots", count: expiringLots.length, className: "warn", icon: CalendarClock },
   ];
 
-  // Open the most urgent non-empty list once data is in, so the dashboard never lands blank
-  const autoOpenedRef = useRef(false);
+  // Open the most urgent non-empty list once each lab's data is in, so the dashboard never lands
+  // blank. Runs once per lab (a super admin can switch labs) and never overrides a card the user opened.
+  const autoOpenedLabRef = useRef<string | null>(null);
   const mostUrgentCard = (["requests", "low", "expiring", "pending", "temp"] as const)
     .find((key) => cards.some((c) => c.key === key && c.count > 0));
   useEffect(() => {
-    const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded && (!isSupervisorPlus || requestsLoaded);
-    if (autoOpenedRef.current || !loaded) return;
-    autoOpenedRef.current = true;
-    if (mostUrgentCard) setSelectedCard(mostUrgentCard);
-  }, [abLoaded, lotsLoaded, lowStockLoaded, tempLoaded, requestsLoaded, isSupervisorPlus, mostUrgentCard]);
+    const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded
+      && (!isSupervisorPlus || requestsLoaded) && (!cocktailsEnabled || cocktailLotsLoaded);
+    if (!selectedLab || autoOpenedLabRef.current === selectedLab || !loaded) return;
+    autoOpenedLabRef.current = selectedLab;
+    if (mostUrgentCard) setSelectedCard((current) => current ?? mostUrgentCard);
+  }, [selectedLab, abLoaded, lotsLoaded, lowStockLoaded, tempLoaded, requestsLoaded, isSupervisorPlus,
+    cocktailsEnabled, cocktailLotsLoaded, mostUrgentCard]);
 
   const navigateToInventory = (antibodyId: string) => {
     const params = new URLSearchParams();
