@@ -5,8 +5,8 @@ Each public ``render_*_pdf`` function takes the row dicts built by
 ``LabAidPDF`` header (lab, who pulled the report, generation time) and the
 "do not alter" footer, which auditors expect on exported compliance records.
 
-The built-in Helvetica font only covers latin-1, so all cell text goes
-through ``_safe()`` first.
+The built-in Helvetica font only covers latin-1, so table cells and
+section titles go through ``_safe()`` first.
 """
 
 from datetime import datetime
@@ -333,9 +333,9 @@ def render_qc_stamp_overlay(filename: str, uploaded_at: str = "",
                              page_h_pt: float = 792) -> bytes:
     """Build a one-page PDF holding only a small QC stamp in the bottom-left corner.
 
-    ``report_export_service`` merges this page on top of each page of an
+    ``report_export_service`` merges this page onto the first page of each
     attached QC document, so combined exports show which lot and upload each
-    page came from. Page size is given in PDF points to match the target
+    document came from. Page size is given in PDF points to match the target
     page, and the default is US Letter.
     """
     w_mm = page_w_pt * 25.4 / 72

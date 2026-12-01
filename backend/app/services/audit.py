@@ -1,8 +1,10 @@
 """Audit trail: writing audit log entries and rendering them for display.
 
-The audit log is append-only. Rows are never updated or deleted, including
-when a lab deletes its data, because labs rely on it as a compliance record
-of who changed what and when. Every service that changes data calls
+The audit log is append-only. A database trigger (``audit_log_immutable``)
+rejects updates and deletes, including when a lab deletes its data, because
+labs rely on the log as a compliance record of who changed what and when.
+The only exception is resetting a demo lab, which goes through the
+``wipe_demo_audit_logs`` database function. Every service that changes data calls
 ``log_audit()`` with before and after snapshots built by the ``snapshot_*``
 helpers at the bottom of this module.
 """
@@ -62,8 +64,10 @@ def batch_resolve_audit_logs(
     Audit rows store only an entity type and id. To show a readable label
     (such as "Lot 12345" instead of a UUID) and to filter the log by antibody
     or lot, this loads every referenced entity with one query per type rather
-    than one per row. Entities that no longer exist are left out of both
-    maps, so callers must handle missing keys.
+    than one per row. Most entities that no longer exist are left out of
+    both maps, so callers must handle missing keys. Deleted lot documents
+    are the exception: their lot is recovered from the ``lot_id`` stored in
+    the entry's before or after state.
 
     Returns (labels_map, lineage_map) keyed by entity_id. The lineage maps an
     entity to its parent ids (lot_id, antibody_id, cocktail_recipe_id,
@@ -317,8 +321,9 @@ def batch_resolve_audit_logs(
 
 # ── Snapshots ─────────────────────────────────────────────────────────────
 # Each snapshot_* helper returns the fields of a record that the audit log
-# keeps as its before/after state. Values are converted to strings so the
-# snapshot stays JSON-serializable and readable after the record changes.
+# keeps as its before/after state. UUIDs, enums and dates are converted to
+# strings or plain values, so the snapshot stays JSON-serializable and
+# readable after the record changes.
 
 
 def snapshot_vial(vial, *, db=None) -> dict:
