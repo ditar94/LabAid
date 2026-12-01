@@ -245,6 +245,8 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
         _get_antibody(db, order.lab_id, updates["antibody_id"])
     if "quantity" in updates and updates["quantity"] is None:
         del updates["quantity"]
+    if updates.get("quantity") is not None and updates["quantity"] < order.quantity_received:
+        raise HTTPException(status_code=400, detail=f"{order.quantity_received} vials were already received")
     for field, value in updates.items():
         setattr(order, field, value)
     if not order.antibody_id and not (order.item_name and order.item_name.strip()):
