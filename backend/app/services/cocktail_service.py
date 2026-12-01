@@ -2,18 +2,13 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
 
 from app.models.models import (
-    Antibody,
     CocktailLot,
-    CocktailLotDocument,
     CocktailLotSource,
     CocktailLotStatus,
     CocktailRecipe,
-    CocktailRecipeComponent,
-    Lab,
     Lot,
     QCStatus,
     StorageCell,

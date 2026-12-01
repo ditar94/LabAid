@@ -391,7 +391,6 @@ def stock_vial(
     before = snapshot_vial(vial, db=db)
     vial.location_cell_id = cell.id
 
-    antibody = db.query(Antibody).filter(Antibody.id == lot.antibody_id).first() if lot else None
     cell_label = cell.label or f"R{cell.row + 1}C{cell.col + 1}"
     note = f"Stored in {unit.name} [{cell_label}]"
     if vial.status == VialStatus.OPENED:

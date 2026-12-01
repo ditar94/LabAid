@@ -11,7 +11,6 @@ Lookup strategies:
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.models import Antibody, VendorCatalog
@@ -194,29 +193,6 @@ def _update_shared_catalog(
         db.add(entry)
 
 
-# Legacy function for backwards compatibility
-def update_shared_catalog_on_registration(
-    db: Session,
-    vendor: str,
-    catalog_number: str,
-    antibody: Antibody,
-    lab_id: UUID,
-    enrichment_data: dict | None = None,
-) -> None:
-    """
-    Legacy wrapper - update shared catalog using catalog_number as key.
-
-    Deprecated: Use update_shared_catalog_from_gtin or update_shared_catalog_from_catalog_number.
-    """
-    update_shared_catalog_from_catalog_number(
-        db=db,
-        catalog_number=catalog_number,
-        antibody=antibody,
-        lab_id=lab_id,
-        vendor=vendor,
-    )
-
-
 def get_fluorochrome_variations(
     db: Session,
     fluorochrome_normalized: str,
@@ -237,29 +213,3 @@ def get_fluorochrome_variations(
     ).distinct().all()
 
     return sorted(set(r[0] for r in results if r[0]))
-
-
-def get_dirty_catalog_entries(
-    db: Session,
-    threshold: float = 0.3,
-    limit: int = 100,
-) -> list[VendorCatalog]:
-    """
-    Find catalog entries with high conflict rates.
-
-    These need admin review because multiple labs have entered different data.
-
-    Args:
-        db: Database session
-        threshold: Conflict ratio threshold (conflict_count / use_count)
-        limit: Maximum entries to return
-
-    Returns:
-        List of VendorCatalog entries that exceed the conflict threshold
-    """
-    return db.query(VendorCatalog).filter(
-        VendorCatalog.conflict_count > 0,
-        VendorCatalog.conflict_count > VendorCatalog.use_count * threshold,
-    ).order_by(
-        VendorCatalog.conflict_count.desc()
-    ).limit(limit).all()

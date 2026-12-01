@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import Cookie, Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,6 @@ from app.models.models import Lab, User, UserRole
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 COOKIE_NAME = "__session"
-CSRF_COOKIE_NAME = "labaid_csrf"  # Kept for reference; not used with Firebase Hosting
 
 
 def get_current_user(

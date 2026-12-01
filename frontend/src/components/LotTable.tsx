@@ -1,7 +1,6 @@
 // ── LotTable — Shared desktop table for lot rows ─────────────────────────────
-// Used by InventoryPage (full actions), SearchPage (read-only), ScanSearchPage
-// (with "Scan Lot" extra action), and DashboardPage (Pending QC / Expiring
-// sections via prefixColumn + extraColumns).
+// Supports full lot actions, read-only display, and extra columns
+// via prefixColumn + extraColumns.
 
 import { Fragment, type ReactNode } from "react";
 import type { Lot } from "../api/types";

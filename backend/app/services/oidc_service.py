@@ -1,9 +1,12 @@
+import base64
+import hashlib
 import logging
 import time
 from urllib.parse import urlencode
 
 import httpx
 import jwt
+from cryptography.fernet import Fernet, InvalidToken
 from jwt.exceptions import PyJWTError
 
 from app.models.models import AuthProviderType, LabAuthProvider
@@ -43,12 +46,52 @@ def _get_endpoints(provider: LabAuthProvider) -> dict[str, str]:
 
 # ── Secret resolution ─────────────────────────────────────────────────────
 
+_ENC_PREFIX = "enc:v1:"
+
+
+def _fernet():
+    from app.core.config import settings
+    if not settings.SSO_SECRET_KEY:
+        raise ValueError("SSO_SECRET_KEY not configured — cannot store secrets")
+    key = base64.urlsafe_b64encode(hashlib.sha256(settings.SSO_SECRET_KEY.encode()).digest())
+    return Fernet(key)
+
+
 def store_secret(lab_id: str, provider_type: str, raw_secret: str) -> str:
     from app.core.config import settings
-    project = settings.GCP_PROJECT
-    if not project:
-        raise ValueError("GCP_PROJECT not configured — cannot store secrets")
+    if settings.SSO_SECRET_KEY or not settings.GCP_PROJECT:
+        return _ENC_PREFIX + _fernet().encrypt(raw_secret.encode("UTF-8")).decode("ascii")
+    # Legacy Google Cloud hosting without SSO_SECRET_KEY. Remove after the Render cutover.
+    return _store_gcp_secret(settings.GCP_PROJECT, lab_id, provider_type, raw_secret)
 
+
+def resolve_secret(provider: LabAuthProvider) -> str | None:
+    config = provider.config
+    ref = config.get("client_secret_ref")
+    if ref and ref.startswith(_ENC_PREFIX):
+        try:
+            return _fernet().decrypt(ref[len(_ENC_PREFIX):].encode("ascii")).decode("UTF-8")
+        except (ValueError, InvalidToken):
+            logger.exception("Failed to decrypt SSO client secret for provider %s", provider.id)
+            return None
+    # Google Secret Manager refs from the legacy hosting. Remove after the Render cutover.
+    if ref and ref.startswith("projects/"):
+        try:
+            from google.cloud import secretmanager
+            client = secretmanager.SecretManagerServiceClient()
+            response = client.access_secret_version(request={"name": ref})
+            return response.payload.data.decode("UTF-8")
+        except Exception:
+            logger.exception(
+                "Failed to resolve SSO secret from Google Secret Manager: %s. "
+                "Re-enter the client secret in the lab's SSO settings.", ref,
+            )
+            return None
+    return config.get("client_secret")
+
+
+def _store_gcp_secret(project: str, lab_id: str, provider_type: str, raw_secret: str) -> str:
+    """Legacy Google Cloud hosting. Remove after the Render cutover."""
     from google.cloud import secretmanager
     client = secretmanager.SecretManagerServiceClient()
 
@@ -72,21 +115,6 @@ def store_secret(lab_id: str, provider_type: str, raw_secret: str) -> str:
         }
     )
     return version.name
-
-
-def resolve_secret(provider: LabAuthProvider) -> str | None:
-    config = provider.config
-    ref = config.get("client_secret_ref")
-    if ref and ref.startswith("projects/"):
-        try:
-            from google.cloud import secretmanager
-            client = secretmanager.SecretManagerServiceClient()
-            response = client.access_secret_version(request={"name": ref})
-            return response.payload.data.decode("UTF-8")
-        except Exception:
-            logger.exception("Failed to resolve secret from GCP: %s", ref)
-            return None
-    return config.get("client_secret")
 
 
 # ── JWKS fetching ─────────────────────────────────────────────────────────

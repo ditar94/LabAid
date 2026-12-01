@@ -9,7 +9,7 @@ import pytest
 
 from stripe._error import SignatureVerificationError
 
-from app.models.models import Lab, StripeEvent
+from app.models.models import StripeEvent
 from app.services.stripe_service import apply_subscription_status, create_trial_subscription
 
 

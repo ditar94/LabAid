@@ -9,7 +9,6 @@ from app.core.security import create_access_token, decode_access_token
 from app.models.models import (
     AuthProviderType,
     ExternalIdentity,
-    Lab,
     LabAuthProvider,
     User,
     UserRole,
@@ -176,7 +175,6 @@ class TestSSOCallback:
         assert res.status_code == 302
         assert res.headers["location"].endswith("/dashboard")
         # Should set the __session cookie
-        cookies = res.cookies
         assert "__session" in res.headers.get("set-cookie", "")
 
     @patch("app.routers.sso.validate_id_token", new_callable=AsyncMock)
