@@ -6,11 +6,6 @@ from sqlalchemy.orm import Session
 from app.models.models import AuditLog
 
 
-def is_support(user) -> bool:
-    """Check if the current action is being performed by an impersonating super admin."""
-    return getattr(user, "_is_impersonating", False)
-
-
 def log_audit(
     db: Session,
     *,

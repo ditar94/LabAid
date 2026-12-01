@@ -19,7 +19,6 @@ from app.models.models import (
     LabAuthProvider,
     User,
 )
-from app.routers.auth import _set_auth_cookies
 from app.services.audit import log_audit
 from app.services.oidc_service import exchange_code, get_authorize_url, validate_id_token
 
@@ -159,7 +158,6 @@ async def sso_callback(
 
     sub = claims.get("sub")
     email = (claims.get("email") or claims.get("preferred_username") or claims.get("upn") or "").lower()
-    name = claims.get("name", "")
 
     logger.warning("SSO claims: sub=%s, email=%s, keys=%s", sub, email, list(claims.keys()))
 
