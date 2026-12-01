@@ -1,8 +1,9 @@
 name: Sync docs to main
 
-# Docs-only pushes skip deploy.yml, so this brings them to main without a
-# production approval. It must never carry code: main is what production
-# deploys, and code only reaches it through the approved sync-main job.
+# Docs-only pushes skip deploy.yml, so this brings them to main without
+# waiting for staging smoke tests. It must never carry code: main is what
+# production deploys, and code only reaches it through deploy.yml's sync-main
+# job after the smoke tests pass.
 
 on:
   push:
@@ -24,8 +25,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A push can mix docs and code, and code waiting for approval may already
-      # be on beta. Only move main when this commit is a fast-forward of main
+      # A push can mix docs and code, and code still in the deploy pipeline
+      # may already be on beta. Only move main when this commit is a fast-forward of main
       # and everything between them is docs. --no-renames lists both sides of
       # a rename, so renaming code to a .md path still counts as code.
       - name: Fast-forward main if only docs changed
@@ -37,8 +38,11 @@ jobs:
           files=$(git diff --name-only --no-renames origin/main "$GITHUB_SHA")
           non_docs=$(printf '%s\n' "$files" | grep -vE '^$|\.md$|^docs/|^LICENSE$|^\.gitignore$' || true)
           if [ -n "$non_docs" ]; then
-            echo "Not syncing: beta has changes outside docs that need the production approval:"
+            echo "Not syncing: beta has changes outside docs that must go through the deploy pipeline:"
             echo "$non_docs"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/main"
+          # Lease on the main that was checked above: if a production rollback
+          # moved main in the meantime, a plain fast-forward from the rolled-back
+          # commit would re-release the failed build.
+          git push origin "$GITHUB_SHA:refs/heads/main" --force-with-lease="refs/heads/main:$(git rev-parse --verify origin/main)"

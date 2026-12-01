@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from uuid import UUID
@@ -321,7 +322,8 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Middleware order: outermost runs first
 # SecurityHeaders → SlidingWindow → Suspension → CORS
 # CSRF protection relies on SameSite=lax cookies (the auth cookie is named
-# __session, a holdover from Firebase Hosting which stripped all other cookies).
+# __session, a name kept from the old Firebase Hosting setup, which stripped
+# every other cookie).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SlidingWindowMiddleware)
 app.add_middleware(LabSuspensionMiddleware)
@@ -395,7 +397,9 @@ def health():
         checks["storage"] = "disabled"
 
     overall = "ok" if all(v == "ok" or v == "disabled" for v in checks.values()) else "degraded"
-    return {"status": overall, "checks": checks}
+    # Render sets RENDER_GIT_COMMIT at runtime. The deploy pipeline polls for
+    # it to know when staging or production is serving the commit it tested.
+    return {"status": overall, "checks": checks, "commit": os.environ.get("RENDER_GIT_COMMIT")}
 
 
 # ── Frontend (built Vite app, served when FRONTEND_DIST_DIR is set) ─────────

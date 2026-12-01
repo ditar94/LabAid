@@ -23,10 +23,14 @@ services:
         value: production
       - key: PROXY_HOPS
         value: "1"
-      - key: DATABASE_URL
+      # Migrations run as the database owner; the app itself connects as the
+      # DML-only labaid_app role (backend/scripts/setup_app_role.py), entered by hand.
+      - key: DATABASE_URL_MIGRATE
         fromDatabase:
           name: labaid-db
           property: connectionString
+      - key: DATABASE_URL
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: SSO_SECRET_KEY
@@ -89,6 +93,29 @@ services:
           name: labaid
           envVarKey: INTERNAL_CRON_SECRET
 
+  - type: cron
+    name: labaid-hourly-jobs
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    # Expire finished demos (and email waitlisted visitors), then repair any
+    # lab whose billing status drifted from Stripe because a webhook was missed.
+    schedule: "15 * * * *"
+    buildCommand: "true"
+    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions
+    envVars:
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: web
+          name: labaid
+          property: hostport
+      - key: INTERNAL_CRON_SECRET
+        fromService:
+          type: web
+          name: labaid
+          envVarKey: INTERNAL_CRON_SECRET
+
   # ── Staging (free instance; sleeps when idle) ───────────────────────────
   - type: web
     name: labaid-staging
@@ -107,10 +134,14 @@ services:
         value: "1"
       - key: VITE_APP_ENV
         value: staging
-      - key: DATABASE_URL
+      # Migrations run as the database owner; the app itself connects as the
+      # DML-only labaid_app role (backend/scripts/setup_app_role.py), entered by hand.
+      - key: DATABASE_URL_MIGRATE
         fromDatabase:
           name: labaid-db-staging
           property: connectionString
+      - key: DATABASE_URL
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: SSO_SECRET_KEY

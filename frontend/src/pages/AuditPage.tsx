@@ -16,6 +16,7 @@ import MonthPicker, {
   monthLabelFromIndex,
 } from "../components/MonthPicker";
 import { openDocumentInNewTab } from "../utils/documents";
+import { formatAuditAction } from "../utils/format";
 
 const ACTION_OPTIONS = [
   { group: "Vials", items: [
@@ -76,8 +77,21 @@ interface RangeNotice {
   latestLabel: string;
 }
 
-function csvEscape(value: string): string {
-  if (value.includes(",") || value.includes('"') || value.includes("\n")) {
+// Spreadsheet apps run a cell as a formula when its first non-blank character
+// is = + - @, or when it starts with a tab or CR. Prefix a quote so
+// user-entered text is shown as-is. Same rule as safe_csv_cell in
+// backend/app/services/csv_renderer.py; keep the two in sync.
+function neutralizeFormula(value: string): string {
+  const risky = /^[\t\r]/.test(value) || /^[=+\-@]/.test(value.trimStart());
+  if (risky && Number.isNaN(Number(value))) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function csvEscape(raw: string): string {
+  const value = neutralizeFormula(raw);
+  if (/[,"\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
@@ -569,7 +583,7 @@ export default function AuditPage() {
                   log.action.startsWith("cocktail_lot.") || log.action.startsWith("cocktail_recipe.") || log.action.startsWith("cocktail_document.") ? "action-lot" :
                   log.action.startsWith("user.") || log.action.startsWith("lab.") || log.action.startsWith("storage_unit.") || log.action.startsWith("support.") ? "action-admin" :
                   ""
-                }`}>{log.action}</span>
+                }`} title={log.action}>{formatAuditAction(log.action)}</span>
                 {log.is_support_action && (
                   <span className="badge badge-warning" style={{ marginLeft: 4, fontSize: "0.65rem" }}>Support</span>
                 )}
