@@ -22,12 +22,13 @@ from app.models.models import Lab, User, UserRole
 
 # ── SQLite UUID compatibility ─────────────────────────────────────────────
 
-# Register PostgreSQL UUID type as String(36) for SQLite so tests can run
-# without a real PostgreSQL database.
+# Compile the PostgreSQL UUID type as VARCHAR(36) on SQLite. SQLAlchemy's own
+# SQLite compiler emits "UUID", which SQLite gives NUMERIC affinity, so a
+# random id whose hex happens to look like a number (all digits, or digits
+# with one "e") is stored as a REAL and fails to load. Always override it.
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
 
-if not hasattr(SQLiteTypeCompiler, "visit_UUID"):
-    SQLiteTypeCompiler.visit_UUID = lambda self, type_, **kw: "VARCHAR(36)"
+SQLiteTypeCompiler.visit_UUID = lambda self, type_, **kw: "VARCHAR(36)"
 
 
 @pytest.fixture(autouse=True)
