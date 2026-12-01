@@ -16,7 +16,7 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 
 - **Routers, then services, then models.** Routers handle HTTP concerns: parsing, auth dependencies, status codes, committing the session. Business rules live in `services/`.
 - **Tenancy.** Every query on lab-owned data filters by `lab_id`, and that `lab_id` comes from the authenticated user, never from the request. A record that belongs to another lab returns 404. Endpoints a super admin can reach without a lab must handle `lab_id is None` with a clear 4xx, never a 500.
-- **Audit.** Every data mutation calls `log_audit()` with before and after snapshots, and passes `is_support_action=is_support(user)` so impersonated actions are marked. Audit rows are never updated or deleted.
+- **Audit.** Every data mutation calls `log_audit()` with before and after snapshots, and passes `is_support_action=is_support(user)` so impersonated actions are marked. Audit rows are never updated or deleted. The one exception is resetting a demo lab, which wipes that sandbox's history.
 - **Migrations.** Every schema change has an Alembic migration that chains from the current head and has a working `downgrade()`. Prefer additive changes. A migration that drops or rewrites existing data counts as a production-data change (see step 5 above).
 - **Validation at the edge.** Request bodies are Pydantic schemas with constraints (`Field(gt=0)` and so on). Services still enforce state rules, such as which status transitions are allowed.
 - **Errors.** Raise `HTTPException` with a message a lab user can act on. Don't catch exceptions you can't handle, and don't log secrets, tokens or personal data such as email addresses.
@@ -24,7 +24,7 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 
 ### Frontend (React, TypeScript)
 
-- TypeScript must pass `npx tsc --noEmit -p tsconfig.app.json` and ESLint, with no `any` added to silence errors.
+- TypeScript must pass `npx tsc --noEmit -p tsconfig.app.json`, and changed files must pass `npm run lint`, with no `any` added to silence errors.
 - Server state goes through TanStack Query. Shared reference data comes from `SharedDataContext`.
 - Gate features on lab settings (for example `labSettings.storage_enabled`) and on role, both in the UI and on the server. The server check is the one that matters.
 - Styles live in `App.css`. Search it for an existing class before adding one, and keep new rules next to related ones.
@@ -43,7 +43,7 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 - Every new endpoint gets a cross-lab test: a user from another lab gets 404 or 403, and list endpoints don't leak other labs' rows (see `backend/tests/test_tenant_isolation.py`).
 - Test role restrictions (an under-privileged role gets 403), invalid input (422 or 400) and invalid state transitions, not only the happy path.
 - Tests are independent of order and don't write into the repository.
-- Coverage must not drop below the CI floor.
+- Overall test coverage must not drop.
 
 ## CI gates
 
@@ -53,8 +53,7 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 |---|---|
 | Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite |
 | Frontend Typecheck | npm audit and `tsc` |
-| Docker Build | the production image builds |
-| Terraform checks | validate, plan and a check for destructive changes to stateful resources (when Terraform changes) |
+| Stripe Terraform Validate, Terraform Safety Check | validate, plan and a check for destructive changes to stateful resources. These run only when the PR title mentions terraform, infra, stripe or webhook, so name Terraform PRs accordingly |
 
 A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
 
