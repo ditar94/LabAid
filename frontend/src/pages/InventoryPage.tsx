@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Antibody, Fluorochrome, Lot, StorageGrid as StorageGridData, VialCounts } from "../api/types";
+import type { Antibody, Fluorochrome, Lot, ReagentOrder, StorageGrid as StorageGridData, VialCounts } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -22,7 +22,9 @@ import DocumentModal from "../components/DocumentModal";
 
 type InventoryBadge = {
   label: string;
-  color: "red" | "yellow";
+  color: "red" | "yellow" | "blue";
+  /** Stock is below the reorder point and nothing is on order yet. */
+  needsReorder?: boolean;
 };
 
 type InventoryRow = {
@@ -84,6 +86,12 @@ export default function InventoryPage() {
       if (showInactive) params.include_inactive = "true";
       return api.get<Antibody[]>("/antibodies/", { params }).then(r => r.data);
     },
+    enabled: !!selectedLab,
+  });
+
+  const { data: openOrders = [] } = useQuery({
+    queryKey: ["orders", selectedLab, "open"],
+    queryFn: () => api.get<ReagentOrder[]>("/orders/", { params: { open_only: true } }).then(r => r.data),
     enabled: !!selectedLab,
   });
 
@@ -324,6 +332,7 @@ export default function InventoryPage() {
   const expiryWarnDays = labSettings.expiry_warn_days ?? 30;
 
   const antibodyBadges = useMemo(() => {
+    const onOrder = new Set(openOrders.map((o) => o.antibody_id).filter(Boolean));
     const map = new Map<string, InventoryBadge[]>();
     for (const row of allInventoryRows) {
       const ab = row.antibody;
@@ -347,7 +356,11 @@ export default function InventoryPage() {
         const reorderLabel = totalSealed === 0
           ? "No Stock \u2014 Reorder"
           : `Low Stock (${totalSealed} vial${totalSealed === 1 ? "" : "s"}) \u2014 Reorder`;
-        badges.push({ label: reorderLabel, color: "red" });
+        if (onOrder.has(ab.id)) {
+          badges.push({ label: "Low Stock \u2014 On Order", color: "blue" });
+        } else {
+          badges.push({ label: reorderLabel, color: "red", needsReorder: true });
+        }
       }
 
       // Needs QC badge: approved sealed below min ready stock, but total is fine
@@ -393,12 +406,12 @@ export default function InventoryPage() {
       }
     }
     return map;
-  }, [allInventoryRows, lotsByAntibody, expiryWarnDays]);
+  }, [allInventoryRows, lotsByAntibody, expiryWarnDays, openOrders]);
 
   const inventoryRows = useMemo(() => {
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
     return activeRows.filter((r) => {
-      if (reorderOnly && !antibodyBadges.get(r.antibody.id)?.some((b) => b.label.endsWith("Reorder"))) {
+      if (reorderOnly && !antibodyBadges.get(r.antibody.id)?.some((b) => b.needsReorder)) {
         return false;
       }
       if (terms.length === 0) return true;
