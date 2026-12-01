@@ -58,11 +58,7 @@ def _fernet():
 
 
 def store_secret(lab_id: str, provider_type: str, raw_secret: str) -> str:
-    from app.core.config import settings
-    if settings.SSO_SECRET_KEY or not settings.GCP_PROJECT:
-        return _ENC_PREFIX + _fernet().encrypt(raw_secret.encode("UTF-8")).decode("ascii")
-    # Legacy Google Cloud hosting without SSO_SECRET_KEY. Remove after the Render cutover.
-    return _store_gcp_secret(settings.GCP_PROJECT, lab_id, provider_type, raw_secret)
+    return _ENC_PREFIX + _fernet().encrypt(raw_secret.encode("UTF-8")).decode("ascii")
 
 
 def resolve_secret(provider: LabAuthProvider) -> str | None:
@@ -74,47 +70,7 @@ def resolve_secret(provider: LabAuthProvider) -> str | None:
         except (ValueError, InvalidToken):
             logger.exception("Failed to decrypt SSO client secret for provider %s", provider.id)
             return None
-    # Google Secret Manager refs from the legacy hosting. Remove after the Render cutover.
-    if ref and ref.startswith("projects/"):
-        try:
-            from google.cloud import secretmanager
-            client = secretmanager.SecretManagerServiceClient()
-            response = client.access_secret_version(request={"name": ref})
-            return response.payload.data.decode("UTF-8")
-        except Exception:
-            logger.exception(
-                "Failed to resolve SSO secret from Google Secret Manager: %s. "
-                "Re-enter the client secret in the lab's SSO settings.", ref,
-            )
-            return None
     return config.get("client_secret")
-
-
-def _store_gcp_secret(project: str, lab_id: str, provider_type: str, raw_secret: str) -> str:
-    """Legacy Google Cloud hosting. Remove after the Render cutover."""
-    from google.cloud import secretmanager
-    client = secretmanager.SecretManagerServiceClient()
-
-    secret_id = f"labaid-sso-{lab_id}-{provider_type}"
-    parent = f"projects/{project}"
-    secret_path = f"{parent}/secrets/{secret_id}"
-
-    try:
-        client.get_secret(request={"name": secret_path})
-    except Exception:
-        client.create_secret(request={
-            "parent": parent,
-            "secret_id": secret_id,
-            "secret": {"replication": {"automatic": {}}},
-        })
-
-    version = client.add_secret_version(
-        request={
-            "parent": secret_path,
-            "payload": {"data": raw_secret.encode("UTF-8")},
-        }
-    )
-    return version.name
 
 
 # ── JWKS fetching ─────────────────────────────────────────────────────────

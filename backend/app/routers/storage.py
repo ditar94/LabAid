@@ -1,3 +1,12 @@
+"""Storage units (fridges, boxes, racks) and their grids of cells.
+
+Each sealed vial sits in one cell. A lab also has a temporary storage unit,
+where received vials go when no unit is chosen. Its grid grows as a
+square to fit however many vials it holds (see ``services/storage.py``),
+and it can't be deleted. Deleting a regular unit only deactivates it, and
+only once it is empty.
+"""
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException

@@ -278,7 +278,7 @@ class TestProviderCRUD:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_GOOGLE,
-            config={"client_id": "abc", "client_secret_ref": "projects/p/secrets/s/versions/1"},
+            config={"client_id": "abc", "client_secret_ref": "enc:v1:test-token"},
             email_domain="university.edu",
             is_enabled=True,
         )
@@ -529,16 +529,16 @@ class TestSecurityVerification:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "projects/p/secrets/s/versions/1"},
+            "config": {"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "enc:v1:test-token"},
         }, headers=headers)
         assert res.status_code == 201
         config = res.json()["config"]
-        assert "projects/p/secrets" not in str(config)
+        assert "enc:v1:" not in str(config)
         assert config.get("client_secret_ref") == "••••••••"
 
         res2 = client.get(f"/api/auth/providers/{lab.id}", headers=headers)
         for p in res2.json():
-            assert "projects/p/secrets" not in str(p["config"])
+            assert "enc:v1:" not in str(p["config"])
 
     def test_tenant_isolation_sso_providers(self, client, db, super_token):
         lab_a = Lab(id=uuid.uuid4(), name="Lab A", is_active=True, settings={})
@@ -590,13 +590,13 @@ class TestSecurityVerification:
 
 
 class TestSecretStorage:
-    """Verify GCP Secret Manager integration paths are exercised."""
+    """Verify SSO client secrets go through the encrypted store_secret path and are never returned."""
 
     @patch("app.routers.auth_providers.store_secret")
     def test_create_provider_with_client_secret_calls_store(self, mock_store, client, db, super_token, lab):
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         db.commit()
-        mock_store.return_value = "projects/p/secrets/labaid-sso-test/versions/1"
+        mock_store.return_value = "enc:v1:test-token-1"
         headers = {"Authorization": f"Bearer {super_token}"}
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
@@ -639,7 +639,7 @@ class TestSecretStorage:
         )
         db.add(provider)
         db.commit()
-        mock_store.return_value = "projects/p/secrets/labaid-sso-test/versions/2"
+        mock_store.return_value = "enc:v1:test-token-2"
         headers = {"Authorization": f"Bearer {super_token}"}
         res = client.patch(f"/api/auth/providers/{provider.id}", json={
             "config": {"client_secret": "new-secret"},
@@ -653,7 +653,7 @@ class TestSecretStorage:
         provider = LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "projects/p/secrets/s/versions/1"},
+            config={"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "enc:v1:test-token"},
             email_domain="hospital.org", is_enabled=True,
         )
         db.add(provider)
@@ -696,7 +696,7 @@ class TestResolveSecretIntegration:
             config={
                 "client_id": "test-client",
                 "tenant_id": "test-tenant",
-                "client_secret_ref": "projects/p/secrets/s/versions/1",
+                "client_secret_ref": "enc:v1:test-token",
             },
             email_domain="hospital.org", is_enabled=True,
         )

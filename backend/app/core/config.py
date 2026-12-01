@@ -44,11 +44,6 @@ class Settings(BaseSettings):
     # development turns on production safety checks and hides the API docs.
     ENVIRONMENT: str = "development"
 
-    # Set on Google Cloud Run (legacy hosting): enables Error Reporting and
-    # Secret Manager, and counts as production. Remove after the Render cutover.
-    GCP_PROJECT: str | None = None
-    INTERNAL_OIDC_AUDIENCE: str | None = None
-
     # Built frontend (Vite dist) served by the backend when set
     FRONTEND_DIST_DIR: str | None = None
 
@@ -86,8 +81,7 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        # GCP_PROJECT check: remove after the Render cutover.
-        return self.ENVIRONMENT != "development" or bool(self.GCP_PROJECT)
+        return self.ENVIRONMENT != "development"
 
 
 settings = Settings()
