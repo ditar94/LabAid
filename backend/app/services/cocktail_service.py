@@ -45,6 +45,12 @@ def _snapshot_cocktail_lot(lot: CocktailLot) -> dict:
     }
 
 
+def _earliest_expiring(lots: list[Lot]) -> Lot | None:
+    """The source lot that expires first, or None if none has an expiry."""
+    dated = [lot for lot in lots if lot.expiration_date]
+    return min(dated, key=lambda lot: lot.expiration_date) if dated else None
+
+
 def create_cocktail_lot(
     db: Session,
     *,
@@ -60,9 +66,12 @@ def create_cocktail_lot(
 ) -> CocktailLot:
     """Create a cocktail lot and record which antibody lot fed each component.
 
-    The expiry defaults to the preparation date plus the recipe's shelf
-    life. Every component that uses an antibody needs a source lot, and
-    each source lot must be from this lab and for that component's antibody.
+    Every component that uses an antibody needs a source lot, and each
+    source lot must be from this lab, for that component's antibody, not
+    failed QC and not expired on the preparation date. A mix can't outlast
+    its ingredients: the expiry defaults to the preparation date plus the
+    recipe's shelf life, capped at the earliest source lot expiry, and an
+    explicit expiry after that date is refused.
     """
     if not recipe.is_active:
         raise HTTPException(status_code=400, detail="Recipe is not active")
@@ -73,24 +82,8 @@ def create_cocktail_lot(
     # Auto-calculate expiration if not provided
     exp = expiration_date or (preparation_date + timedelta(days=recipe.shelf_life_days))
 
-    lot = CocktailLot(
-        recipe_id=recipe.id,
-        lab_id=lab_id,
-        lot_number=lot_number,
-        vendor_barcode=vendor_barcode or None,
-        preparation_date=preparation_date,
-        expiration_date=exp,
-        test_count=test_count,
-        created_by=user.id,
-    )
-    db.add(lot)
-    db.flush()
-
-    # Create source traceability records
-    # Collect component IDs that have sources provided
+    # Validate every source before writing anything
     sourced_component_ids = {src["component_id"] for src in sources}
-
-    # Validate that all antibody-based components have sources
     for comp in recipe.components:
         if comp.antibody_id and comp.id not in sourced_component_ids:
             raise HTTPException(
@@ -98,6 +91,7 @@ def create_cocktail_lot(
                 detail=f"Component {comp.id} (antibody) requires a source lot selection",
             )
 
+    source_lots: list[Lot] = []
     for src in sources:
         comp = component_map.get(src["component_id"])
         if not comp:
@@ -116,6 +110,42 @@ def create_cocktail_lot(
                 status_code=400,
                 detail=f"Source lot {src['source_lot_id']} not found or does not match component antibody",
             )
+        if source_lot.qc_status == QCStatus.FAILED:
+            raise HTTPException(status_code=400, detail=f"Source lot {source_lot.lot_number} failed QC.")
+        if source_lot.expiration_date and source_lot.expiration_date < preparation_date:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Source lot {source_lot.lot_number} expired on {source_lot.expiration_date.isoformat()}.",
+            )
+        source_lots.append(source_lot)
+
+    earliest = _earliest_expiring(source_lots)
+    if earliest and exp > earliest.expiration_date:
+        if expiration_date:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"The cocktail can't expire after source lot {earliest.lot_number} "
+                    f"({earliest.expiration_date.isoformat()})."
+                ),
+            )
+        exp = earliest.expiration_date
+
+    lot = CocktailLot(
+        recipe_id=recipe.id,
+        lab_id=lab_id,
+        lot_number=lot_number,
+        vendor_barcode=vendor_barcode or None,
+        preparation_date=preparation_date,
+        expiration_date=exp,
+        test_count=test_count,
+        created_by=user.id,
+    )
+    db.add(lot)
+    db.flush()
+
+    # Source traceability records
+    for src in sources:
         db.add(CocktailLotSource(
             cocktail_lot_id=lot.id,
             component_id=src["component_id"],
@@ -141,7 +171,8 @@ def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Cockt
 
     Renewal resets QC to pending and clears the previous approval, so the
     renewed batch gets its own QC sign-off. Refused with 409 once the recipe's ``max_renewals`` is
-    reached. A null limit means unlimited renewals.
+    reached (a null limit means unlimited renewals), or when a source lot
+    has expired. The new expiry is capped at the earliest source lot expiry.
     """
     recipe = db.get(CocktailRecipe, cocktail_lot.recipe_id)
     if not recipe:
@@ -153,9 +184,26 @@ def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Cockt
             detail=f"Maximum renewals ({recipe.max_renewals}) reached for this cocktail lot",
         )
 
+    source_lots = (
+        db.query(Lot)
+        .join(CocktailLotSource, CocktailLotSource.source_lot_id == Lot.id)
+        .filter(CocktailLotSource.cocktail_lot_id == cocktail_lot.id)
+        .all()
+    )
+    today = date.today()
+    earliest = _earliest_expiring(source_lots)
+    if earliest and earliest.expiration_date < today:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Can't renew: source lot {earliest.lot_number} expired on {earliest.expiration_date.isoformat()}.",
+        )
+
     before = _snapshot_cocktail_lot(cocktail_lot)
 
-    cocktail_lot.expiration_date = date.today() + timedelta(days=recipe.shelf_life_days)
+    new_expiry = today + timedelta(days=recipe.shelf_life_days)
+    if earliest:
+        new_expiry = min(new_expiry, earliest.expiration_date)
+    cocktail_lot.expiration_date = new_expiry
     cocktail_lot.qc_status = QCStatus.PENDING
     cocktail_lot.qc_approved_by = None
     cocktail_lot.qc_approved_at = None
