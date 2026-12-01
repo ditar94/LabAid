@@ -3,11 +3,21 @@
 import hashlib
 import io
 import uuid
+from datetime import date, timedelta
 
 import pytest
 
 from app.core.security import create_access_token
-from app.models.models import Antibody, Designation, Lot, QCStatus, User, UserRole
+from app.models.models import (
+    Antibody,
+    CocktailLot,
+    CocktailRecipe,
+    Designation,
+    Lot,
+    QCStatus,
+    User,
+    UserRole,
+)
 
 
 @pytest.fixture()
@@ -277,3 +287,45 @@ class TestIntegrityCheck:
         })
         res = client.get("/api/admin/integrity", headers={"Authorization": f"Bearer {token}"})
         assert res.status_code == 403
+
+
+@pytest.fixture()
+def cocktail_lot(db, lab, admin_user):
+    recipe = CocktailRecipe(id=uuid.uuid4(), lab_id=lab.id, name="Panel 1", shelf_life_days=7)
+    lot = CocktailLot(
+        id=uuid.uuid4(),
+        lab_id=lab.id,
+        recipe_id=recipe.id,
+        lot_number="C-1",
+        preparation_date=date.today(),
+        expiration_date=date.today() + timedelta(days=7),
+        created_by=admin_user.id,
+    )
+    db.add_all([recipe, lot])
+    db.commit()
+    return lot
+
+
+@pytest.mark.parametrize("prefix,owner", [
+    ("/api/documents", "lot"),
+    ("/api/cocktail-documents", "cocktail_lot"),
+])
+def test_same_name_uploads_keep_separate_files(client, auth_headers, request, prefix, owner):
+    """Without object storage, files are written locally. Two uploads with
+    the same name on the same lot must not overwrite each other."""
+    owner_id = request.getfixturevalue(owner).id
+    doc_ids = []
+    for content in (b"first version", b"second version"):
+        res = client.post(
+            f"{prefix}/lots/{owner_id}",
+            files={"file": ("qc.pdf", io.BytesIO(content), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200, res.text
+        doc_ids.append(res.json()["id"])
+
+    first = client.get(f"{prefix}/{doc_ids[0]}", headers=auth_headers)
+    second = client.get(f"{prefix}/{doc_ids[1]}", headers=auth_headers)
+
+    assert first.content == b"first version"
+    assert second.content == b"second version"
