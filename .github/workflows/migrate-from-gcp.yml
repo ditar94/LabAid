@@ -3,7 +3,8 @@ name: Copy data from Google Cloud to Render
 # One-time migration helper. Copies the production database (Cloud SQL) to the
 # Render database and uploaded documents (GCS) to Cloudflare R2, then checks
 # that every table's row count and every file match. Safe to run more than
-# once: each run replaces the Render data with a fresh copy.
+# once: each run replaces the Render data with a fresh copy. A run that fails
+# after the final-copy maintenance switch puts the Google Cloud site back online.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   RENDER_DATABASE_URL   Render database "External Database URL"
@@ -45,6 +46,20 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    services:
+      snapshot:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: snapshot
+          POSTGRES_PASSWORD: snapshot
+          POSTGRES_DB: snapshot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: google-github-actions/auth@v2
         with:
@@ -56,8 +71,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq postgresql-client-16
-          curl -sSf https://rclone.org/install.sh | sudo bash
+          sudo apt-get install -yq postgresql-client-16 rclone
           curl -sSfLo cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
           chmod +x cloud-sql-proxy
 
@@ -95,22 +109,34 @@ jobs:
       - name: Verify row counts match
         env:
           TARGET_URL: ${{ secrets.RENDER_DATABASE_URL }}
+          SNAPSHOT_URL: postgresql://snapshot:snapshot@localhost:5432/snapshot
+          FINAL_COPY: ${{ inputs.final_copy }}
         run: |
+          # Counts come from the dump itself (restored into a scratch database),
+          # because Google Cloud keeps taking writes after pg_dump on a non-final run.
+          pg_restore --dbname="$SNAPSHOT_URL" --no-owner --no-privileges --exit-on-error labaid.dump
           COUNT_SQL="SELECT string_agg(format('SELECT %L AS t, count(*) AS n FROM public.%I', tablename, tablename), ' UNION ALL ' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'"
           count_rows() {
             local query
             query=$(psql "$1" -Atc "$COUNT_SQL")
             psql "$1" -At -F ' ' -c "$query ORDER BY t"
           }
-          count_rows "$SOURCE_URL" > source_counts.txt
+          count_rows "$SNAPSHOT_URL" > snapshot_counts.txt
           count_rows "$TARGET_URL" > target_counts.txt
-          echo "Table row counts (Google Cloud):"
-          cat source_counts.txt
-          if ! diff -u source_counts.txt target_counts.txt; then
-            echo "::error::Row counts differ between Google Cloud and Render"
+          echo "Table row counts (copied from Google Cloud):"
+          cat snapshot_counts.txt
+          if ! diff -u snapshot_counts.txt target_counts.txt; then
+            echo "::error::Row counts differ between the dump and Render"
             exit 1
           fi
-          echo "All $(wc -l < source_counts.txt) tables match."
+          if [ "$FINAL_COPY" = "true" ]; then
+            count_rows "$SOURCE_URL" > source_counts.txt
+            if ! diff -u source_counts.txt target_counts.txt; then
+              echo "::error::Google Cloud changed after the dump even though it was in maintenance"
+              exit 1
+            fi
+          fi
+          echo "All $(wc -l < snapshot_counts.txt) tables match."
 
       - name: Copy uploaded documents to R2
         env:
@@ -149,6 +175,13 @@ jobs:
             echo "Copied $KEY"
           done
           echo "Restart the labaid service in Render for the new keys to take effect."
+
+      - name: Take Google Cloud site out of maintenance after a failure
+        if: failure() && inputs.final_copy
+        run: |
+          gcloud run services update "$CLOUD_RUN_SERVICE" --ingress=all \
+            --region="$GCP_REGION" --project="$GCP_PROJECT"
+          echo "::warning::The copy failed, so the Google Cloud site was put back online."
 
       - name: Remove database dump
         if: always()
