@@ -1,6 +1,7 @@
-"""Reverting an open: the vial can only go back into a cell of its own lab."""
+"""Vial corrections: each one undoes one step, into a cell of the vial's own lab."""
 
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -23,14 +24,23 @@ def _unit_with_cell(db, lab_id, name):
     return cell
 
 
-@pytest.fixture()
-def opened_vial(db, lab):
+def _make_vial(db, lab, status):
+    now = datetime.now(timezone.utc)
     antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE")
     lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=antibody.id, lot_number="A-1")
-    vial = Vial(id=uuid.uuid4(), lab_id=lab.id, lot_id=lot.id, status=VialStatus.OPENED)
+    vial = Vial(id=uuid.uuid4(), lab_id=lab.id, lot_id=lot.id, status=status)
+    if status in (VialStatus.OPENED, VialStatus.DEPLETED):
+        vial.opened_at = now
+    if status == VialStatus.DEPLETED:
+        vial.depleted_at = now
     db.add_all([antibody, lot, vial])
     db.commit()
     return vial
+
+
+@pytest.fixture()
+def opened_vial(db, lab):
+    return _make_vial(db, lab, VialStatus.OPENED)
 
 
 @pytest.fixture()
@@ -38,12 +48,25 @@ def headers(admin_token):
     return {"Authorization": f"Bearer {admin_token}"}
 
 
-def _revert_open(client, headers, vial_id, cell_id):
+def _revert_open(client, headers, vial_id, cell_id=None):
+    query = f"?restore_cell_id={cell_id}" if cell_id else ""
     return client.post(
-        f"/api/vials/{vial_id}/correct/revert-open?restore_cell_id={cell_id}",
+        f"/api/vials/{vial_id}/correct/revert-open{query}",
         headers=headers,
         json={"note": "Opened by mistake"},
     )
+
+
+def _revert_deplete(client, headers, vial_id):
+    return client.post(
+        f"/api/vials/{vial_id}/correct/revert-deplete",
+        headers=headers,
+        json={"note": "Depleted by mistake"},
+    )
+
+
+def _correction_count(db):
+    return db.query(AuditLog).filter(AuditLog.action == "vial.corrected").count()
 
 
 def test_revert_open_restores_vial_to_own_cell(client, db, lab, opened_vial, headers):
@@ -75,3 +98,57 @@ def test_revert_open_rejects_other_lab_cell(client, db, opened_vial, headers):
     assert vial.status == VialStatus.OPENED
     assert vial.location_cell_id is None
     assert db.query(AuditLog).filter(AuditLog.action == "vial.corrected").count() == 0
+
+
+def test_revert_deplete_reopens_depleted_vial(client, db, lab, headers):
+    vial = _make_vial(db, lab, VialStatus.DEPLETED)
+
+    res = _revert_deplete(client, headers, vial.id)
+
+    assert res.status_code == 200, res.text
+    db.expire_all()
+    vial = db.get(Vial, vial.id)
+    assert vial.status == VialStatus.OPENED
+    assert vial.depleted_at is None
+    assert vial.opened_at is not None
+    assert _correction_count(db) == 1
+
+
+@pytest.mark.parametrize("status", [VialStatus.SEALED, VialStatus.DEPLETED])
+def test_revert_open_refused_unless_opened(client, db, lab, headers, status):
+    vial = _make_vial(db, lab, status)
+
+    res = _revert_open(client, headers, vial.id)
+
+    assert res.status_code == 400, res.text
+    db.expire_all()
+    assert db.get(Vial, vial.id).status == status
+    assert _correction_count(db) == 0
+
+
+@pytest.mark.parametrize("status", [VialStatus.SEALED, VialStatus.OPENED])
+def test_revert_deplete_refused_unless_depleted(client, db, lab, headers, status):
+    vial = _make_vial(db, lab, status)
+
+    res = _revert_deplete(client, headers, vial.id)
+
+    assert res.status_code == 400, res.text
+    db.expire_all()
+    assert db.get(Vial, vial.id).status == status
+    assert _correction_count(db) == 0
+
+
+def test_sealed_counts_only_lab_can_undo_open_of_depleted_vial(client, db, lab, headers):
+    lab.settings = {"sealed_counts_only": True}
+    db.commit()
+    vial = _make_vial(db, lab, VialStatus.DEPLETED)
+
+    res = _revert_open(client, headers, vial.id)
+
+    assert res.status_code == 200, res.text
+    db.expire_all()
+    vial = db.get(Vial, vial.id)
+    assert vial.status == VialStatus.SEALED
+    assert vial.opened_at is None
+    assert vial.depleted_at is None
+    assert _correction_count(db) == 1
