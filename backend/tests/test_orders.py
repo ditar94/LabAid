@@ -133,6 +133,10 @@ class TestCreateOrder:
         res = _request(client, tech_headers, antibody_id=str(foreign.id), quantity=1)
         assert res.status_code == 404
 
+    def test_super_admin_without_lab_gets_clean_error(self, client, super_admin, super_token):
+        res = client.post("/api/orders/", json={"item_name": "Tubes", "quantity": 1}, headers={"Authorization": f"Bearer {super_token}"})
+        assert res.status_code == 400
+
     def test_read_only_cannot_request(self, client, db, lab, antibody):
         viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
         res = _request(client, _headers(viewer), antibody_id=str(antibody.id), quantity=1)
@@ -246,6 +250,13 @@ class TestCancelAndEdit:
         res = client.patch(f"/api/orders/{order['id']}", json={"quantity": 4, "cost_center": "PI-Smith"}, headers=tech_headers)
         assert res.json()["quantity"] == 4
         assert res.json()["cost_center"] == "PI-Smith"
+
+    def test_quantity_cannot_drop_below_received(self, client, db, lab, auth_headers, antibody):
+        order = _request(client, auth_headers, antibody_id=str(antibody.id), quantity=5).json()
+        lot = _make_lot(db, lab, antibody)
+        client.post(f"/api/orders/{order['id']}/receive", json={"lot_id": str(lot.id), "quantity": 3}, headers=auth_headers)
+        res = client.patch(f"/api/orders/{order['id']}", json={"quantity": 2}, headers=auth_headers)
+        assert res.status_code == 400
 
     def test_other_tech_cannot_edit(self, client, db, lab, tech_headers, antibody):
         order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -24,6 +24,12 @@ _WRITERS = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserR
 _APPROVERS = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
 
 
+def _lab_id(user: User) -> UUID:
+    if not user.lab_id:
+        raise HTTPException(status_code=400, detail="Select a lab to manage its orders")
+    return user.lab_id
+
+
 def _respond(db: Session, order: ReagentOrder) -> ReagentOrderOut:
     db.commit()
     db.refresh(order)
@@ -37,7 +43,7 @@ def list_orders(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return order_service.list_orders(db, current_user.lab_id, open_only=open_only, antibody_id=antibody_id)
+    return order_service.list_orders(db, _lab_id(current_user), open_only=open_only, antibody_id=antibody_id)
 
 
 @router.get("/pending-count")
@@ -45,7 +51,7 @@ def pending_count(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
-    return {"count": order_service.pending_approval_count(db, current_user.lab_id)}
+    return {"count": order_service.pending_approval_count(db, _lab_id(current_user))}
 
 
 @router.post("/", response_model=ReagentOrderOut)
@@ -54,6 +60,7 @@ def create_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
+    _lab_id(current_user)
     order = order_service.create_order(db, current_user, body)
     return _respond(db, order)
 
@@ -65,7 +72,7 @@ def update_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.update_order(db, current_user, order, body)
     return _respond(db, order)
 
@@ -76,7 +83,7 @@ def approve_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.approve_order(db, current_user, order)
     return _respond(db, order)
 
@@ -88,7 +95,7 @@ def reject_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.reject_order(db, current_user, order, body.rejection_note)
     return _respond(db, order)
 
@@ -100,7 +107,7 @@ def place_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.place_order(db, current_user, order, body)
     return _respond(db, order)
 
@@ -112,7 +119,7 @@ def backorder_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_APPROVERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.backorder_order(db, current_user, order, body.expected_date)
     return _respond(db, order)
 
@@ -124,7 +131,7 @@ def cancel_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.cancel_order(db, current_user, order, body.cancel_note)
     return _respond(db, order)
 
@@ -136,6 +143,6 @@ def receive_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITERS)),
 ):
-    order = order_service.get_order(db, current_user.lab_id, order_id)
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
     order_service.receive_against_order(db, current_user, order, body.lot_id, body.quantity)
     return _respond(db, order)
