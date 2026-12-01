@@ -1,3 +1,15 @@
+"""Vial lifecycle: receiving, opening, depleting, correcting and moving vials.
+
+A vial is one physical tube from a lot. It moves through
+SEALED -> OPENED -> DEPLETED. (``VialStatus.ARCHIVED`` exists in the model
+but nothing sets it.) While sealed, a vial occupies one storage cell, and
+opening it frees the cell. Every change writes an audit entry, and most
+functions here commit their own transaction.
+
+Labs with the ``sealed_counts_only`` setting don't track open vials, so
+opening one depletes it immediately and writes both audit entries.
+"""
+
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -31,6 +43,15 @@ def receive_vials(
     storage_unit_id: UUID | None,
     user: User,
 ) -> list[Vial]:
+    """Create ``quantity`` sealed vials for a lot and place them in storage.
+
+    Vials fill the first empty cells of the chosen unit in row-major order,
+    and the request fails if the unit doesn't have room. With no unit
+    chosen, they go to the lab's temporary storage, which grows to fit, or
+    stay unplaced if the lab has none.
+    One ``vial.received`` audit entry is written on the lot for the whole
+    batch, naming the cells used.
+    """
     lot = (
         db.query(Lot)
         .filter(Lot.id == lot_id, Lot.lab_id == user.lab_id)
@@ -169,6 +190,16 @@ def open_vial(
     force: bool = False,
     skip_older_lot_note: str | None = None,
 ) -> Vial:
+    """Open a sealed vial and take it out of storage.
+
+    ``cell_id`` must be the cell the vial is in. The user selects it on the
+    grid, which guards against pulling the wrong tube. A lot that hasn't
+    passed QC is refused with 409 unless ``force`` is set. The override is
+    recorded in the audit note, along with ``skip_older_lot_note`` when the
+    user chose this lot over an older one. The open vial's expiry is the
+    earlier of the antibody's open stability and the lot's expiration date,
+    using whichever of the two is set.
+    """
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
@@ -288,6 +319,7 @@ def deplete_vial(
     vial_id: UUID,
     user: User,
 ) -> Vial:
+    """Mark an opened vial as used up."""
     vial = (
         db.query(Vial)
         .filter(Vial.id == vial_id, Vial.lab_id == user.lab_id)
