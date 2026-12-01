@@ -211,9 +211,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Update main to match beta
+      # Push the commit that passed tests and was approved, not whatever
+      # beta's tip is by the time the approval is given.
+      - name: Update main to the approved commit
         run: |
-          git push origin origin/beta:refs/heads/main --force
+          git push origin "${GITHUB_SHA}:refs/heads/main" --force
 
       - uses: actions/setup-python@v5
         with:

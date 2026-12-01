@@ -12,15 +12,12 @@ Full-stack web application for Flow Cytometry labs to track antibody inventory, 
 
 ## Environments & CI/CD
 
-All deployment details, branch strategy, and workflow instructions are in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-| Environment | URL | Email | DB | Max Instances |
+| Environment | Branch | URL | Email | Database |
 |---|---|---|---|---|
-| Beta | beta.labaid.io | console | labaid_beta | 1 |
-| Staging | staging.labaid.io | resend | labaid_beta (shared) | 1 |
-| Production | labaid.io | resend | labaid | 3 |
+| Staging | `beta` | labaid-staging.onrender.com | console | labaid-db-staging |
+| Production | `main` | labaid.io | resend | labaid-db |
 
-**Deploy flow**: Push to `beta` -> tests (auto) -> beta deploy (auto) -> staging deploy (approval) -> production deploy (approval) -> main synced.
+**Deploy flow**: Push to `beta` -> tests + Docker build (auto) -> Render deploys staging (auto) -> promote to production (approval) -> `main` moves to the approved commit -> Render deploys production.
 
 ## Getting Started
 
