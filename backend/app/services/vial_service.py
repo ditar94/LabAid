@@ -730,6 +730,14 @@ def correct_vial(
         vial.opened_at = None
         vial.opened_by = None
         if restore_cell_id:
+            cell = (
+                db.query(StorageCell)
+                .join(StorageUnit, StorageCell.storage_unit_id == StorageUnit.id)
+                .filter(StorageCell.id == restore_cell_id, StorageUnit.lab_id == user.lab_id)
+                .first()
+            )
+            if not cell:
+                raise HTTPException(status_code=404, detail="Storage cell not found")
             # Verify cell is empty
             existing = (
                 db.query(Vial)
