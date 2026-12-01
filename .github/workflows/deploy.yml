@@ -9,9 +9,12 @@ on:
       - "LICENSE"
       - ".gitignore"
 
+# Runs queue instead of cancelling each other. A newer push must never stop
+# a run between moving main and verifying production, or halfway through a
+# rollback. (GitHub still drops older *pending* runs in favour of the newest.)
 concurrency:
   group: deploy-pipeline
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   # ── Tests ────────────────────────────────────────────────────────────────────
@@ -196,26 +199,100 @@ jobs:
       - name: Build production image
         run: docker build -t labaid:ci .
 
-  # ── Production (requires approval) ──────────────────────────────────────────
-  # Render deploys staging from `beta` and production from `main`. Approving
-  # this job moves `main` to `beta`, which ships to production.
-  sync-main:
-    name: Promote to production & tag release
+  # ── Staging smoke tests ─────────────────────────────────────────────────────
+  # Render deploys staging from `beta` on its own. Wait until staging serves
+  # this commit, then run the browser smoke tests in e2e/ against it.
+  staging-smoke:
+    name: Smoke test staging
     needs: [test, docker-build]
     runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: write
+    timeout-minutes: 45
+    outputs:
+      superseded: ${{ steps.wait.outputs.superseded }}
+    env:
+      BASE_URL: https://labaid-staging.onrender.com
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # Push the commit that passed tests and was approved, not whatever
-      # beta's tip is by the time the approval is given.
-      - name: Update main to the approved commit
+      # Staging is a free instance that sleeps when idle, and a Docker build
+      # takes minutes, so allow up to 20 minutes. If beta has already moved on
+      # and staging serves a newer commit with code changes, the newer run
+      # tests and promotes that one, so this run stops without promoting.
+      - name: Wait for staging to serve this commit
+        id: wait
+        run: |
+          code=0
+          scripts/wait-for-deploy.sh "$BASE_URL" "$GITHUB_SHA" 1200 || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" -eq 0 ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.wait.outputs.superseded == 'false'
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install smoke test dependencies
+        if: steps.wait.outputs.superseded == 'false'
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run smoke tests against staging
+        if: steps.wait.outputs.superseded == 'false'
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Upload smoke test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14
+
+  # ── Production ──────────────────────────────────────────────────────────────
+  # Production promotion is automatic once staging smoke tests pass: there is
+  # no manual approval. Render deploys production from `main`, so moving
+  # `main` to this commit ships it.
+  sync-main:
+    name: Promote to production & tag release
+    needs: staging-smoke
+    if: needs.staging-smoke.outputs.superseded == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      previous-sha: ${{ steps.previous.outputs.sha }}
+      promoted: ${{ steps.promote.outputs.promoted }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # verify-production rolls back to this commit if the release is unhealthy.
+      - name: Record the commit production runs now
+        id: previous
+        run: echo "sha=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+
+      # Push the commit that passed tests and smoke tests, not whatever beta's
+      # tip is by now.
+      - name: Update main to the tested commit
+        id: promote
         run: |
           git push origin "${GITHUB_SHA}:refs/heads/main" --force
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -250,3 +327,67 @@ jobs:
           Commit: ${GITHUB_SHA}
           Migration head: ${MIGRATION_HEAD}"
           git push origin "$TAG"
+
+  # ── Production health check and automatic rollback ──────────────────────────
+  # No smoke tests here: they sign up labs, and production must not get test
+  # data. Only read-only checks.
+  verify-production:
+    name: Verify production (roll back on failure)
+    needs: sync-main
+    # Production must be checked whenever main moved, even if a later step in
+    # sync-main (the release tag) failed.
+    if: always() && needs.sync-main.outputs.promoted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    env:
+      PROD_URL: https://labaid.io
+      PREVIOUS_SHA: ${{ needs.sync-main.outputs.previous-sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Wait for production to serve this commit
+        run: scripts/wait-for-deploy.sh "$PROD_URL" "$GITHUB_SHA" 1200
+
+      - name: Check the app and API respond
+        run: |
+          curl -fsS --max-time 60 -o /dev/null "$PROD_URL/"
+          curl -fsS --max-time 60 "$PROD_URL/api/health" | jq -e '.status == "ok"'
+
+      # Render redeploys production when main moves, so pushing the previous
+      # commit back restores the last release. If this release ran a database
+      # migration, the old code may not start against the new schema, so a
+      # human must check production after any rollback.
+      - name: Roll back main to the previous release
+        id: rollback
+        if: failure()
+        run: |
+          git push origin "${PREVIOUS_SHA}:refs/heads/main" --force
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Production release ${GITHUB_SHA::8} failed health check — rolled back"
+          if [ "$ROLLBACK_OUTCOME" != "success" ]; then
+            title="Production release ${GITHUB_SHA::8} failed health check — ROLLBACK FAILED"
+          fi
+          body="Production did not report \`${GITHUB_SHA}\` as live and healthy within 20 minutes of the release, or \`/\` or \`/api/health\` failed.
+
+          - Failed run: ${RUN_URL}
+          - Failed commit: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}
+          - Previous release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${PREVIOUS_SHA}
+          - Rollback push: ${ROLLBACK_OUTCOME}
+
+          Render redeploys \`main\` after the rollback. Check that production is healthy at ${PROD_URL}/api/health. If the failed release ran a database migration, the previous code may not start against the new schema and needs a manual fix."
+          # Assigning fails if the account can't be assigned in this repo, and
+          # the alert matters more than the assignee.
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee ditar94 \
+            || gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"

@@ -189,6 +189,29 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.app.json
 
+  # The smoke suite itself runs against staging in deploy.yml. Type-checking
+  # it here catches a broken test before it can block a release.
+  e2e-typecheck:
+    name: Smoke Tests Typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit -p .
+
   docker-build:
     name: Docker Build
     runs-on: ubuntu-latest
