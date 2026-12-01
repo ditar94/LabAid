@@ -47,7 +47,7 @@ scripts/            Database setup, seeding and restore drills
    - `get_current_user` (`middleware/auth.py`) decodes the JWT, loads the user, and rejects inactive users and expired demo sessions.
    - `require_role(...)` additionally restricts an endpoint to certain roles.
 4. The router validates input with a Pydantic schema, then calls a function in `services/` for anything beyond simple reads.
-5. The service changes models, calls `log_audit()`, and the router commits the session and returns a response schema.
+5. The service changes models and calls `log_audit()`. The session is committed either by the router or by the service itself (several `vial_service` functions commit their own changes), and the router returns a response schema.
 
 ## Cross-cutting mechanisms
 
@@ -63,7 +63,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 ### Every mutation is audited
 
-`services/audit.py:log_audit()` appends a row to `audit_logs` with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. Any new code that changes data must call `log_audit()`.
+`services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`.
 
 ### Roles
 
@@ -85,7 +85,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 **Receiving.** `vial_service.receive_vials()` creates one `Vial` per physical tube and places each in an empty cell of the chosen storage unit. If no unit is chosen, vials go to the lab's *temporary storage*, a hidden unit that grows automatically (`services/storage.py`), so every vial always has a location.
 
-**QC.** A new lot starts with `qc_status = pending`. Opening a vial from a lot that isn't approved is refused with a 409. A supervisor can override this with `force`, and the override is recorded in the audit log.
+**QC.** A new lot starts with `qc_status = pending`. Opening a vial from a lot that isn't approved is refused with a 409. Any role allowed to open vials (tech and above) can override this by passing `force`. The override is recorded in the vial's audit entry as a QC override note.
 
 **Opening and depleting.** `open_vial()` requires the user to select the exact grid cell the vial is in. This guards against picking up the wrong tube. Opening frees the cell and starts the open-vial expiry clock. `deplete_vial()` ends a vial's life. `correct_vial()` lets a supervisor reverse a mistaken open or deplete, and it is audited like any other change.
 
