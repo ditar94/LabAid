@@ -1,0 +1,162 @@
+# Render Blueprint for LabAid.
+# Production deploys from `main`, staging from `beta`. Each runs one Docker
+# service (API + frontend) with its own Postgres database. Uploaded documents
+# live in Cloudflare R2. Values marked `sync: false` are entered in the Render
+# dashboard and never committed.
+
+services:
+  # ── Production ──────────────────────────────────────────────────────────
+  - type: web
+    name: labaid
+    runtime: docker
+    plan: starter
+    region: ohio
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    domains:
+      - labaid.io
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PROXY_HOPS
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: labaid-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SSO_SECRET_KEY
+        generateValue: true
+      - key: INTERNAL_CRON_SECRET
+        generateValue: true
+      - key: APP_URL
+        value: https://labaid.io
+      - key: CORS_ORIGINS
+        value: https://labaid.io
+      - key: COOKIE_SECURE
+        value: "True"
+      - key: EMAIL_BACKEND
+        value: resend
+      - key: DEMO_SEND_EMAIL
+        value: "True"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET
+        value: labaid-documents
+      - key: S3_REGION
+        value: auto
+      - key: S3_USE_PATH_STYLE
+        value: "True"
+      - key: S3_OBJECT_TAGGING
+        value: "False"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_ENTERPRISE_PRICE_ID
+        sync: false
+
+  - type: cron
+    name: labaid-stripe-cleanup
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    schedule: "0 8 * * 0" # Sundays 08:00 UTC (3 AM Eastern)
+    buildCommand: "true"
+    startCommand: python backend/scripts/run_internal_job.py stripe-cleanup
+    envVars:
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: web
+          name: labaid
+          property: hostport
+      - key: INTERNAL_CRON_SECRET
+        fromService:
+          type: web
+          name: labaid
+          envVarKey: INTERNAL_CRON_SECRET
+
+  # ── Staging (free instance; sleeps when idle) ───────────────────────────
+  - type: web
+    name: labaid-staging
+    runtime: docker
+    plan: free
+    region: ohio
+    branch: beta
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: ENVIRONMENT
+        value: staging
+      - key: PROXY_HOPS
+        value: "1"
+      - key: VITE_APP_ENV
+        value: staging
+      - key: DATABASE_URL
+        fromDatabase:
+          name: labaid-db-staging
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SSO_SECRET_KEY
+        generateValue: true
+      - key: APP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "True"
+      - key: EMAIL_BACKEND
+        value: console
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET
+        value: labaid-documents-staging
+      - key: S3_REGION
+        value: auto
+      - key: S3_USE_PATH_STYLE
+        value: "True"
+      - key: S3_OBJECT_TAGGING
+        value: "False"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_ENTERPRISE_PRICE_ID
+        sync: false
+
+databases:
+  - name: labaid-db
+    plan: basic-256mb
+    region: ohio
+    postgresMajorVersion: "16"
+    databaseName: labaid
+    user: labaid
+
+  - name: labaid-db-staging
+    plan: basic-256mb
+    region: ohio
+    postgresMajorVersion: "16"
+    databaseName: labaid_staging
+    user: labaid

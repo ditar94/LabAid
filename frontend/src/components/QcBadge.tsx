@@ -1,7 +1,4 @@
 // ── QC Badge — shared quality control status indicator ───────────────────
-// Replaces 8+ inline badge renders across the app.
-// Used by: LotTable, LotCardList, StorageGrid, ScanSearchPage, SearchPage,
-//          GlobalSearchPage, ScanPage, DashboardPage
 
 interface QcBadgeProps {
   /** The QC status value (e.g. "approved", "pending", "failed"). */

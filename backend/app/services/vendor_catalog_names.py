@@ -265,11 +265,6 @@ def is_known_vendor(value: str | None) -> bool:
     return lookup_key in VENDOR_CANONICAL
 
 
-def get_canonical_vendors() -> list[str]:
-    """Get list of all canonical vendor names (deduplicated)."""
-    return sorted(set(VENDOR_CANONICAL.values()))
-
-
 def get_vendor_suggestion(value: str | None, cutoff: float = 0.6) -> str | None:
     """
     Get a suggested canonical vendor name using fuzzy matching.

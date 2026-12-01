@@ -23,7 +23,7 @@ import os
 import random
 import sys
 from datetime import date, datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import List, Optional
 from uuid import uuid4
 
 # Reproducible randomness
@@ -730,7 +730,7 @@ def do_seed(cur):
     # ── Summary ─────────────────────────────────────────────────────────
 
     print(f"\n{'='*60}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"  Antibodies:  {len(ANTIBODIES)}")
     print(f"  Lots:        {stats['lots']}")
     print(f"  Vials:       {stats['vials']}")

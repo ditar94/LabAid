@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.middleware.auth import get_current_user, require_role
+from app.middleware.auth import require_role
 from app.models.models import (
     Antibody, CocktailLot, CocktailLotSource, CocktailLotStatus, CocktailRecipe,
     CocktailRecipeComponent, Lot, QCStatus, StorageCell, StorageUnit, User, UserRole,
@@ -14,12 +14,10 @@ from app.routers.storage import build_grid_cells
 from sqlalchemy import func as sa_func
 
 from app.schemas.schemas import (
-    AntibodyOut,
     CocktailLotSourceOut,
     CocktailLotWithDetails,
     CocktailRecipeOut,
     GUDIDDevice,
-    LotOut,
     OlderCocktailLotSummary,
     OlderLotSummary,
     ScanEnrichRequest,
@@ -27,7 +25,6 @@ from app.schemas.schemas import (
     ScanLookupRequest,
     ScanLookupResult,
     StorageGridOut,
-    VialOut,
 )
 from app.services.barcode_parser import parse_sysmex_barcode
 from app.services.gs1_parser import extract_fields, parse_gs1

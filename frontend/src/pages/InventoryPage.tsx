@@ -95,6 +95,8 @@ export default function InventoryPage() {
   });
 
   const [designationFilter, setDesignationFilter] = useState<string>("");
+  const [searchText, setSearchText] = useState("");
+  const [reorderOnly, setReorderOnly] = useState(false);
   const [editAbId, setEditAbId] = useState<string | null>(null);
   const [editAbForm, setEditAbForm] = useState(EMPTY_AB_FORM);
   const [editAbLoading, setEditAbLoading] = useState(false);
@@ -273,7 +275,7 @@ export default function InventoryPage() {
       });
   }, [antibodies, activeLots]);
 
-  const inventoryRows = useMemo(
+  const activeRows = useMemo(
     () => allInventoryRows.filter((r) =>
       r.antibody.is_active &&
       (!designationFilter || r.antibody.designation === designationFilter)
@@ -392,6 +394,22 @@ export default function InventoryPage() {
     }
     return map;
   }, [allInventoryRows, lotsByAntibody, expiryWarnDays]);
+
+  const inventoryRows = useMemo(() => {
+    const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
+    return activeRows.filter((r) => {
+      if (reorderOnly && !antibodyBadges.get(r.antibody.id)?.some((b) => b.label.endsWith("Reorder"))) {
+        return false;
+      }
+      if (terms.length === 0) return true;
+      const ab = r.antibody;
+      const haystack = [ab.name, ab.target, ab.fluorochrome, ab.clone, ab.vendor, ab.catalog_number]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return terms.every((t) => haystack.includes(t));
+    });
+  }, [activeRows, antibodyBadges, searchText, reorderOnly]);
 
   useEffect(() => {
     setShowLotForm(false);
@@ -962,6 +980,8 @@ export default function InventoryPage() {
   };
 
   const cardRows = inventoryRows;
+  const hasFilters = !!searchText.trim() || reorderOnly || !!designationFilter;
+  const emptyMessage = hasFilters ? "No antibodies match these filters." : "No antibodies yet.";
 
   // Helper to render a single antibody card with dynamic grid positioning
   const renderCard = (row: typeof inventoryRows[0]) => {
@@ -1009,6 +1029,14 @@ export default function InventoryPage() {
       <div className="page-header">
         <h1>Inventory</h1>
         <div className="filters">
+          <input
+            type="search"
+            className="inventory-search"
+            placeholder="Search antibodies..."
+            aria-label="Search antibodies"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
           <ViewToggle view={view} onChange={setView} />
           {user?.role === "super_admin" && labs.length > 0 && (
             <select
@@ -1031,6 +1059,14 @@ export default function InventoryPage() {
             <option value="asr">ASR</option>
             <option value="ivd">IVD</option>
           </select>
+          <button
+            type="button"
+            className={`btn-chip ${reorderOnly ? "btn-chip-danger" : "btn-chip-secondary"}`}
+            aria-pressed={reorderOnly}
+            onClick={() => setReorderOnly(!reorderOnly)}
+          >
+            Needs reorder
+          </button>
           {canEdit && (
             <button className="btn-chip btn-chip-primary" onClick={() => setShowAbForm(!showAbForm)}>
               {showAbForm ? "Cancel" : "+ New Antibody"}
@@ -1075,7 +1111,7 @@ export default function InventoryPage() {
         <div className="inventory-grid stagger-reveal">
           {cardRows.map((row) => renderCard(row))}
           {inventoryRows.length === 0 && (
-            <p className="empty">No antibodies yet.</p>
+            <p className="empty">{emptyMessage}</p>
           )}
         </div>
       )}
@@ -1083,7 +1119,7 @@ export default function InventoryPage() {
       {/* ── List/table view ── */}
       {view === "list" && (
         inventoryRows.length === 0 ? (
-          <p className="empty">No antibodies yet.</p>
+          <p className="empty">{emptyMessage}</p>
         ) : (
           <table className="search-results-table">
             <thead>

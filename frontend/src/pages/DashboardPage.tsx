@@ -87,7 +87,7 @@ export default function DashboardPage() {
     enabled: !!selectedLab,
   });
 
-  const { data: lowStock = [] } = useQuery({
+  const { data: lowStock = [], isSuccess: lowStockLoaded } = useQuery({
     queryKey: ["antibodies", "low-stock", selectedLab],
     queryFn: () => api.get<Antibody[]>("/antibodies/low-stock", { params: labParams }).then(r => r.data),
     enabled: !!selectedLab,
@@ -99,13 +99,13 @@ export default function DashboardPage() {
     enabled: !!selectedLab,
   });
 
-  const { data: tempSummary } = useQuery({
+  const { data: tempSummary, isSuccess: tempLoaded } = useQuery({
     queryKey: ["temp-storage", "summary", selectedLab],
     queryFn: () => api.get<TempStorageSummary>("/storage/temp-storage/summary", { params: labParams }).then(r => r.data),
     enabled: !!selectedLab,
   });
 
-  const { data: allRequests = [] } = useQuery({
+  const { data: allRequests = [], isSuccess: requestsLoaded } = useQuery({
     queryKey: ["lot-requests", selectedLab],
     queryFn: () => api.get<LotRequest[]>("/lot-requests/").then(r => r.data),
     enabled: !!selectedLab && !!isSupervisorPlus,
@@ -384,6 +384,17 @@ export default function DashboardPage() {
     { key: "low" as const, label: "Low Stock", count: lowStock.length, className: "danger", icon: AlertTriangle },
     { key: "expiring" as const, label: "Expiring Lots", count: expiringLots.length, className: "warn", icon: CalendarClock },
   ];
+
+  // Open the most urgent non-empty list once data is in, so the dashboard never lands blank
+  const autoOpenedRef = useRef(false);
+  const mostUrgentCard = (["requests", "low", "expiring", "pending", "temp"] as const)
+    .find((key) => cards.some((c) => c.key === key && c.count > 0));
+  useEffect(() => {
+    const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded && (!isSupervisorPlus || requestsLoaded);
+    if (autoOpenedRef.current || !loaded) return;
+    autoOpenedRef.current = true;
+    if (mostUrgentCard) setSelectedCard(mostUrgentCard);
+  }, [abLoaded, lotsLoaded, lowStockLoaded, tempLoaded, requestsLoaded, isSupervisorPlus, mostUrgentCard]);
 
   const navigateToInventory = (antibodyId: string) => {
     const params = new URLSearchParams();

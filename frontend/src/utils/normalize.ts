@@ -59,18 +59,3 @@ export function findMatchingAntibody(
     }) || null
   );
 }
-
-/**
- * Check if two antibodies have equivalent target/fluorochrome values.
- *
- * Useful for detecting potential duplicates when creating new antibodies.
- */
-export function areAntibodiesEquivalent(
-  a: { target?: string | null; fluorochrome?: string | null },
-  b: { target?: string | null; fluorochrome?: string | null },
-): boolean {
-  return (
-    normalizeForMatching(a.target) === normalizeForMatching(b.target) &&
-    normalizeForMatching(a.fluorochrome) === normalizeForMatching(b.fluorochrome)
-  );
-}

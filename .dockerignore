@@ -1,0 +1,14 @@
+.git
+.github
+.claude
+terraform
+docs
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.env
+**/.env.*
+backend/uploads
+backend/tests
