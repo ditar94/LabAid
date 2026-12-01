@@ -47,12 +47,22 @@ def order_ready_email(to: str, item: str, quantity: int, requester: str) -> Orde
     )
 
 
+# How each status reads after "was": "ordered" becomes "placed" so subjects
+# don't say "order ordered".
+_STATUS_PHRASE = {"ordered": "placed"}
+
+
 def order_status_email(to: str, item: str, quantity: int, status: str, detail: str | None = None) -> OrderEmail:
     """Tell the requester their order changed status, with an optional detail such as a reason or date."""
-    lines = [f"Your order for {quantity} &times; {escape(item)} is now <strong>{escape(status)}</strong>."]
+    phrase = _STATUS_PHRASE.get(status, status)
+    lines = [f"Your order for {quantity} &times; {escape(item)} was <strong>{escape(phrase)}</strong>."]
     if detail:
         lines.append(escape(detail))
-    return OrderEmail(to=to, subject=f"LabAid: order {status} for {item}", html=_layout(f"Order {escape(status)}", lines))
+    return OrderEmail(
+        to=to,
+        subject=f"LabAid: your order for {item} was {phrase}",
+        html=_layout(f"Order {escape(phrase)}", lines),
+    )
 
 
 def send_order_emails(emails: list[OrderEmail]) -> None:

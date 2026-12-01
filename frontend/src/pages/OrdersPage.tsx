@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
 import api from "../api/client";
-import type { Antibody, Lot, ReagentOrder } from "../api/types";
+import type { Antibody, Lot, ReagentOrder, ReagentOrderReceipt } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
@@ -24,6 +24,17 @@ import {
 /** "Dana Admin, 12/1/2026", leaving out whichever part is missing. */
 function whoAndWhen(name: string | null | undefined, date: string | null | undefined): string {
   return [name, date ? formatDate(date) : null].filter(Boolean).join(", ") || "\u2014";
+}
+
+/** "SX25-12456 (3), SX25-13001 (1)": vials per lot, adding up partial deliveries into the same lot. */
+function receiptsByLot(receipts: ReagentOrderReceipt[]): string {
+  const totals = new Map<string, { label: string; quantity: number }>();
+  for (const r of receipts) {
+    const entry = totals.get(r.lot_id) ?? { label: r.lot_number ?? "?", quantity: 0 };
+    entry.quantity += r.quantity;
+    totals.set(r.lot_id, entry);
+  }
+  return [...totals.values()].map((t) => `${t.label} (${t.quantity})`).join(", ");
 }
 
 type ActionKind = "reject" | "order" | "backorder" | "cancel" | "receive";
@@ -330,7 +341,7 @@ export default function OrdersPage() {
               )}
               {o.cost_center && <div className="dash-card-row"><span>Cost center</span><span>{o.cost_center}</span></div>}
               {o.receipts.length > 0 && (
-                <div className="dash-card-row"><span>Lots</span><span>{o.receipts.map((r) => `${r.lot_number ?? "?"} (${r.quantity})`).join(", ")}</span></div>
+                <div className="dash-card-row"><span>Lots</span><span>{receiptsByLot(o.receipts)}</span></div>
               )}
             </div>
             {o.notes && <p className="order-card-note">{o.notes}</p>}
