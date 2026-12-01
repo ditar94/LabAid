@@ -4,11 +4,30 @@ import csv
 import io
 
 
+# Spreadsheet apps run a cell that starts with one of these as a formula.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_csv_cell(value):
+    """Stop user text such as an antibody name from running as a spreadsheet formula.
+
+    Prefixing a quote makes Excel and Sheets show the text as-is. Numbers are
+    left alone, so negative values still read as numbers.
+    """
+    if not isinstance(value, str) or not value.startswith(_FORMULA_PREFIXES):
+        return value
+    try:
+        float(value)
+        return value
+    except ValueError:
+        return "'" + value
+
+
 def _render(headers: list[str], rows: list[list[str]]) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(headers)
-    writer.writerows(rows)
+    writer.writerows([safe_csv_cell(v) for v in row] for row in rows)
     return buf.getvalue().encode("utf-8")
 
 

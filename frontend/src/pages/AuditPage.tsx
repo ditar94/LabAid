@@ -76,7 +76,17 @@ interface RangeNotice {
   latestLabel: string;
 }
 
-function csvEscape(value: string): string {
+// Spreadsheet apps run a cell starting with = + - @ (or a tab or CR) as a
+// formula. Prefix a quote so user-entered text is shown as-is.
+function neutralizeFormula(value: string): string {
+  if (/^[=+\-@\t\r]/.test(value) && Number.isNaN(Number(value))) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function csvEscape(raw: string): string {
+  const value = neutralizeFormula(raw);
   if (value.includes(",") || value.includes('"') || value.includes("\n")) {
     return `"${value.replace(/"/g, '""')}"`;
   }
