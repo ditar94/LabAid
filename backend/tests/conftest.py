@@ -30,6 +30,12 @@ if not hasattr(SQLiteTypeCompiler, "visit_UUID"):
     SQLiteTypeCompiler.visit_UUID = lambda self, type_, **kw: "VARCHAR(36)"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cwd(tmp_path, monkeypatch):
+    """Run each test in a temp dir so local file uploads don't land in the repo."""
+    monkeypatch.chdir(tmp_path)
+
+
 # ── SQLite test database ────────────────────────────────────────────────────
 
 @pytest.fixture()

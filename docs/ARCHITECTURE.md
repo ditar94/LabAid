@@ -53,7 +53,7 @@ scripts/            Database setup, seeding and restore drills
 
 ### Every query is scoped by lab
 
-Every query on lab-owned data filters by `lab_id == current_user.lab_id`. The lab always comes from the authenticated user (via the JWT), never from the request body or query string. A record from another lab gets a 404, so its existence isn't revealed.
+Every query on lab-owned data filters by `lab_id == current_user.lab_id`. The lab always comes from the authenticated user (via the JWT), never from the request body or query string. A record from another lab gets a 404, so its existence isn't revealed. `backend/tests/test_tenant_isolation.py` checks this across the main endpoints, so add new lab-scoped endpoints there.
 
 Super admins have no lab of their own. Some read endpoints skip the lab filter for them, for example `if current_user.role != UserRole.SUPER_ADMIN`.
 

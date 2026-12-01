@@ -1,3 +1,15 @@
+"""Cocktail lots: antibody mixes a lab prepares in-house from a recipe.
+
+A recipe lists its components and a shelf life. Each prepared batch is a
+cocktail lot that records which antibody lot went into each component, so
+a problem with one vendor lot can be traced to every cocktail made from it.
+A lot can be renewed (fresh expiry, QC reset) up to the recipe's
+``max_renewals``, stored in one storage cell, and depleted.
+
+These functions write an audit entry but don't commit. The routers commit
+after each call.
+"""
+
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
@@ -12,6 +24,7 @@ from app.models.models import (
     Lot,
     QCStatus,
     StorageCell,
+    StorageUnit,
     Vial,
 )
 from app.services.audit import log_audit
@@ -45,6 +58,12 @@ def create_cocktail_lot(
     user,
     lab_id: UUID,
 ) -> CocktailLot:
+    """Create a cocktail lot and record which antibody lot fed each component.
+
+    The expiry defaults to the preparation date plus the recipe's shelf
+    life. Every component that uses an antibody needs a source lot, and
+    each source lot must be from this lab and for that component's antibody.
+    """
     if not recipe.is_active:
         raise HTTPException(status_code=400, detail="Recipe is not active")
 
@@ -118,6 +137,12 @@ def create_cocktail_lot(
 
 
 def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> CocktailLot:
+    """Extend a cocktail lot by one shelf life from today.
+
+    Renewal resets QC to pending and clears the previous approval, so the
+    renewed batch gets its own QC sign-off. Refused with 409 once the recipe's ``max_renewals`` is
+    reached. A null limit means unlimited renewals.
+    """
     recipe = db.get(CocktailRecipe, cocktail_lot.recipe_id)
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
@@ -154,6 +179,7 @@ def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Cockt
 
 
 def deplete_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> CocktailLot:
+    """Mark a cocktail lot as used up and free its storage cell."""
     if cocktail_lot.status == CocktailLotStatus.DEPLETED:
         raise HTTPException(status_code=409, detail="Cocktail lot is already depleted")
 
@@ -181,7 +207,12 @@ def deplete_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Coc
 def store_cocktail_lot(
     db: Session, *, cocktail_lot: CocktailLot, cell_id: UUID, user
 ) -> CocktailLot:
-    cell = db.get(StorageCell, cell_id)
+    cell = (
+        db.query(StorageCell)
+        .join(StorageUnit, StorageCell.storage_unit_id == StorageUnit.id)
+        .filter(StorageCell.id == cell_id, StorageUnit.lab_id == cocktail_lot.lab_id)
+        .first()
+    )
     if not cell:
         raise HTTPException(status_code=404, detail="Storage cell not found")
 
@@ -220,6 +251,7 @@ def store_cocktail_lot(
 
 
 def unstore_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> CocktailLot:
+    """Take a cocktail lot out of its storage cell."""
     if not cocktail_lot.location_cell_id:
         raise HTTPException(status_code=409, detail="Cocktail lot is not stored")
 
