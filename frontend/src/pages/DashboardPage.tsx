@@ -38,6 +38,7 @@ import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate } from "../utils/format";
 import { ORDER_STATUS_LABEL, formatDay, suggestedOrderQuantity } from "../utils/orders";
+import { useFluoroMap } from "../hooks/useFluoroMap";
 
 const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
   requested: "Order requested",
@@ -45,7 +46,6 @@ const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
   ordered: "On order",
   backordered: "Backordered",
 };
-import { useFluoroMap } from "../hooks/useFluoroMap";
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 const CURRENT_LOT_EXPIRY_WARN_DAYS = 7;
@@ -335,8 +335,12 @@ export default function DashboardPage() {
 
   const canOrder = user?.role !== "read_only";
 
-  // An open order replaces the red "Reorder" badge, so the list doesn't ask for something already in hand
-  const stockBadgeFor = (ab: Antibody) => (openOrderByAntibody.has(ab.id) ? undefined : lowStockBadges.get(ab.id));
+  // An open order replaces the red "Reorder" badge, so the list doesn't ask for something already in hand.
+  // Other badges (such as the QC prompt) still show.
+  const stockBadgeFor = (ab: Antibody) => {
+    const badge = lowStockBadges.get(ab.id);
+    return badge?.color === "badge-red" && openOrderByAntibody.has(ab.id) ? undefined : badge;
+  };
 
   const renderReorderAction = (ab: Antibody) => {
     const order = openOrderByAntibody.get(ab.id);
