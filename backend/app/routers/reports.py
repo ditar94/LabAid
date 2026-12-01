@@ -1,7 +1,5 @@
 """Reports router for compliance exports (CSV + PDF downloads and JSON previews)."""
 
-import csv
-import io
 import re
 from datetime import date, datetime, timedelta
 from uuid import UUID
@@ -15,7 +13,7 @@ from app.core.database import get_db
 from app.middleware.auth import require_role
 from app.models.models import Antibody, CocktailLot, Lab, Lot, User, UserRole
 from app.services.csv_renderer import (
-    safe_csv_cell,
+    prepend_report_header,
     render_audit_trail_csv,
     render_cocktail_lot_csv,
     render_lot_activity_csv,
@@ -155,16 +153,7 @@ def _csv_with_metadata(
     csv_bytes: bytes, report_title: str, lab_name: str,
     pulled_by: str, tz: str | None = None,
 ) -> bytes:
-    """Prepend metadata header rows (matching PDF header) to CSV output."""
-    now = _format_local_time(tz)
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["Report", report_title])
-    w.writerow(["Lab", safe_csv_cell(lab_name)])
-    w.writerow(["Pulled By", safe_csv_cell(pulled_by)])
-    w.writerow(["Generated", now])
-    w.writerow([])  # blank separator before data
-    return buf.getvalue().encode("utf-8") + csv_bytes
+    return prepend_report_header(csv_bytes, report_title, lab_name, pulled_by, _format_local_time(tz))
 
 
 # ── Lot Activity ──────────────────────────────────────────────────────────

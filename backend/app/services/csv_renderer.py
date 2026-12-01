@@ -4,23 +4,46 @@ import csv
 import io
 
 
-# Spreadsheet apps run a cell that starts with one of these as a formula.
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+# Spreadsheet apps run a cell as a formula when its first non-blank character
+# is one of these, or when it starts with a tab or carriage return.
+# The same rule is in frontend/src/pages/AuditPage.tsx (neutralizeFormula);
+# keep the two in sync.
+_FORMULA_CHARS = ("=", "+", "-", "@")
+_CONTROL_PREFIXES = ("\t", "\r")
 
 
 def safe_csv_cell(value):
     """Stop user text such as an antibody name from running as a spreadsheet formula.
 
-    Prefixing a quote makes Excel and Sheets show the text as-is. Numbers are
-    left alone, so negative values still read as numbers.
+    Prefixing a quote makes Excel and Sheets show the text as-is. Leading
+    whitespace (including non-breaking spaces and newlines) is skipped
+    before checking, since spreadsheets ignore it too. Numbers are left
+    alone, so negative values still read as numbers. Non-strings pass
+    through unchanged.
     """
-    if not isinstance(value, str) or not value.startswith(_FORMULA_PREFIXES):
+    if not isinstance(value, str):
+        return value
+    if not (value.startswith(_CONTROL_PREFIXES) or value.lstrip().startswith(_FORMULA_CHARS)):
         return value
     try:
         float(value)
         return value
     except ValueError:
         return "'" + value
+
+
+def prepend_report_header(
+    csv_bytes: bytes, report_title: str, lab_name: str, pulled_by: str, generated_at: str,
+) -> bytes:
+    """Prepend the same lab / pulled-by / generated rows the PDF header shows."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Report", report_title])
+    w.writerow(["Lab", safe_csv_cell(lab_name)])
+    w.writerow(["Pulled By", safe_csv_cell(pulled_by)])
+    w.writerow(["Generated", generated_at])
+    w.writerow([])
+    return buf.getvalue().encode("utf-8") + csv_bytes
 
 
 def _render(headers: list[str], rows: list[list[str]]) -> bytes:

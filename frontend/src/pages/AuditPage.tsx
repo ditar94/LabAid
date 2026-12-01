@@ -76,10 +76,13 @@ interface RangeNotice {
   latestLabel: string;
 }
 
-// Spreadsheet apps run a cell starting with = + - @ (or a tab or CR) as a
-// formula. Prefix a quote so user-entered text is shown as-is.
+// Spreadsheet apps run a cell as a formula when its first non-blank character
+// is = + - @, or when it starts with a tab or CR. Prefix a quote so
+// user-entered text is shown as-is. Same rule as safe_csv_cell in
+// backend/app/services/csv_renderer.py; keep the two in sync.
 function neutralizeFormula(value: string): string {
-  if (/^[=+\-@\t\r]/.test(value) && Number.isNaN(Number(value))) {
+  const risky = /^[\t\r]/.test(value) || /^[=+\-@]/.test(value.trimStart());
+  if (risky && Number.isNaN(Number(value))) {
     return `'${value}`;
   }
   return value;
@@ -87,7 +90,7 @@ function neutralizeFormula(value: string): string {
 
 function csvEscape(raw: string): string {
   const value = neutralizeFormula(raw);
-  if (value.includes(",") || value.includes('"') || value.includes("\n")) {
+  if (/[,"\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
