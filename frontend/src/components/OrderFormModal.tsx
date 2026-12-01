@@ -58,9 +58,13 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
     e.preventDefault();
     setError(null);
     setSaving(true);
+    const antibodyId = isFreeText ? null : form.antibody_id || null;
+    const itemName = isFreeText ? form.item_name.trim() || null : null;
+    // When editing, only send the item fields that changed: a free-text order linked to an
+    // antibody on receipt keeps its original name, and the antibody is locked once vials arrive.
     const body = {
-      antibody_id: isFreeText ? null : form.antibody_id || null,
-      item_name: isFreeText ? form.item_name.trim() || null : null,
+      ...(!order || antibodyId !== order.antibody_id ? { antibody_id: antibodyId } : {}),
+      ...(!order || isFreeText ? { item_name: itemName } : {}),
       vendor: form.vendor.trim() || null,
       catalog_number: form.catalog_number.trim() || null,
       quantity: parseInt(form.quantity, 10),
