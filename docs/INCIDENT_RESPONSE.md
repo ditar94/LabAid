@@ -4,7 +4,7 @@
 
 | Level | Definition | Examples | Response Time |
 |-------|-----------|----------|---------------|
-| **SEV-1** | Service down, all users affected | Database unreachable, Cloud Run not serving, auth completely broken | Immediate |
+| **SEV-1** | Service down, all users affected | Database unreachable, web service not serving, auth completely broken | Immediate |
 | **SEV-2** | Major feature broken, workaround exists | Email delivery failing, document uploads broken, storage grids not loading | Within 2 hours |
 | **SEV-3** | Minor issue, limited impact | UI glitch, slow queries, non-critical feature degraded | Within 1 business day |
 | **SEV-4** | Cosmetic or low-priority | Typo, minor styling issue, feature request | Next sprint |
@@ -15,9 +15,9 @@
 
 ### Automated
 
-- **Health check**: `/api/health` checks DB connectivity + object storage. Cloud Run restarts unhealthy instances automatically.
-- **Cloud Monitoring**: GCP alerting on Cloud Run error rates, latency, and Cloud SQL metrics.
-- **CI/CD health check**: Post-deploy `curl` to health endpoint in deploy pipeline.
+- **Health check**: `/api/health` checks DB connectivity + object storage. Render uses it as the service health check: a deploy that fails it never goes live, and an unhealthy running instance is restarted.
+- **Render notifications**: Render emails the workspace on failed deploys and service outages (configure under the workspace's **Notifications** settings).
+- **Render metrics**: CPU, memory, and HTTP response metrics on each service's **Metrics** tab.
 
 ### Manual
 
@@ -37,22 +37,14 @@
 
 ### 2. Investigate
 
-**Quick diagnostic commands:**
+**Quick checks:**
+
+- Render dashboard → `labaid` service → **Events** (recent deploys and restarts) and **Logs** (errors)
+- Render dashboard → `labaid-db` → **Info** (status) and **Metrics** (connections, storage)
+- https://status.render.com and https://www.cloudflarestatus.com for provider outages
 
 ```bash
-# Check Cloud Run service status
-gcloud run services describe labaid-backend --region=us-central1 --project=labaid-prod
-
-# Check recent logs for errors
-gcloud run services logs read labaid-backend --region=us-central1 --project=labaid-prod --limit=50
-
-# Check Cloud SQL status
-gcloud sql instances describe labaid-db-prod --project=labaid-prod --format='value(state)'
-
-# Check recent deployments
-gcloud run revisions list --service=labaid-backend --region=us-central1 --project=labaid-prod --limit=5
-
-# Health check
+# Health check (database + object storage)
 curl -sf https://labaid.io/api/health | python3 -m json.tool
 ```
 
@@ -62,12 +54,12 @@ curl -sf https://labaid.io/api/health | python3 -m json.tool
 
 | Issue | Action |
 |-------|--------|
-| Bad deploy broke prod | Roll back to previous revision: `gcloud run services update-traffic labaid-backend --to-revisions=PREVIOUS_REVISION=100 --region=us-central1 --project=labaid-prod` |
-| Database connection errors | Check Cloud SQL instance state, restart if needed: `gcloud sql instances restart labaid-db-prod --project=labaid-prod` |
+| Bad deploy broke prod | In Render, open `labaid` → **Events**, pick the last good deploy and click **Rollback**. Then fix forward on `beta` |
+| Database connection errors | Check `labaid-db` status and connection count in Render; restart the `labaid` service if connections are stuck |
 | Database corruption | Restore from backup (see [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)) |
-| Auth/cookie issues | Verify COOKIE_DOMAIN and APP_URL match, check SECRET_KEY secret hasn't changed |
-| Email delivery failing | Check Resend dashboard, verify API key in Secret Manager |
-| Storage/uploads broken | Check GCS bucket permissions, verify S3_ACCESS_KEY/S3_SECRET_KEY secrets |
+| Auth/cookie issues | Verify APP_URL and CORS_ORIGINS match the site address, check SECRET_KEY hasn't changed in Render |
+| Email delivery failing | Check Resend dashboard, verify RESEND_API_KEY in Render |
+| Storage/uploads broken | Check the R2 bucket and API token in Cloudflare, verify S3_ENDPOINT_URL/S3_ACCESS_KEY/S3_SECRET_KEY in Render |
 | Rate limiting too aggressive | Temporary: increase limits in code and redeploy |
 
 ### 4. Communicate
@@ -152,7 +144,7 @@ What was done to fix the immediate issue.
 |------|---------|------|
 | 1 | On-call engineer | All incidents |
 | 2 | [CONTACT_EMAIL] | SEV-1 or SEV-2 unresolved after 30 min |
-| 3 | GCP Support | Infrastructure issues beyond our control |
+| 3 | Render or Cloudflare support | Infrastructure issues beyond our control |
 
 ---
 
@@ -160,9 +152,8 @@ What was done to fix the immediate issue.
 
 | Resource | URL |
 |----------|-----|
-| Cloud Run Console | https://console.cloud.google.com/run?project=labaid-prod |
-| Cloud SQL Console | https://console.cloud.google.com/sql/instances?project=labaid-prod |
-| Cloud Logging | https://console.cloud.google.com/logs?project=labaid-prod |
+| Render Dashboard | https://dashboard.render.com |
+| Cloudflare Dashboard (R2, DNS) | https://dash.cloudflare.com |
 | Resend Dashboard | https://resend.com/emails |
 | GitHub Actions | https://github.com/ditar94/LabAid/actions |
 | Disaster Recovery | [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) |

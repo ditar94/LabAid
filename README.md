@@ -188,7 +188,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 
 ### Pending: Email Notifications
 
-> Scheduled alerts via Cloud Scheduler + daily digest endpoint. Uses existing Resend integration.
+> Scheduled alerts via a Render cron job + daily digest endpoint. Uses existing Resend integration.
 
 - [ ] Low stock alerts — notify lab admins when antibody inventory drops below threshold
 - [ ] Expiring reagent alerts — daily digest of lots expiring within configurable window
