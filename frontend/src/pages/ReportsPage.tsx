@@ -19,6 +19,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
+import { formatAuditAction } from "../utils/format";
 
 type ReportType = "lot-activity" | "usage" | "usage-trend" | "cocktail-lots" | "admin-activity" | "audit-trail";
 
@@ -913,8 +914,9 @@ export default function ReportsPage() {
                                   ? "action-lot"
                                   : "action-admin"
                       }`}
+                      title={action}
                     >
-                      {action}
+                      {formatAuditAction(action)}
                     </span>
                   </td>
                   <td>{r.user}</td>

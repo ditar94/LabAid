@@ -3562,8 +3562,8 @@ h2 .temp-badge {
   padding: 0.125rem 0.5rem;
   background: var(--bg-muted);
   border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 .action-tag.action-vial {
