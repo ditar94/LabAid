@@ -6757,6 +6757,56 @@ tr.lot-separator-row td {
   gap: 2px;
 }
 
+/* ── Orders ──────────────────────────────────────────────────────────── */
+
+.order-card {
+  cursor: default;
+}
+
+.order-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  column-gap: var(--space-xl);
+}
+
+.order-card-note {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.order-card-actions {
+  margin-top: var(--space-md);
+}
+
+.open-order-prompt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  margin-bottom: var(--space-md);
+  border: 1px solid var(--primary-200);
+  border-radius: var(--radius-lg);
+  background: var(--primary-50);
+  color: var(--text);
+}
+
+.open-order-prompt-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 200px;
+  font-size: var(--text-sm);
+}
+
+.order-form-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
 /* ── Dashboard Sections ───────────────────────────────────────────────── */
 
 .dashboard-section-wrapper {
