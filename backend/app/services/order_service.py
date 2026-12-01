@@ -1,0 +1,349 @@
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.models import (
+    Antibody,
+    Lab,
+    Lot,
+    ReagentOrder,
+    ReagentOrderReceipt,
+    ReagentOrderStatus,
+    User,
+    UserRole,
+)
+from app.schemas.schemas import (
+    ReagentOrderCreate,
+    ReagentOrderOut,
+    ReagentOrderPlace,
+    ReagentOrderReceiptOut,
+    ReagentOrderUpdate,
+)
+from app.services.audit import is_support, log_audit, snapshot_reagent_order
+
+OPEN_STATUSES = (
+    ReagentOrderStatus.REQUESTED,
+    ReagentOrderStatus.APPROVED,
+    ReagentOrderStatus.ORDERED,
+    ReagentOrderStatus.BACKORDERED,
+)
+RECEIVABLE_STATUSES = (
+    ReagentOrderStatus.APPROVED,
+    ReagentOrderStatus.ORDERED,
+    ReagentOrderStatus.BACKORDERED,
+)
+APPROVER_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def is_approver(user: User) -> bool:
+    return user.role in APPROVER_ROLES
+
+
+def antibody_label(ab: Antibody | None) -> str | None:
+    if not ab:
+        return None
+    return ab.name or "-".join(filter(None, [ab.target, ab.fluorochrome])) or "Unnamed"
+
+
+def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: dict | None, note: str | None = None):
+    log_audit(
+        db,
+        lab_id=order.lab_id,
+        user_id=user.id,
+        action=action,
+        entity_type="reagent_order",
+        entity_id=order.id,
+        before_state=before,
+        after_state=snapshot_reagent_order(order),
+        note=note,
+        is_support_action=is_support(user),
+    )
+
+
+def _get_antibody(db: Session, lab_id: UUID, antibody_id: UUID) -> Antibody:
+    ab = db.query(Antibody).filter(Antibody.id == antibody_id, Antibody.lab_id == lab_id).first()
+    if not ab:
+        raise HTTPException(status_code=404, detail="Antibody not found")
+    return ab
+
+
+def get_order(db: Session, lab_id: UUID, order_id: UUID) -> ReagentOrder:
+    order = (
+        db.query(ReagentOrder)
+        .filter(ReagentOrder.id == order_id, ReagentOrder.lab_id == lab_id)
+        .first()
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
+def _require_status(order: ReagentOrder, *allowed: ReagentOrderStatus):
+    if order.status not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order is {order.status.value} and cannot be changed this way",
+        )
+
+
+def list_orders(
+    db: Session,
+    lab_id: UUID,
+    *,
+    open_only: bool = False,
+    antibody_id: UUID | None = None,
+) -> list[ReagentOrderOut]:
+    q = (
+        db.query(ReagentOrder)
+        .options(selectinload(ReagentOrder.receipts))
+        .filter(ReagentOrder.lab_id == lab_id)
+    )
+    if open_only:
+        q = q.filter(ReagentOrder.status.in_(OPEN_STATUSES))
+    if antibody_id:
+        q = q.filter(ReagentOrder.antibody_id == antibody_id)
+    orders = q.order_by(ReagentOrder.created_at.desc()).all()
+    return enrich_orders(db, orders)
+
+
+def delete_lab_orders(db: Session, lab_id: UUID) -> None:
+    """Hard-delete a lab's orders and receipts. Run before deleting the lab's lots, antibodies or users,
+    which these rows reference."""
+    lab_order_ids = select(ReagentOrder.id).where(ReagentOrder.lab_id == lab_id)
+    db.query(ReagentOrderReceipt).filter(ReagentOrderReceipt.order_id.in_(lab_order_ids)).delete(synchronize_session=False)
+    db.query(ReagentOrder).filter(ReagentOrder.lab_id == lab_id).delete(synchronize_session=False)
+
+
+def pending_approval_count(db: Session, lab_id: UUID) -> int:
+    return (
+        db.query(ReagentOrder)
+        .filter(ReagentOrder.lab_id == lab_id, ReagentOrder.status == ReagentOrderStatus.REQUESTED)
+        .count()
+    )
+
+
+def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderOut]:
+    user_ids = set()
+    lot_ids = set()
+    for o in orders:
+        user_ids |= {uid for uid in (o.requested_by, o.approved_by, o.ordered_by) if uid}
+        for r in o.receipts:
+            user_ids.add(r.received_by)
+            lot_ids.add(r.lot_id)
+    users = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
+    lots = {lot.id: lot for lot in db.query(Lot).filter(Lot.id.in_(lot_ids)).all()} if lot_ids else {}
+    ab_ids = {o.antibody_id for o in orders if o.antibody_id}
+    abs_ = {a.id: a for a in db.query(Antibody).filter(Antibody.id.in_(ab_ids)).all()} if ab_ids else {}
+
+    def name(uid):
+        u = users.get(uid) if uid else None
+        return u.full_name if u else None
+
+    out = []
+    for o in orders:
+        out.append(ReagentOrderOut(
+            id=o.id,
+            lab_id=o.lab_id,
+            antibody_id=o.antibody_id,
+            antibody_label=antibody_label(abs_.get(o.antibody_id)),
+            item_name=o.item_name,
+            vendor=o.vendor,
+            catalog_number=o.catalog_number,
+            quantity=o.quantity,
+            quantity_received=o.quantity_received,
+            unit_price=o.unit_price,
+            cost_center=o.cost_center,
+            notes=o.notes,
+            status=o.status,
+            requested_by=o.requested_by,
+            requested_by_name=name(o.requested_by),
+            approved_by=o.approved_by,
+            approved_by_name=name(o.approved_by),
+            approved_at=o.approved_at,
+            rejection_note=o.rejection_note,
+            ordered_by=o.ordered_by,
+            ordered_by_name=name(o.ordered_by),
+            ordered_at=o.ordered_at,
+            po_number=o.po_number,
+            vendor_order_number=o.vendor_order_number,
+            expected_date=o.expected_date,
+            received_at=o.received_at,
+            cancelled_at=o.cancelled_at,
+            cancel_note=o.cancel_note,
+            created_at=o.created_at,
+            receipts=[
+                ReagentOrderReceiptOut(
+                    id=r.id,
+                    lot_id=r.lot_id,
+                    lot_number=lots[r.lot_id].lot_number if r.lot_id in lots else None,
+                    quantity=r.quantity,
+                    received_by=r.received_by,
+                    received_by_name=name(r.received_by),
+                    received_at=r.received_at,
+                )
+                for r in o.receipts
+            ],
+        ))
+    return out
+
+
+def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOrder:
+    vendor = body.vendor
+    catalog_number = body.catalog_number
+    if body.antibody_id:
+        ab = _get_antibody(db, user.lab_id, body.antibody_id)
+        vendor = vendor or ab.vendor
+        catalog_number = catalog_number or ab.catalog_number
+
+    order = ReagentOrder(
+        lab_id=user.lab_id,
+        antibody_id=body.antibody_id,
+        item_name=body.item_name.strip() if body.item_name else None,
+        vendor=vendor,
+        catalog_number=catalog_number,
+        quantity=body.quantity,
+        unit_price=body.unit_price,
+        cost_center=body.cost_center,
+        notes=body.notes,
+        status=ReagentOrderStatus.REQUESTED,
+        requested_by=user.id,
+    )
+    db.add(order)
+    db.flush()
+    _audit(db, user, order, "reagent_order.requested", None)
+
+    lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
+    approval_required = (lab.settings or {}).get("order_approval_required", True) if lab else True
+    if is_approver(user) or not approval_required:
+        _approve(db, user, order, note="Auto-approved")
+    return order
+
+
+def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
+    is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
+    if not (is_own_request or (is_approver(user) and order.status in OPEN_STATUSES)):
+        raise HTTPException(status_code=403, detail="You can't edit this order")
+
+    before = snapshot_reagent_order(order)
+    updates = body.model_dump(exclude_unset=True)
+    if updates.get("antibody_id"):
+        _get_antibody(db, order.lab_id, updates["antibody_id"])
+    if "quantity" in updates and updates["quantity"] is None:
+        del updates["quantity"]
+    if updates.get("quantity") is not None and updates["quantity"] < order.quantity_received:
+        raise HTTPException(status_code=400, detail=f"{order.quantity_received} vials were already received")
+    if "antibody_id" in updates and updates["antibody_id"] != order.antibody_id and order.quantity_received > 0:
+        raise HTTPException(status_code=400, detail="The antibody can't change after vials were received")
+    for field, value in updates.items():
+        setattr(order, field, value)
+    # Lowering the quantity to what already arrived means nothing more is coming.
+    if order.quantity_received > 0 and order.quantity_received >= order.quantity:
+        order.status = ReagentOrderStatus.RECEIVED
+        order.received_at = _now()
+    if not order.antibody_id and not (order.item_name and order.item_name.strip()):
+        raise HTTPException(status_code=400, detail="Choose an antibody or enter an item name")
+    _audit(db, user, order, "reagent_order.updated", before)
+    return order
+
+
+def _approve(db: Session, user: User, order: ReagentOrder, note: str | None = None):
+    before = snapshot_reagent_order(order)
+    order.status = ReagentOrderStatus.APPROVED
+    order.approved_by = user.id
+    order.approved_at = _now()
+    _audit(db, user, order, "reagent_order.approved", before, note)
+
+
+def approve_order(db: Session, user: User, order: ReagentOrder) -> ReagentOrder:
+    _require_status(order, ReagentOrderStatus.REQUESTED)
+    _approve(db, user, order)
+    return order
+
+
+def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> ReagentOrder:
+    _require_status(order, ReagentOrderStatus.REQUESTED)
+    if not note or not note.strip():
+        raise HTTPException(status_code=400, detail="Rejection reason is required")
+    before = snapshot_reagent_order(order)
+    order.status = ReagentOrderStatus.REJECTED
+    order.approved_by = user.id
+    order.approved_at = _now()
+    order.rejection_note = note.strip()
+    _audit(db, user, order, "reagent_order.rejected", before, order.rejection_note)
+    return order
+
+
+def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderPlace) -> ReagentOrder:
+    _require_status(order, ReagentOrderStatus.APPROVED, ReagentOrderStatus.BACKORDERED)
+    before = snapshot_reagent_order(order)
+    order.status = ReagentOrderStatus.ORDERED
+    if not order.ordered_at:
+        order.ordered_by = user.id
+        order.ordered_at = _now()
+    if body.po_number is not None:
+        order.po_number = body.po_number
+    if body.vendor_order_number is not None:
+        order.vendor_order_number = body.vendor_order_number
+    if body.expected_date is not None:
+        order.expected_date = body.expected_date
+    _audit(db, user, order, "reagent_order.ordered", before)
+    return order
+
+
+def backorder_order(db: Session, user: User, order: ReagentOrder, expected_date) -> ReagentOrder:
+    _require_status(order, ReagentOrderStatus.ORDERED)
+    before = snapshot_reagent_order(order)
+    order.status = ReagentOrderStatus.BACKORDERED
+    if expected_date is not None:
+        order.expected_date = expected_date
+    _audit(db, user, order, "reagent_order.backordered", before)
+    return order
+
+
+def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None) -> ReagentOrder:
+    _require_status(order, *OPEN_STATUSES)
+    is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
+    if not (is_own_request or is_approver(user)):
+        raise HTTPException(status_code=403, detail="You can't cancel this order")
+    before = snapshot_reagent_order(order)
+    order.status = ReagentOrderStatus.CANCELLED
+    order.cancelled_by = user.id
+    order.cancelled_at = _now()
+    order.cancel_note = note.strip() if note and note.strip() else None
+    _audit(db, user, order, "reagent_order.cancelled", before, order.cancel_note)
+    return order
+
+
+def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: UUID, quantity: int) -> ReagentOrder:
+    # Lock the row so two receipts at once can't both pass the outstanding-quantity check.
+    db.refresh(order, with_for_update=True)
+    _require_status(order, *RECEIVABLE_STATUSES)
+    remaining = order.quantity - order.quantity_received
+    if quantity > remaining:
+        raise HTTPException(status_code=400, detail=f"Only {remaining} more vials are expected on this order")
+    lot = db.query(Lot).filter(Lot.id == lot_id, Lot.lab_id == order.lab_id).first()
+    if not lot:
+        raise HTTPException(status_code=404, detail="Lot not found")
+    if order.antibody_id and lot.antibody_id != order.antibody_id:
+        raise HTTPException(status_code=400, detail="This lot is for a different antibody than the order")
+
+    before = snapshot_reagent_order(order)
+    if not order.antibody_id:
+        order.antibody_id = lot.antibody_id
+    db.add(ReagentOrderReceipt(order_id=order.id, lot_id=lot.id, quantity=quantity, received_by=user.id))
+    order.quantity_received += quantity
+    if order.quantity_received >= order.quantity:
+        order.status = ReagentOrderStatus.RECEIVED
+        order.received_at = _now()
+    _audit(
+        db, user, order, "reagent_order.received", before,
+        f"{quantity} received into lot {lot.lot_number} ({order.quantity_received}/{order.quantity})",
+    )
+    return order
