@@ -678,7 +678,8 @@ class TestNotifications:
         client.post(f"/api/orders/{order['id']}/approve", headers=auth_headers)
         client.post(f"/api/orders/{order['id']}/order", json={"expected_date": "2026-12-20"}, headers=auth_headers)
         assert [e.to for e in sent] == [tech.email, tech.email]
-        assert "approved" in sent[0].subject
+        assert sent[0].subject == "LabAid: your order for CD3-FITC was approved"
+        assert sent[1].subject == "LabAid: your order for CD3-FITC was placed"
         assert "Expected 2026-12-20" in sent[1].html
 
         sent.clear()
