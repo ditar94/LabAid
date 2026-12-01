@@ -187,6 +187,7 @@ export default function DashboardPage() {
     queryClient.invalidateQueries({ queryKey: ["temp-storage"] });
     queryClient.invalidateQueries({ queryKey: ["lot-requests"] });
     queryClient.invalidateQueries({ queryKey: ["cocktail-lots"] });
+    queryClient.invalidateQueries({ queryKey: ["orders"] });
   }, [queryClient]);
 
   const ptr = usePullToRefresh({

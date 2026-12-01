@@ -21,7 +21,7 @@ from app.schemas.schemas import (
     ReagentOrderReceiptOut,
     ReagentOrderUpdate,
 )
-from app.services.audit import is_support, log_audit
+from app.services.audit import is_support, log_audit, snapshot_reagent_order
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -51,23 +51,6 @@ def antibody_label(ab: Antibody | None) -> str | None:
     return ab.name or "-".join(filter(None, [ab.target, ab.fluorochrome])) or "Unnamed"
 
 
-def snapshot_order(order: ReagentOrder) -> dict:
-    return {
-        "antibody_id": str(order.antibody_id) if order.antibody_id else None,
-        "item_name": order.item_name,
-        "vendor": order.vendor,
-        "catalog_number": order.catalog_number,
-        "quantity": order.quantity,
-        "quantity_received": order.quantity_received,
-        "unit_price": str(order.unit_price) if order.unit_price is not None else None,
-        "cost_center": order.cost_center,
-        "status": order.status.value if order.status else None,
-        "po_number": order.po_number,
-        "vendor_order_number": order.vendor_order_number,
-        "expected_date": order.expected_date.isoformat() if order.expected_date else None,
-    }
-
-
 def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: dict | None, note: str | None = None):
     log_audit(
         db,
@@ -77,7 +60,7 @@ def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: di
         entity_type="reagent_order",
         entity_id=order.id,
         before_state=before,
-        after_state=snapshot_order(order),
+        after_state=snapshot_reagent_order(order),
         note=note,
         is_support_action=is_support(user),
     )
@@ -239,7 +222,7 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
     if not (is_own_request or (is_approver(user) and order.status in OPEN_STATUSES)):
         raise HTTPException(status_code=403, detail="You can't edit this order")
 
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     updates = body.model_dump(exclude_unset=True)
     if updates.get("antibody_id"):
         _get_antibody(db, order.lab_id, updates["antibody_id"])
@@ -247,8 +230,14 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
         del updates["quantity"]
     if updates.get("quantity") is not None and updates["quantity"] < order.quantity_received:
         raise HTTPException(status_code=400, detail=f"{order.quantity_received} vials were already received")
+    if "antibody_id" in updates and updates["antibody_id"] != order.antibody_id and order.quantity_received > 0:
+        raise HTTPException(status_code=400, detail="The antibody can't change after vials were received")
     for field, value in updates.items():
         setattr(order, field, value)
+    # Lowering the quantity to what already arrived means nothing more is coming.
+    if order.quantity_received > 0 and order.quantity_received >= order.quantity:
+        order.status = ReagentOrderStatus.RECEIVED
+        order.received_at = _now()
     if not order.antibody_id and not (order.item_name and order.item_name.strip()):
         raise HTTPException(status_code=400, detail="Choose an antibody or enter an item name")
     _audit(db, user, order, "reagent_order.updated", before)
@@ -256,7 +245,7 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
 
 
 def _approve(db: Session, user: User, order: ReagentOrder, note: str | None = None):
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.APPROVED
     order.approved_by = user.id
     order.approved_at = _now()
@@ -273,7 +262,7 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
     _require_status(order, ReagentOrderStatus.REQUESTED)
     if not note or not note.strip():
         raise HTTPException(status_code=400, detail="Rejection reason is required")
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.REJECTED
     order.approved_by = user.id
     order.approved_at = _now()
@@ -284,7 +273,7 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
 
 def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderPlace) -> ReagentOrder:
     _require_status(order, ReagentOrderStatus.APPROVED, ReagentOrderStatus.BACKORDERED)
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.ORDERED
     if not order.ordered_at:
         order.ordered_by = user.id
@@ -301,7 +290,7 @@ def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrder
 
 def backorder_order(db: Session, user: User, order: ReagentOrder, expected_date) -> ReagentOrder:
     _require_status(order, ReagentOrderStatus.ORDERED)
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.BACKORDERED
     if expected_date is not None:
         order.expected_date = expected_date
@@ -314,7 +303,7 @@ def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None)
     is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
     if not (is_own_request or is_approver(user)):
         raise HTTPException(status_code=403, detail="You can't cancel this order")
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.CANCELLED
     order.cancelled_by = user.id
     order.cancelled_at = _now()
@@ -325,13 +314,16 @@ def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None)
 
 def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: UUID, quantity: int) -> ReagentOrder:
     _require_status(order, *RECEIVABLE_STATUSES)
+    remaining = order.quantity - order.quantity_received
+    if quantity > remaining:
+        raise HTTPException(status_code=400, detail=f"Only {remaining} more vials are expected on this order")
     lot = db.query(Lot).filter(Lot.id == lot_id, Lot.lab_id == order.lab_id).first()
     if not lot:
         raise HTTPException(status_code=404, detail="Lot not found")
     if order.antibody_id and lot.antibody_id != order.antibody_id:
         raise HTTPException(status_code=400, detail="This lot is for a different antibody than the order")
 
-    before = snapshot_order(order)
+    before = snapshot_reagent_order(order)
     if not order.antibody_id:
         order.antibody_id = lot.antibody_id
     db.add(ReagentOrderReceipt(order_id=order.id, lot_id=lot.id, quantity=quantity, received_by=user.id))
