@@ -13,15 +13,26 @@ Both are defined in `render.yaml`. Production and staging are separate database 
 
 ### Connection and credentials
 
-- Render creates the database user (`labaid`) and password. The Blueprint passes the connection string to the web service as `DATABASE_URL` (`fromDatabase` → `connectionString`), which is the internal address on Render's private network. The password never appears in the repo or in `render.yaml`.
-- The external connection string (for `psql` or `pg_dump` from outside Render) is on the database's **Connect** page in the dashboard. Treat it like a password.
-- Render databases accept external connections from the IP ranges in the database's **Access Control** list. Narrow it to the addresses that need it, or remove external access entirely, from the dashboard.
+| Variable | Role | Privileges | Used by |
+|----------|------|------------|---------|
+| `DATABASE_URL_MIGRATE` | `labaid` (owner Render created) | Full DDL | Alembic, at container start only |
+| `DATABASE_URL` | `labaid_app` | `SELECT, INSERT, UPDATE, DELETE` (no DDL) | The running app |
 
-### Database users today
+- The Blueprint passes the owner's internal connection string as `DATABASE_URL_MIGRATE` (`fromDatabase` → `connectionString`). The password never appears in the repo.
+- `DATABASE_URL` is entered by hand in the Render dashboard (`sync: false`): the internal connection string with `labaid_app`'s credentials. The app can read and write rows but can't create, alter or drop tables, so a SQL injection can't change the schema.
+- The external connection string (for `psql` or `pg_dump` from outside Render) is on the database's **Connect** page. Treat it like a password.
+- Render databases accept external connections from the IP ranges in the database's **Access Control** list. Narrow it to the addresses that need it, or remove external access entirely.
 
-The app and Alembic both connect as the database owner Render created. That's simpler than the old Google Cloud setup, which ran the app as a DML-only user, but it means a compromised app process could change the schema.
+### Setting up `labaid_app`
 
-The fix is to run migrations as the owner (so every table keeps a single owner that later migrations can alter) and have the app connect as a separate DML-only `labaid_app` role. That change comes in its own PR together with the `render.yaml` and Dockerfile changes it needs.
+The container creates the role itself: on every start, after migrations and while the owner credentials are still available, `backend/scripts/setup_app_role.py` creates `labaid_app` (or sets its password) from the password in `DATABASE_URL`, grants DML on existing tables and sequences, and sets default privileges for tables later migrations create. Until `DATABASE_URL` names `labaid_app`, it only logs a warning, so the app keeps running on the owner connection while you switch.
+
+To switch a service over, or to rotate the password:
+
+1. Generate a URL-safe password: `openssl rand -hex 24` (never `-base64`).
+2. In Render, open the database's **Connect** page and copy the **internal** connection string. Replace the user and password in it with `labaid_app` and the new password.
+3. Paste that into the web service's `DATABASE_URL` and save. Render redeploys, the startup step creates or updates the role, and the app connects as `labaid_app`.
+4. Check `/api/health` shows `"database": "ok"`.
 
 ---
 
@@ -40,7 +51,7 @@ The fix is to run migrations as the owner (so every table keeps a single owner t
 The root `Dockerfile` starts the container with:
 
 ```dockerfile
-CMD alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 2
+CMD alembic upgrade head && python scripts/setup_app_role.py && unset DATABASE_URL_MIGRATE && exec uvicorn app.main:app ...
 ```
 
-Every deploy applies pending migrations before the app starts. If a migration fails, the container exits, the deploy fails, and Render keeps the previous version running.
+Alembic connects with `DATABASE_URL_MIGRATE` (the owner), so every table and sequence stays owned by one role and later migrations can alter them. The owner credentials are then removed from the environment, and the server starts with only `DATABASE_URL` (`labaid_app`). Every deploy applies pending migrations before the app starts. If a migration fails, the container exits, the deploy fails, and Render keeps the previous version running.

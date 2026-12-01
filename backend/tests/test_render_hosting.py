@@ -1,7 +1,10 @@
+import importlib.util
 import uuid
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from app.core.config import settings
 from app.models.models import AuthProviderType, LabAuthProvider
@@ -242,3 +245,70 @@ class TestObjectTagging:
         with patch.object(settings, "S3_OBJECT_TAGGING", False):
             service.update_tags("k", {"storage-class": "cold"})
         service._client.put_object_tagging.assert_not_called()
+
+
+class TestLeastPrivilegeDatabaseUser:
+    """The web service must connect as the DML-only role, never the owner."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def _web_services(self):
+        blueprint = yaml.safe_load((self.ROOT / "render.yaml").read_text())
+        return [s for s in blueprint["services"] if s["type"] == "web"]
+
+    def test_app_url_is_not_the_owner_connection_string(self):
+        for service in self._web_services():
+            env = {e["key"]: e for e in service["envVars"]}
+            assert env["DATABASE_URL"] == {"key": "DATABASE_URL", "sync": False}, service["name"]
+            assert env["DATABASE_URL_MIGRATE"]["fromDatabase"]["property"] == "connectionString"
+
+    def test_owner_credentials_are_dropped_before_the_server_starts(self):
+        cmd = next(
+            line for line in (self.ROOT / "Dockerfile").read_text().splitlines()
+            if line.startswith("CMD ")
+        )
+        order = ["alembic upgrade head", "scripts/setup_app_role.py", "unset DATABASE_URL_MIGRATE", "uvicorn"]
+        positions = [cmd.index(step) for step in order]
+        assert positions == sorted(positions)
+
+
+def _load_setup_app_role():
+    spec = importlib.util.spec_from_file_location(
+        "setup_app_role", Path(__file__).resolve().parents[1] / "scripts" / "setup_app_role.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestSetupAppRole:
+    def test_does_nothing_without_owner_url(self, monkeypatch):
+        module = _load_setup_app_role()
+        monkeypatch.delenv("DATABASE_URL_MIGRATE", raising=False)
+        with patch.object(module, "create_engine") as engine:
+            assert module.main() == 0
+        engine.assert_not_called()
+
+    def test_leaves_database_alone_while_app_still_uses_owner(self, monkeypatch, capsys):
+        module = _load_setup_app_role()
+        monkeypatch.setenv("DATABASE_URL_MIGRATE", "postgresql://labaid:owner@db/labaid")
+        monkeypatch.setenv("DATABASE_URL", "postgresql://labaid:owner@db/labaid")
+        with patch.object(module, "create_engine") as engine:
+            assert module.main() == 0
+        engine.assert_not_called()
+        assert "WARNING" in capsys.readouterr().out
+
+    def test_sets_the_password_from_database_url(self, monkeypatch):
+        module = _load_setup_app_role()
+        monkeypatch.setenv("DATABASE_URL_MIGRATE", "postgresql://labaid:owner@db/labaid")
+        monkeypatch.setenv("DATABASE_URL", "postgresql://labaid_app:s3cret@db/labaid")
+        with patch.object(module, "create_engine") as engine:
+            conn = engine.return_value.begin.return_value.__enter__.return_value
+            conn.execute.return_value.scalar.side_effect = [None, "ALTER ROLE ...", "labaid"]
+            assert module.main() == 0
+        statements = [str(c.args[0]) for c in conn.execute.call_args_list]
+        params = [c.args[1] for c in conn.execute.call_args_list if len(c.args) > 1]
+        assert "CREATE ROLE labaid_app LOGIN" in statements
+        assert {"r": "labaid_app", "p": "s3cret"} in params
+        assert not any("s3cret" in s for s in statements)
+        assert any("ALTER DEFAULT PRIVILEGES" in s and "TABLES" in s for s in statements)
