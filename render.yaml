@@ -47,6 +47,8 @@ services:
         value: resend
       - key: DEMO_SEND_EMAIL
         value: "True"
+      - key: ADMIN_EMAIL
+        value: support@labaid.io
       - key: RESEND_API_KEY
         sync: false
       - key: S3_ENDPOINT_URL

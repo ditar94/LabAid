@@ -50,12 +50,7 @@ class Settings(BaseSettings):
     # Key used to encrypt SSO client secrets stored in the database
     SSO_SECRET_KEY: str | None = None
 
-    # Email notifications (SMTP)
-    SMTP_HOST: str | None = None
-    SMTP_PORT: int = 587
-    SMTP_USER: str | None = None
-    SMTP_PASSWORD: str | None = None
-    SMTP_FROM: str | None = None
+    # Inbox that receives support-ticket notifications
     ADMIN_EMAIL: str | None = None
 
     # Email-based account invitations (Resend)
