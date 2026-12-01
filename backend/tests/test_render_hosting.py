@@ -24,7 +24,7 @@ class TestSsoSecretEncryption:
             assert resolve_secret(_provider({"client_secret_ref": ref})) == "my-client-secret"
 
     def test_store_without_key_raises(self):
-        with patch.object(settings, "SSO_SECRET_KEY", None), patch.object(settings, "GCP_PROJECT", None):
+        with patch.object(settings, "SSO_SECRET_KEY", None):
             with pytest.raises(ValueError):
                 store_secret("lab", "oidc_microsoft", "x")
 
@@ -34,21 +34,8 @@ class TestSsoSecretEncryption:
         with patch.object(settings, "SSO_SECRET_KEY", "key-two"):
             assert resolve_secret(_provider({"client_secret_ref": ref})) is None
 
-    @patch("google.cloud.secretmanager.SecretManagerServiceClient", side_effect=RuntimeError("no credentials"))
-    def test_unreadable_gcp_ref_returns_none(self, _client):
+    def test_legacy_secret_manager_ref_is_not_resolved(self):
         assert resolve_secret(_provider({"client_secret_ref": "projects/p/secrets/s/versions/1"})) is None
-
-    @patch("app.services.oidc_service._store_gcp_secret", return_value="projects/p/secrets/s/versions/1")
-    def test_google_cloud_without_key_uses_secret_manager(self, mock_store):
-        with patch.object(settings, "SSO_SECRET_KEY", None), patch.object(settings, "GCP_PROJECT", "p"):
-            assert store_secret("lab", "oidc_microsoft", "x") == "projects/p/secrets/s/versions/1"
-        mock_store.assert_called_once()
-
-    @patch("app.services.oidc_service._store_gcp_secret")
-    def test_key_takes_precedence_over_google_cloud(self, mock_store):
-        with patch.object(settings, "SSO_SECRET_KEY", "k"), patch.object(settings, "GCP_PROJECT", "p"):
-            assert store_secret("lab", "oidc_microsoft", "x").startswith("enc:v1:")
-        mock_store.assert_not_called()
 
     def test_plain_secret_still_supported(self):
         assert resolve_secret(_provider({"client_secret": "plain"})) == "plain"
@@ -56,7 +43,7 @@ class TestSsoSecretEncryption:
 
 class TestInternalCronSecret:
     def test_disabled_without_secret(self, client):
-        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", None):
+        with patch.object(settings, "INTERNAL_CRON_SECRET", None):
             res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer x"})
         assert res.status_code == 403
 
@@ -75,39 +62,6 @@ class TestInternalCronSecret:
             res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer right-secret"})
         assert res.status_code == 200
         assert res.json() == {"deleted": 0}
-
-
-    @patch("app.routers.internal._verify_google_oidc_token")
-    def test_google_cloud_scheduler_token_still_accepted(self, mock_verify, client):
-        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"):
-            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer google-token"})
-        assert res.status_code == 200
-        mock_verify.assert_called_once_with("google-token")
-
-
-    @patch("app.routers.internal._verify_google_oidc_token")
-    def test_wrong_secret_on_google_cloud_falls_through_to_oidc(self, mock_verify, client):
-        with patch.object(settings, "INTERNAL_CRON_SECRET", "right-secret"), patch.object(settings, "GCP_PROJECT", "p"):
-            client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer wrong"})
-        mock_verify.assert_called_once_with("wrong")
-
-    @pytest.mark.parametrize("email,status", [
-        ("cloud-scheduler@p.iam.gserviceaccount.com", 200),
-        ("someone-else@p.iam.gserviceaccount.com", 401),
-        ("cloud-scheduler@other.iam.gserviceaccount.com", 401),
-    ])
-    def test_only_the_cloud_scheduler_account_is_accepted(self, client, email, status):
-        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"), \
-                patch("google.oauth2.id_token.verify_oauth2_token", return_value={"email": email}):
-            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer t"})
-        assert res.status_code == status
-
-    def test_failed_oidc_does_not_log_the_token(self, client, caplog):
-        with patch.object(settings, "INTERNAL_CRON_SECRET", None), patch.object(settings, "GCP_PROJECT", "p"), \
-                patch("google.oauth2.id_token.verify_oauth2_token", side_effect=ValueError("bad token: SECRET-VALUE")):
-            res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer SECRET-VALUE"})
-        assert res.status_code == 401
-        assert "SECRET-VALUE" not in caplog.text
 
 
 class TestSecurityHeaders:
@@ -240,16 +194,14 @@ class TestFrontendHeaders:
 
 
 class TestIsProduction:
-    @pytest.mark.parametrize("environment,gcp_project,expected", [
-        ("development", None, False),
-        ("development", "labaid-prod", True),
-        ("staging", None, True),
-        ("production", None, True),
-        ("production", "labaid-prod", True),
+    @pytest.mark.parametrize("environment,expected", [
+        ("development", False),
+        ("staging", True),
+        ("production", True),
     ])
-    def test_matrix(self, environment, gcp_project, expected):
+    def test_matrix(self, environment, expected):
         from app.core.config import Settings
-        s = Settings(_env_file=None, ENVIRONMENT=environment, GCP_PROJECT=gcp_project)
+        s = Settings(_env_file=None, ENVIRONMENT=environment)
         assert s.is_production is expected
 
 
