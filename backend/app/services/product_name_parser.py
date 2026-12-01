@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Product Name Parser
 
@@ -10,6 +8,8 @@ Extracts target and fluorochrome from product brand names like:
 
 Uses the fluorochrome catalog for matching known fluorochromes.
 """
+
+from __future__ import annotations
 
 import re
 from dataclasses import dataclass

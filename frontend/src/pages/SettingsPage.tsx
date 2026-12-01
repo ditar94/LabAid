@@ -88,6 +88,19 @@ export default function SettingsPage() {
 
       <div className="setting-row">
         <div className="setting-label">
+          <div className="setting-title">Order approval</div>
+          <div className="setting-desc">Require a supervisor to approve reagent orders requested by techs</div>
+        </div>
+        <ToggleSwitch
+          checked={labSettings.order_approval_required ?? true}
+          onChange={() => updateSetting({
+            order_approval_required: !(labSettings.order_approval_required ?? true),
+          })}
+        />
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
           <div className="setting-title">Expiry warning</div>
           <div className="setting-desc">Days before expiration to flag lots as expiring soon</div>
         </div>

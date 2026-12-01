@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Canonical Fluorochrome Catalog
 
@@ -10,6 +8,8 @@ Usage:
     from app.services.fluorochrome_catalog import normalize_fluorochrome
     canonical = normalize_fluorochrome("BV 786")  # Returns "BV786"
 """
+
+from __future__ import annotations
 
 import re
 

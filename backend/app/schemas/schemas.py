@@ -1,9 +1,10 @@
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, model_validator
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
-from app.models.models import AuthProviderType, CocktailLotStatus, Designation, LotRequestStatus, QCStatus, TicketStatus, UserRole, VialStatus
+from app.models.models import AuthProviderType, CocktailLotStatus, Designation, LotRequestStatus, QCStatus, ReagentOrderStatus, TicketStatus, UserRole, VialStatus
 
 
 # ── Auth ───────────────────────────────────────────────────────────────────
@@ -180,6 +181,7 @@ class LabSettingsUpdate(BaseModel):
     sso_enabled: bool | None = None
     setup_complete: bool | None = None
     billing_url: str | None = None
+    order_approval_required: bool | None = None
 
 
 class SetupRequest(BaseModel):
@@ -799,6 +801,106 @@ class LotRequestOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ── Reagent Orders ────────────────────────────────────────────────────────
+
+
+class ReagentOrderCreate(BaseModel):
+    antibody_id: UUID | None = None
+    item_name: str | None = None
+    vendor: str | None = None
+    catalog_number: str | None = None
+    quantity: int = Field(gt=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    cost_center: str | None = None
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def require_item(self):
+        if not self.antibody_id and not (self.item_name and self.item_name.strip()):
+            raise ValueError("Choose an antibody or enter an item name")
+        return self
+
+
+class ReagentOrderUpdate(BaseModel):
+    antibody_id: UUID | None = None
+    item_name: str | None = None
+    vendor: str | None = None
+    catalog_number: str | None = None
+    quantity: int | None = Field(default=None, gt=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    cost_center: str | None = None
+    notes: str | None = None
+    po_number: str | None = None
+    vendor_order_number: str | None = None
+    expected_date: date | None = None
+
+
+class ReagentOrderReject(BaseModel):
+    rejection_note: str
+
+
+class ReagentOrderPlace(BaseModel):
+    po_number: str | None = None
+    vendor_order_number: str | None = None
+    expected_date: date | None = None
+
+
+class ReagentOrderBackorder(BaseModel):
+    expected_date: date | None = None
+
+
+class ReagentOrderCancel(BaseModel):
+    cancel_note: str | None = None
+
+
+class ReagentOrderReceive(BaseModel):
+    lot_id: UUID
+    quantity: int = Field(gt=0)
+
+
+class ReagentOrderReceiptOut(BaseModel):
+    id: UUID
+    lot_id: UUID
+    lot_number: str | None = None
+    quantity: int
+    received_by: UUID
+    received_by_name: str | None = None
+    received_at: datetime | None
+
+
+class ReagentOrderOut(BaseModel):
+    id: UUID
+    lab_id: UUID
+    antibody_id: UUID | None
+    antibody_label: str | None = None
+    item_name: str | None
+    vendor: str | None
+    catalog_number: str | None
+    quantity: int
+    quantity_received: int
+    unit_price: Decimal | None
+    cost_center: str | None
+    notes: str | None
+    status: ReagentOrderStatus
+    requested_by: UUID
+    requested_by_name: str | None = None
+    approved_by: UUID | None
+    approved_by_name: str | None = None
+    approved_at: datetime | None
+    rejection_note: str | None
+    ordered_by: UUID | None
+    ordered_by_name: str | None = None
+    ordered_at: datetime | None
+    po_number: str | None
+    vendor_order_number: str | None
+    expected_date: date | None
+    received_at: datetime | None
+    cancelled_at: datetime | None
+    cancel_note: str | None
+    created_at: datetime | None
+    receipts: list[ReagentOrderReceiptOut] = []
 
 
 # ── Cocktail Recipes ──────────────────────────────────────────────────────
