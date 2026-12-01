@@ -422,7 +422,7 @@ export default function Layout() {
           </button>
         </div>
         <div className="sidebar-copyright">
-          <div>&copy; {CURRENT_YEAR} LabAid&trade; &middot; LabWorx LLC</div>
+          <div>&copy; {CURRENT_YEAR} LabAid&trade;</div>
           <div>
             v{version}
             {import.meta.env.VITE_APP_ENV && import.meta.env.VITE_APP_ENV !== "production" && (
