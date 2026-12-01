@@ -363,9 +363,9 @@ export default function UsersPage() {
                     ROLE_LABEL[u.role] ?? u.role
                   )}
                 </td>
-                <td data-label="Actions">
+                <td className="action-btns" data-label="Actions">
                   {canEdit && (
-                    <div className="action-btns">
+                    <>
                       {labSettings.password_enabled !== false && (
                         <button
                           className="btn-sm btn-secondary"
@@ -380,7 +380,7 @@ export default function UsersPage() {
                       >
                         Deactivate
                       </button>
-                    </div>
+                    </>
                   )}
                 </td>
               </tr>

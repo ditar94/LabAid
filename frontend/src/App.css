@@ -8679,6 +8679,7 @@ textarea:focus-visible {
   }
 
   .mobile-cards tbody td.action-btns::before { display: none; }
+  .mobile-cards tbody td.action-btns:empty { display: none; }
 }
 
 /* ── Billing Page ────────────────────────────────────────────────────── */
