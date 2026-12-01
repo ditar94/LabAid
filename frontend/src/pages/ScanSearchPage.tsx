@@ -34,6 +34,7 @@ import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/Ant
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrationForm";
 import OpenOrderPrompt, { type ReceivedVials } from "../components/OpenOrderPrompt";
+import { formatDate, todayISO } from "../utils/format";
 
 type ResultMode = "idle" | "scan" | "search" | "register";
 const NEW_ANTIBODY_VALUE = "__new__";
@@ -1085,7 +1086,7 @@ export default function ScanSearchPage() {
             {result.qc_warning && (
               <div className="qc-warning">
                 {result.qc_warning}
-                {canEdit && (
+                {canEdit && result.lot?.qc_status !== "failed" && (
                   <button
                     className="btn-chip btn-chip-success"
                     style={{ marginLeft: 8 }}
@@ -1104,7 +1105,12 @@ export default function ScanSearchPage() {
                 )}
               </div>
             )}
-            {result.qc_warning && !canEdit && <p className="qc-info-note">You can still open vials — you'll be asked to confirm the QC override.</p>}
+            {result.lot?.expiration_date && result.lot.expiration_date < todayISO() && (
+              <div className="qc-warning">
+                This lot expired on {formatDate(`${result.lot.expiration_date}T00:00:00`)}. Opening a vial needs confirmation.
+              </div>
+            )}
+            {result.qc_warning && !canEdit && result.lot?.qc_status !== "failed" && <p className="qc-info-note">You can still open vials — you'll be asked to confirm the QC override.</p>}
           </div>
 
           {/* Intent Menu */}

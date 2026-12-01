@@ -16,6 +16,8 @@ interface BuildLotActionsOptions {
   onOpenDocs?: (lot: Lot) => void;
   /** Archive (soft-delete) or unarchive the lot. */
   onArchive?: (lot: Lot) => void;
+  /** Mark the lot as failing QC. Pass only for users who can set QC. */
+  onFailQC?: (lot: Lot) => void;
   /** Consolidate split-lot vials into one storage unit. */
   onConsolidate?: (lot: Lot) => void;
 }
@@ -33,6 +35,7 @@ export function buildLotActions({
   onDeplete,
   onOpenDocs,
   onArchive,
+  onFailQC,
   onConsolidate,
 }: BuildLotActionsOptions): ActionMenuItem[] {
   const items: ActionMenuItem[] = [];
@@ -54,6 +57,11 @@ export function buildLotActions({
       icon: "\uD83D\uDCC4",
       onClick: () => onOpenDocs(lot),
     });
+  }
+
+  // Fail QC — also allowed on an approved lot, for a problem found after approval
+  if (onFailQC && lot.qc_status !== "failed" && !lot.is_archived) {
+    items.push({ label: "Fail QC", icon: "\u2715", variant: "danger", onClick: () => onFailQC(lot) });
   }
 
   // Archive / Unarchive toggle

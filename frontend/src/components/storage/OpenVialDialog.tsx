@@ -1,5 +1,6 @@
 import type { StorageCell } from "../../api/types";
 import { Modal } from "../Modal";
+import { formatDate, todayISO } from "../../utils/format";
 
 interface Props {
   cell: StorageCell;
@@ -23,8 +24,13 @@ export default function OpenVialDialog({
 
   const isOpened = vial.status === "opened";
 
+  // A failed lot is never usable; pending QC and expired lots need the user to confirm.
+  const qcFailed = !isOpened && vial.qc_status === "failed";
   const needsQcWarning =
-    !isOpened && vial.qc_status && vial.qc_status !== "approved";
+    !isOpened && !qcFailed && !!vial.qc_status && vial.qc_status !== "approved";
+  const lotExpired =
+    !isOpened && !!vial.expiration_date && vial.expiration_date < todayISO();
+  const needsConfirm = needsQcWarning || lotExpired;
 
   return (
     <Modal onClose={onCancel} ariaLabel="Vial action">
@@ -40,9 +46,21 @@ export default function OpenVialDialog({
           </div>
         )}
 
+        {qcFailed && (
+          <div className="qc-confirm-warning">
+            This lot failed QC and can't be used.
+          </div>
+        )}
+
         {needsQcWarning && (
           <div className="qc-confirm-warning">
             This lot hasn't been approved yet (QC: {vial.qc_status}).
+          </div>
+        )}
+
+        {lotExpired && (
+          <div className="qc-confirm-warning">
+            This lot expired on {formatDate(`${vial.expiration_date}T00:00:00`)}. Opening it is recorded in the audit log.
           </div>
         )}
 
@@ -55,13 +73,13 @@ export default function OpenVialDialog({
             >
               {loading ? "Depleting..." : "Deplete"}
             </button>
-          ) : (
+          ) : qcFailed ? null : (
             <button
-              className={needsQcWarning || olderLotWarning ? "btn-danger" : "btn-success"}
-              onClick={() => onConfirm(!!needsQcWarning)}
+              className={needsConfirm || olderLotWarning ? "btn-danger" : "btn-success"}
+              onClick={() => onConfirm(needsConfirm)}
               disabled={loading}
             >
-              {loading ? "Opening..." : olderLotWarning ? "Open Anyway" : "Open Vial"}
+              {loading ? "Opening..." : needsConfirm || olderLotWarning ? "Open Anyway" : "Open Vial"}
             </button>
           )}
           <button className="btn-secondary" onClick={onCancel}>
