@@ -17,3 +17,22 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   if (!value) return "\u2014";
   return new Date(value).toLocaleString();
 }
+
+const ACTION_LABEL_OVERRIDES: Record<string, string> = {
+  "support.impersonate_start": "Support session started",
+  "support.impersonate_end": "Support session ended",
+};
+
+/**
+ * Turn an audit action key into readable text, e.g. "lot.qc_approved" -> "Lot QC approved".
+ * The raw key stays in CSV exports, where it is easier to filter on.
+ */
+export function formatAuditAction(action: string): string {
+  if (ACTION_LABEL_OVERRIDES[action]) return ACTION_LABEL_OVERRIDES[action];
+  const text = action
+    .split(/[._]/)
+    .filter(Boolean)
+    .map((word) => (word === "qc" ? "QC" : word))
+    .join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

@@ -567,3 +567,11 @@ class TestHealthCheck:
         data = res.json()
         assert "status" in data
         assert "checks" in data
+
+    def test_health_reports_deployed_commit(self, client, monkeypatch):
+        monkeypatch.setenv("RENDER_GIT_COMMIT", "abc123")
+        assert client.get("/api/health").json()["commit"] == "abc123"
+
+    def test_health_commit_is_null_outside_render(self, client, monkeypatch):
+        monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+        assert client.get("/api/health").json()["commit"] is None

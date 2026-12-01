@@ -21,6 +21,11 @@ import {
   orderItemLabel,
 } from "../utils/orders";
 
+/** "Dana Admin, 12/1/2026", leaving out whichever part is missing. */
+function whoAndWhen(name: string | null | undefined, date: string | null | undefined): string {
+  return [name, date ? formatDate(date) : null].filter(Boolean).join(", ") || "\u2014";
+}
+
 type ActionKind = "reject" | "order" | "backorder" | "cancel" | "receive";
 
 const ACTION_TITLE: Record<ActionKind, string> = {
@@ -264,20 +269,20 @@ export default function OrdersPage() {
 
       <div className="dash-card-list">
         {visible.map((o) => (
-          <div key={o.id} className="dash-card order-card">
+          <div key={o.id} className="dash-card order-card" data-testid="order-card">
             <div className="dash-card-title">
               {orderItemLabel(o)}
               <span className={`badge ${ORDER_STATUS_BADGE[o.status]}`}>{ORDER_STATUS_LABEL[o.status]}</span>
             </div>
             <div className="order-card-grid">
-              <div className="dash-card-row"><span>Quantity</span><span>{o.quantity_received > 0 ? `${o.quantity_received} of ${o.quantity} received` : `${o.quantity} vial${o.quantity === 1 ? "" : "s"}`}</span></div>
+              <div className="dash-card-row"><span>Quantity</span><span>{o.quantity_received > 0 ? `${o.quantity_received} of ${o.quantity} received` : o.antibody_id ? `${o.quantity} vial${o.quantity === 1 ? "" : "s"}` : o.quantity}</span></div>
               <div className="dash-card-row"><span>Vendor</span><span>{[o.vendor, o.catalog_number].filter(Boolean).join(" · ") || "—"}</span></div>
-              <div className="dash-card-row"><span>Requested</span><span>{o.requested_by_name ?? "—"}, {formatDate(o.created_at)}</span></div>
+              <div className="dash-card-row"><span>Requested</span><span>{whoAndWhen(o.requested_by_name, o.created_at)}</span></div>
               {o.approved_by_name && o.status !== "rejected" && (
-                <div className="dash-card-row"><span>Approved</span><span>{o.approved_by_name}, {formatDate(o.approved_at)}</span></div>
+                <div className="dash-card-row"><span>Approved</span><span>{whoAndWhen(o.approved_by_name, o.approved_at)}</span></div>
               )}
               {o.ordered_at && (
-                <div className="dash-card-row"><span>Ordered</span><span>{o.ordered_by_name ?? "\u2014"}, {formatDate(o.ordered_at)}</span></div>
+                <div className="dash-card-row"><span>Ordered</span><span>{whoAndWhen(o.ordered_by_name, o.ordered_at)}</span></div>
               )}
               {o.po_number && <div className="dash-card-row"><span>PO #</span><span>{o.po_number}</span></div>}
               {o.vendor_order_number && <div className="dash-card-row"><span>Vendor order #</span><span>{o.vendor_order_number}</span></div>}

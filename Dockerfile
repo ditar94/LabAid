@@ -20,4 +20,6 @@ RUN chown -R labaid:labaid /app
 USER labaid
 ENV FRONTEND_DIST_DIR=/app/frontend_dist
 EXPOSE 10000
-CMD ["bash", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 2"]
+# Migrate and set up the DML-only app role as the owner, then drop the owner
+# credentials from the environment so the server only holds DATABASE_URL.
+CMD ["bash", "-c", "alembic upgrade head && python scripts/setup_app_role.py && unset DATABASE_URL_MIGRATE && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 2"]

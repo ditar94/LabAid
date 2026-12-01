@@ -90,8 +90,9 @@ def _check_demo(db: Session, lab_id) -> None:
 def _set_auth_cookies(response: Response, token: str) -> None:
     """Set HttpOnly JWT cookie on the response.
 
-    CSRF protection is handled by SameSite=lax (Firebase Hosting strips
-    all cookies except __session, so double-submit CSRF cookies won't work).
+    CSRF protection is handled by SameSite=lax rather than double-submit
+    cookies (the cookie name __session dates from the old Firebase Hosting
+    setup, which stripped every other cookie).
     """
     max_age = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     response.set_cookie(

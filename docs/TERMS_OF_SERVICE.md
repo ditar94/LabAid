@@ -34,7 +34,7 @@ If you are accepting these Terms on behalf of a Lab or other legal entity, you r
 
 ## 3. The Service
 
-LabAid is a site-managed SaaS platform designed for flow cytometry laboratories to track antibody inventory, manage lot information, record QC status, and maintain audit logs. We host and manage the Platform on behalf of Labs. The Service is hosted on Google Cloud Platform infrastructure located in United States data centers, utilizing Cloud Run, Cloud SQL, and Firebase Hosting.
+LabAid is a site-managed SaaS platform designed for flow cytometry laboratories to track antibody inventory, manage lot information, record QC status, and maintain audit logs. We host and manage the Platform on behalf of Labs. The Service is hosted on Render infrastructure in the United States, with uploaded documents stored in Cloudflare R2 in North America.
 
 We reserve the right to modify, update, or discontinue any feature or aspect of the Service at any time. We will make reasonable efforts to provide advance notice of material changes.
 
@@ -92,7 +92,7 @@ Labs retain full ownership of all Lab Data entered into the Service. We do not c
 We take the security of Lab Data seriously. We implement reasonable administrative, technical, and physical safeguards to protect Lab Data, including:
 
 - Encrypted data transmission (TLS/HTTPS).
-- Encrypted data at rest via Google Cloud Platform's default encryption.
+- Encrypted data at rest via our hosting providers' (Render and Cloudflare) default encryption.
 - Role-based access controls to limit data access to authorized Users.
 - JWT-based authentication with scoped permissions.
 - Immutable, append-only audit logs that record all data modifications and cannot be altered or deleted.

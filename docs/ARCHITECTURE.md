@@ -31,6 +31,7 @@ frontend/           React + TypeScript single-page app (Vite)
     components/     Reusable UI pieces; components/storage/ holds the storage grid
     hooks/          Shared stateful logic (vial actions, moving vials, view preferences)
     utils/          Pure helpers (formatting, normalization, lot actions)
+e2e/                Playwright smoke tests run against staging before each production release
 docs/               Operational and policy documents
 scripts/            Database setup, seeding and restore drills
 ```
@@ -118,3 +119,5 @@ SECRET_KEY=test-secret-key DATABASE_URL="sqlite://" .venv/bin/python -m pytest
 ```
 
 PostgreSQL-only behavior is not covered by these tests. Check it against the Docker database. The frontend is checked with `npx tsc --noEmit -p tsconfig.app.json`.
+
+`e2e/` holds browser smoke tests (Playwright) for a deployed environment. Each run signs up a new lab, so they never run against production. The release pipeline runs them against staging, and a release reaches production only after they pass; see [ENGINEERING.md](ENGINEERING.md#release-pipeline). `e2e/README.md` explains how to run them locally.

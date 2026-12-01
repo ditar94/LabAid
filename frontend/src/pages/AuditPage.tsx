@@ -16,6 +16,7 @@ import MonthPicker, {
   monthLabelFromIndex,
 } from "../components/MonthPicker";
 import { openDocumentInNewTab } from "../utils/documents";
+import { formatAuditAction } from "../utils/format";
 
 const ACTION_OPTIONS = [
   { group: "Vials", items: [
@@ -569,7 +570,7 @@ export default function AuditPage() {
                   log.action.startsWith("cocktail_lot.") || log.action.startsWith("cocktail_recipe.") || log.action.startsWith("cocktail_document.") ? "action-lot" :
                   log.action.startsWith("user.") || log.action.startsWith("lab.") || log.action.startsWith("storage_unit.") || log.action.startsWith("support.") ? "action-admin" :
                   ""
-                }`}>{log.action}</span>
+                }`} title={log.action}>{formatAuditAction(log.action)}</span>
                 {log.is_support_action && (
                   <span className="badge badge-warning" style={{ marginLeft: 4, fontSize: "0.65rem" }}>Support</span>
                 )}
