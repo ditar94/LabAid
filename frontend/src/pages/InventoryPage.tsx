@@ -332,7 +332,11 @@ export default function InventoryPage() {
   const expiryWarnDays = labSettings.expiry_warn_days ?? 30;
 
   const antibodyBadges = useMemo(() => {
-    const onOrder = new Set(openOrders.map((o) => o.antibody_id).filter(Boolean));
+    // Antibody id -> whether any open order for it is past the request stage (approved or later).
+    const openOrderPlaced = new Map<string, boolean>();
+    for (const o of openOrders) {
+      if (o.antibody_id) openOrderPlaced.set(o.antibody_id, openOrderPlaced.get(o.antibody_id) || o.status !== "requested");
+    }
     const map = new Map<string, InventoryBadge[]>();
     for (const row of allInventoryRows) {
       const ab = row.antibody;
@@ -356,8 +360,10 @@ export default function InventoryPage() {
         const reorderLabel = totalSealed === 0
           ? "No Stock \u2014 Reorder"
           : `Low Stock (${totalSealed} vial${totalSealed === 1 ? "" : "s"}) \u2014 Reorder`;
-        if (onOrder.has(ab.id)) {
-          badges.push({ label: "Low Stock \u2014 On Order", color: "blue" });
+        const placed = openOrderPlaced.get(ab.id);
+        if (placed !== undefined) {
+          const stock = totalSealed === 0 ? "No Stock" : "Low Stock";
+          badges.push({ label: `${stock} \u2014 ${placed ? "On Order" : "Requested"}`, color: "blue" });
         } else {
           badges.push({ label: reorderLabel, color: "red", needsReorder: true });
         }
