@@ -207,6 +207,11 @@ def deplete_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Coc
 def store_cocktail_lot(
     db: Session, *, cocktail_lot: CocktailLot, cell_id: UUID, user
 ) -> CocktailLot:
+    """Put a cocktail lot in a storage cell that belongs to its lab.
+
+    A cell from another lab is treated as missing (404). The cell must not
+    hold a vial or another cocktail lot that isn't depleted.
+    """
     cell = (
         db.query(StorageCell)
         .join(StorageUnit, StorageCell.storage_unit_id == StorageUnit.id)

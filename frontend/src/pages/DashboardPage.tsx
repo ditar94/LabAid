@@ -8,6 +8,7 @@ import type {
   LotRequest,
   CocktailLot,
   AdminDashboardStats,
+  ReagentOrder,
 } from "../api/types";
 import { StorageView } from "../components/storage";
 import type { StorageViewHandle } from "../components/storage";
@@ -31,10 +32,12 @@ import { useToast } from "../context/ToastContext";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import PullToRefresh from "../components/PullToRefresh";
 import LotRequestReviewModal from "../components/LotRequestReviewModal";
+import OrderFormModal from "../components/OrderFormModal";
 import CopyButton from "../components/CopyButton";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate } from "../utils/format";
+import { ORDER_STATUS_LABEL, formatDay, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
@@ -49,6 +52,7 @@ export default function DashboardPage() {
   const [selectedCard, setSelectedCard] = useState<"requests" | "pending" | "low" | "expiring" | "temp" | null>(null);
   const [adminCard, setAdminCard] = useState<"rerequested" | "trials" | "expiring" | "unconverted" | "subscribers" | "renewals" | null>(null);
   const [reviewingRequest, setReviewingRequest] = useState<LotRequest | null>(null);
+  const [reorderAntibody, setReorderAntibody] = useState<Antibody | null>(null);
 
   // Temp storage drill-down + move (local UI state only)
   const [tempSelectedItem, setTempSelectedItem] = useState<TempStorageSummaryItem | null>(null);
@@ -86,6 +90,12 @@ export default function DashboardPage() {
   const { data: lowStock = [], isSuccess: lowStockLoaded } = useQuery({
     queryKey: ["antibodies", "low-stock", selectedLab],
     queryFn: () => api.get<Antibody[]>("/antibodies/low-stock", { params: labParams }).then(r => r.data),
+    enabled: !!selectedLab,
+  });
+
+  const { data: openOrders = [] } = useQuery({
+    queryKey: ["orders", selectedLab, "open"],
+    queryFn: () => api.get<ReagentOrder[]>("/orders/", { params: { open_only: true } }).then(r => r.data),
     enabled: !!selectedLab,
   });
 
@@ -177,6 +187,7 @@ export default function DashboardPage() {
     queryClient.invalidateQueries({ queryKey: ["temp-storage"] });
     queryClient.invalidateQueries({ queryKey: ["lot-requests"] });
     queryClient.invalidateQueries({ queryKey: ["cocktail-lots"] });
+    queryClient.invalidateQueries({ queryKey: ["orders"] });
   }, [queryClient]);
 
   const ptr = usePullToRefresh({
@@ -306,6 +317,38 @@ export default function DashboardPage() {
     }
     return badges;
   }, [expiringLots, allLots]);
+
+  const openOrderByAntibody = useMemo(() => {
+    const map = new Map<string, ReagentOrder>();
+    for (const order of openOrders) {
+      if (order.antibody_id && !map.has(order.antibody_id)) map.set(order.antibody_id, order);
+    }
+    return map;
+  }, [openOrders]);
+
+  const canOrder = user?.role !== "read_only";
+
+  const renderReorderAction = (ab: Antibody) => {
+    const order = openOrderByAntibody.get(ab.id);
+    if (order) {
+      return (
+        <span className="badge badge-blue" style={{ marginLeft: 6 }}>
+          {order.status === "requested" ? "Order requested" : `On order (${ORDER_STATUS_LABEL[order.status].toLowerCase()})`}
+          {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
+        </span>
+      );
+    }
+    if (!canOrder || lowStockBadges.get(ab.id)?.color !== "badge-red") return null;
+    return (
+      <button
+        className="btn-chip btn-chip-primary"
+        style={{ marginLeft: 6 }}
+        onClick={(e) => { e.stopPropagation(); setReorderAntibody(ab); }}
+      >
+        Reorder
+      </button>
+    );
+  };
 
   // Low stock badges: contextual — reorder from vendor, or just approve pending lots?
   const lowStockBadges = useMemo(() => {
@@ -819,6 +862,17 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {reorderAntibody && (
+        <OrderFormModal
+          antibody={reorderAntibody}
+          suggestedQuantity={suggestedOrderQuantity(
+            reorderAntibody.low_stock_threshold,
+            abVialStats.get(reorderAntibody.id)?.total ?? 0,
+          )}
+          onClose={() => setReorderAntibody(null)}
+        />
+      )}
+
       {reviewingRequest && (
         <LotRequestReviewModal
           request={reviewingRequest}
@@ -1039,6 +1093,7 @@ export default function DashboardPage() {
                       {ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed"}
                       <span className={`badge badge-designation-${ab.designation}`} style={{ marginLeft: 6, fontSize: "0.7em" }}>{ab.designation.toUpperCase()}</span>
                       {badge && <span className={`badge ${badge.color}`} style={{ marginLeft: 6, fontSize: "0.7em" }}>{badge.label}</span>}
+                      {renderReorderAction(ab)}
                     </div>
                     {ab.name && ab.target && ab.fluorochrome && <div className="dash-card-row"><span>Antibody</span><span>{ab.target}-{ab.fluorochrome}</span></div>}
                     <div className="dash-card-row"><span>Vendor</span><span>{ab.vendor || "—"}</span></div>
@@ -1093,6 +1148,7 @@ export default function DashboardPage() {
                       <td>{ab.catalog_number ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', whiteSpace: 'nowrap' }}>{ab.catalog_number}<CopyButton value={ab.catalog_number} /></span> : "—"}</td>
                       <td>
                         {badge && <span className={`badge ${badge.color}`}>{badge.label}</span>}
+                        {renderReorderAction(ab)}
                       </td>
                     </tr>
                   );

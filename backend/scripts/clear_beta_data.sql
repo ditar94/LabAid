@@ -13,6 +13,10 @@ DELETE FROM cocktail_lots;
 DELETE FROM cocktail_recipe_components;
 DELETE FROM cocktail_recipes;
 
+-- Clear reagent orders (they reference lots, antibodies and users)
+DELETE FROM reagent_order_receipts;
+DELETE FROM reagent_orders;
+
 -- Clear lots and requests
 DELETE FROM lots;
 DELETE FROM lot_requests;
