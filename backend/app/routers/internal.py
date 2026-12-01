@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 
 def _verify_internal_caller(request: Request) -> None:
-    if not settings.INTERNAL_CRON_SECRET and not settings.GCP_PROJECT:
+    if not settings.INTERNAL_CRON_SECRET:
         raise HTTPException(status_code=403, detail="Internal endpoints disabled")
 
     auth_header = request.headers.get("authorization", "")
@@ -23,30 +23,8 @@ def _verify_internal_caller(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
 
     token = auth_header[7:]
-    if settings.INTERNAL_CRON_SECRET and hmac.compare_digest(token.encode(), settings.INTERNAL_CRON_SECRET.encode()):
-        return
-    if settings.GCP_PROJECT:
-        _verify_google_oidc_token(token)
-        return
-    raise HTTPException(status_code=401, detail="Invalid token")
-
-
-def _verify_google_oidc_token(token: str) -> None:
-    """Cloud Scheduler on the legacy Google Cloud hosting. Remove after the Render cutover."""
-    try:
-        from google.oauth2 import id_token
-        from google.auth.transport import requests as google_requests
-
-        audience = settings.INTERNAL_OIDC_AUDIENCE
-        claims = id_token.verify_oauth2_token(token, google_requests.Request(), audience=audience)
-        email = claims.get("email", "")
-        if email != f"cloud-scheduler@{settings.GCP_PROJECT}.iam.gserviceaccount.com":
-            raise ValueError("Not the Cloud Scheduler service account")
-    except ImportError:
-        raise HTTPException(status_code=500, detail="Google auth library not available")
-    except Exception as e:
-        logger.warning("OIDC verification failed: %s", type(e).__name__)
-        raise HTTPException(status_code=401, detail="Invalid OIDC token")
+    if not hmac.compare_digest(token.encode(), settings.INTERNAL_CRON_SECRET.encode()):
+        raise HTTPException(status_code=401, detail="Invalid token")
 
 
 @router.post("/stripe-cleanup", status_code=200)

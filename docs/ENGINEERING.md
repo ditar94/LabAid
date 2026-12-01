@@ -53,10 +53,9 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 |---|---|
 | Backend Tests | pip-audit, destructive-migration check, migrations against Postgres (upgrade, missing-migration check, rollback), model loading, and the pytest suite with a coverage floor |
 | Frontend Typecheck | npm audit and `tsc` |
-| Docker Build | both production images build (root `Dockerfile` for Render, `backend/Dockerfile.prod` for Cloud Run) |
+| Docker Build | the production image (root `Dockerfile`) builds |
 | Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, and no new ESLint errors in changed frontend files |
 | Secret Scan | gitleaks over the PR's commits |
-| Stripe Terraform Validate, Terraform Safety Check | validate, plan and a check for destructive changes to stateful resources. They run when a PR changes `terraform/` (or the Stripe webhook router), or when its title mentions terraform, infra, stripe or webhook |
 
 A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
 

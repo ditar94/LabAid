@@ -13,11 +13,6 @@ concurrency:
   group: deploy-pipeline
   cancel-in-progress: true
 
-env:
-  GCP_PROJECT: labaid-prod
-  GCP_REGION: us-central1
-  REPO_NAME: labaid
-
 jobs:
   # ── Tests ────────────────────────────────────────────────────────────────────
   test:
@@ -121,7 +116,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Running alembic migrations..."
@@ -131,7 +125,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Checking if models match migrations..."
@@ -151,7 +144,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           echo "Testing migration downgrade..."
@@ -164,7 +156,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           SECRET_KEY: test-secret-key
-          GCP_PROJECT: ""
         run: |
           cd backend
           python -c "
@@ -177,7 +168,6 @@ jobs:
         env:
           SECRET_KEY: test-secret-key
           DATABASE_URL: postgresql://test:test@localhost:5432/test
-          GCP_PROJECT: ""
         run: python -m pytest backend/tests/ -v
 
       - uses: actions/setup-node@v4
@@ -198,345 +188,22 @@ jobs:
       - name: TypeScript check
         run: cd frontend && npx tsc --noEmit -p tsconfig.app.json
 
-  # ── Stripe webhooks (IaC — ensures staging mirrors production) ──────────────
-  stripe-staging:
-    name: Configure Stripe Webhook (Staging)
-    needs: [test]
+  docker-build:
+    name: Build Docker image
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-      - uses: hashicorp/setup-terraform@v3
-
-      - name: Verify webhook event parity
-        run: |
-          # Ensure terraform webhook events match what the backend actually handles
-          TF_EVENTS=$(grep -oP '"[a-z]+\.[a-z_.]+' terraform/stripe/webhook.tf | tr -d '"' | sort)
-          PY_EVENTS=$(grep -oP 'event_type == "\K[^"]+' backend/app/routers/stripe_webhook.py | sort -u)
-          MISSING=$(comm -23 <(echo "$PY_EVENTS") <(echo "$TF_EVENTS"))
-          if [ -n "$MISSING" ]; then
-            echo "::error::Backend handles events not registered in Stripe webhook terraform:"
-            echo "$MISSING"
-            exit 1
-          fi
-          echo "Webhook event parity verified — all backend events registered in Terraform."
-
-      - name: Apply Stripe webhook config
-        run: |
-          STRIPE_KEY=$(gcloud secrets versions access latest --secret="STRIPE_SECRET_KEY_BETA" --project=${GCP_PROJECT})
-          echo "::add-mask::$STRIPE_KEY"
-          cd terraform/stripe
-          terraform init -backend-config="prefix=stripe/staging"
-          terraform plan \
-            -var="stripe_api_key=${STRIPE_KEY}" \
-            -var="webhook_url=https://staging.labaid.io/api/stripe/webhook" \
-            -out=tfplan
-          echo "--- Applying Stripe webhook config (Staging) ---"
-          terraform apply tfplan
-
-      - name: Store webhook secret in Secret Manager
-        run: |
-          cd terraform/stripe
-          SECRET=$(terraform output -raw webhook_signing_secret)
-          echo "::add-mask::$SECRET"
-          # Only update if the secret has changed
-          CURRENT=$(gcloud secrets versions access latest --secret="STRIPE_WEBHOOK_SECRET_BETA" --project=${GCP_PROJECT} 2>/dev/null || echo "")
-          if [ "$SECRET" != "$CURRENT" ]; then
-            echo -n "$SECRET" | gcloud secrets versions add STRIPE_WEBHOOK_SECRET_BETA \
-              --data-file=- --project=${GCP_PROJECT}
-            echo "Webhook secret updated in Secret Manager."
-          else
-            echo "Webhook secret unchanged — skipping Secret Manager update."
-          fi
-
-  # ── Staging (auto after tests pass) ─────────────────────────────────────────
-  staging-backend:
-    name: Deploy Backend (Staging)
-    needs: [test, stripe-staging]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker auth
-        run: gcloud auth configure-docker ${GCP_REGION}-docker.pkg.dev --quiet
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: backend
-          file: backend/Dockerfile.prod
-          push: true
-          tags: |
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:staging
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:staging-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64
-
-      - name: Update Cloud Run image
-        run: |
-          gcloud run services update labaid-backend-staging \
-            --image ${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${REPO_NAME}/backend:staging-${GITHUB_SHA} \
-            --region ${GCP_REGION} \
-            --project ${GCP_PROJECT}
-
-      - name: Health check
-        id: staging-health
-        continue-on-error: true
-        run: |
-          URL=$(gcloud run services describe labaid-backend-staging --region=${GCP_REGION} --project=${GCP_PROJECT} --format='value(status.url)')
-          for i in 1 2 3 4 5; do
-            RESPONSE=$(curl -sf "${URL}/api/health" 2>&1) && break
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
-          done
-          echo "$RESPONSE"
-          echo "$RESPONSE" | grep -q '"status":"ok"' || { echo "Health check failed!"; exit 1; }
-
-      - name: Rollback on failure
-        if: steps.staging-health.outcome == 'failure'
-        run: |
-          echo "::error::Health check failed — rolling back to previous revision"
-          PREV_REV=$(gcloud run revisions list \
-            --service=labaid-backend-staging \
-            --region=${GCP_REGION} \
-            --project=${GCP_PROJECT} \
-            --format='value(REVISION)' \
-            --sort-by='~creationTimestamp' \
-            --limit=2 | tail -1)
-          if [ -n "$PREV_REV" ]; then
-            gcloud run services update-traffic labaid-backend-staging \
-              --to-revisions="${PREV_REV}=100" \
-              --region=${GCP_REGION} \
-              --project=${GCP_PROJECT}
-            echo "Rolled back to: $PREV_REV"
-          fi
-          exit 1
-
-  staging-frontend:
-    name: Deploy Frontend (Staging)
-    needs: [test]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build frontend
-        env:
-          VITE_APP_ENV: staging
-          VITE_GIT_SHA: ${{ github.sha }}
-        run: cd frontend && npm ci && npm run build
-
-      - name: Deploy to Firebase Hosting
-        run: npx firebase-tools deploy --only hosting:labaid-staging --project ${GCP_PROJECT}
+      - name: Build production image
+        run: docker build -t labaid:ci .
 
   # ── Production (requires approval) ──────────────────────────────────────────
-  stripe-prod:
-    name: Configure Stripe Webhook (Production)
-    needs: [staging-backend, staging-frontend]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-      - uses: hashicorp/setup-terraform@v3
-
-      - name: Apply Stripe webhook config
-        run: |
-          STRIPE_KEY=$(gcloud secrets versions access latest --secret="STRIPE_SECRET_KEY" --project=${GCP_PROJECT})
-          echo "::add-mask::$STRIPE_KEY"
-          cd terraform/stripe
-          terraform init -backend-config="prefix=stripe/prod"
-          terraform plan \
-            -var="stripe_api_key=${STRIPE_KEY}" \
-            -var="webhook_url=https://labaid.io/api/stripe/webhook" \
-            -out=tfplan
-          echo "--- Applying Stripe webhook config (Production) ---"
-          terraform apply tfplan
-
-      - name: Store webhook secret in Secret Manager
-        run: |
-          cd terraform/stripe
-          SECRET=$(terraform output -raw webhook_signing_secret)
-          echo "::add-mask::$SECRET"
-          CURRENT=$(gcloud secrets versions access latest --secret="STRIPE_WEBHOOK_SECRET" --project=${GCP_PROJECT} 2>/dev/null || echo "")
-          if [ "$SECRET" != "$CURRENT" ]; then
-            echo -n "$SECRET" | gcloud secrets versions add STRIPE_WEBHOOK_SECRET \
-              --data-file=- --project=${GCP_PROJECT}
-            echo "Webhook secret updated in Secret Manager."
-          else
-            echo "Webhook secret unchanged — skipping Secret Manager update."
-          fi
-
-  prod-backend:
-    name: Deploy Backend (Production)
-    needs: [stripe-prod]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Create database backup
-        run: |
-          gcloud sql backups create \
-            --instance=labaid-db-prod \
-            --description="Pre-deploy backup $(date -u +%Y%m%d-%H%M%S)" \
-            --project ${GCP_PROJECT}
-
-      - name: Configure Docker auth
-        run: gcloud auth configure-docker ${GCP_REGION}-docker.pkg.dev --quiet
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: backend
-          file: backend/Dockerfile.prod
-          push: true
-          tags: |
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:latest
-            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.REPO_NAME }}/backend:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64
-
-      - name: Update Cloud Run image
-        run: |
-          gcloud run services update labaid-backend \
-            --image ${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${REPO_NAME}/backend:${GITHUB_SHA} \
-            --min-instances=1 \
-            --region ${GCP_REGION} \
-            --project ${GCP_PROJECT}
-
-      - name: Health check
-        id: prod-health
-        continue-on-error: true
-        run: |
-          URL=$(gcloud run services describe labaid-backend --region=${GCP_REGION} --project=${GCP_PROJECT} --format='value(status.url)')
-          for i in 1 2 3 4 5; do
-            RESPONSE=$(curl -sf "${URL}/api/health" 2>&1) && break
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
-          done
-          echo "$RESPONSE"
-          echo "$RESPONSE" | grep -q '"status":"ok"' || { echo "Health check failed!"; exit 1; }
-
-      - name: Rollback on failure
-        if: steps.prod-health.outcome == 'failure'
-        run: |
-          echo "::error::Health check failed — rolling back to previous revision"
-          PREV_REV=$(gcloud run revisions list \
-            --service=labaid-backend \
-            --region=${GCP_REGION} \
-            --project=${GCP_PROJECT} \
-            --format='value(REVISION)' \
-            --sort-by='~creationTimestamp' \
-            --limit=2 | tail -1)
-          if [ -n "$PREV_REV" ]; then
-            gcloud run services update-traffic labaid-backend \
-              --to-revisions="${PREV_REV}=100" \
-              --region=${GCP_REGION} \
-              --project=${GCP_PROJECT}
-            echo "Rolled back to: $PREV_REV"
-          fi
-          exit 1
-
-  prod-frontend:
-    name: Deploy Frontend (Production)
-    needs: [stripe-prod]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build frontend
-        env:
-          VITE_APP_ENV: production
-          VITE_GIT_SHA: ${{ github.sha }}
-        run: cd frontend && npm ci && npm run build
-
-      - name: Deploy to Firebase Hosting
-        run: npx firebase-tools deploy --only hosting:labaid-prod --project ${GCP_PROJECT}
-
-  # ── Sync main + tag release (auto after production) ─────────────────────────
+  # Render deploys staging from `beta` and production from `main`. Approving
+  # this job moves `main` to `beta`, which ships to production.
   sync-main:
-    name: Sync main & tag release
-    needs: [prod-backend, prod-frontend]
+    name: Promote to production & tag release
+    needs: [test, docker-build]
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: write
     steps:

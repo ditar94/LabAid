@@ -6,8 +6,8 @@ Flow cytometry lab inventory system. Multi-tenant SaaS.
 
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL + Alembic migrations
 - **Frontend**: React 19 + TypeScript + Vite (single `App.css` for styles)
-- **Infra**: Moving from GCP (Cloud Run, Cloud SQL, Secret Manager, GCS; Terraform in `terraform/`) to Render + Cloudflare R2 (`render.yaml`, root `Dockerfile`: one service serving API + built frontend). Both run until the DNS cutover; GCP-only code is marked "Remove after the Render cutover".
-- **CI/CD**: GitHub Actions — push to `beta` deploys GCP staging automatically, then production after manual approval (`deploy.yml`); docs-only pushes skip deploy and run `docs-sync.yml`. Render auto-deploys staging from `beta` and production from `main`.
+- **Infra**: Render (`render.yaml`: one Docker service from the root `Dockerfile` serving API + built frontend, managed Postgres, weekly cron) with uploads in Cloudflare R2.
+- **CI/CD**: GitHub Actions runs tests and builds the Docker image. Render auto-deploys staging from `beta` and production from `main`; the `sync-main` job in `deploy.yml` (manual approval) moves `main` to `beta`. Docs-only pushes run `docs-sync.yml`.
 
 ## Local Dev
 
@@ -46,7 +46,6 @@ cd backend && alembic upgrade head
 
 - Auth middleware `get_current_user` expunges user before overriding `lab_id` to avoid DB flush of impersonated lab_id onto the user row.
 - DB passwords must be URL-safe (`openssl rand -hex 24`, NOT `-base64`).
-- `terraform apply` is blocked by a hook — use `./scripts/tf-apply.sh` instead.
 - Frontend CSS is one large `App.css` file (~7700 lines). Search carefully before adding new styles to avoid duplicates.
 
 ## Code Style
