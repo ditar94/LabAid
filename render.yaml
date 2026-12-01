@@ -101,11 +101,12 @@ services:
     plan: starter
     region: ohio
     branch: main
-    # Expire finished demos (and email waitlisted visitors), then repair any
-    # lab whose billing status drifted from Stripe because a webhook was missed.
+    # Expire finished demos (and email waitlisted visitors), repair any lab
+    # whose billing status drifted from Stripe because a webhook was missed,
+    # and request orders for stock that fell low because a lot expired.
     schedule: "15 * * * *"
     buildCommand: "true"
-    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions
+    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions flag-low-stock
     envVars:
       - key: BACKEND_HOSTPORT
         fromService:

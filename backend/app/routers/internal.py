@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import StripeEvent
 from app.routers.demo import _run_expire_stale
+from app.services.order_email import send_order_emails
+from app.services.order_service import flag_low_stock_all_labs
 
 logger = logging.getLogger("labaid")
 
@@ -51,6 +53,21 @@ def demo_expire(request: Request, db: Session = Depends(get_db)):
     db.commit()
     logger.info("Demo expiry: released=%d expired=%d", result["released"], result["expired"])
     return result
+
+
+@router.post("/flag-low-stock", status_code=200)
+def flag_low_stock_job(request: Request, db: Session = Depends(get_db)):
+    """Create order requests for stock that dropped without anyone acting.
+
+    Opening or depleting vials flags low stock at the time, but a lot that
+    expires overnight only stops counting as stock, so this sweep catches it.
+    Antibodies that already have an open order are skipped, so reruns are safe.
+    """
+    _verify_internal_caller(request)
+    emails = flag_low_stock_all_labs(db)
+    send_order_emails(emails)
+    logger.info("Low stock sweep: %d approver emails", len(emails))
+    return {"emails": len(emails)}
 
 
 _STRIPE_STATUS_MAP = {

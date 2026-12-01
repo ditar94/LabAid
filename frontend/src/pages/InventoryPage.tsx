@@ -18,6 +18,7 @@ import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
 import DocumentModal from "../components/DocumentModal";
 import { todayISO } from "../utils/format";
+import { isUsableStockLot } from "../utils/lotActions";
 
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm
 
@@ -344,6 +345,7 @@ export default function InventoryPage() {
       if (o.antibody_id) openOrderPlaced.set(o.antibody_id, openOrderPlaced.get(o.antibody_id) || o.status !== "requested");
     }
     const map = new Map<string, InventoryBadge[]>();
+    const today = todayISO();
     for (const row of allInventoryRows) {
       const ab = row.antibody;
       if (!ab.is_active) continue;
@@ -351,13 +353,12 @@ export default function InventoryPage() {
       const abLots = lotsByAntibody.get(ab.id) || [];
       const activAbLots = abLots.filter((l) => !l.is_archived);
 
-      // Total sealed vials from non-archived, non-failed lots (approved + pending QC)
-      const totalSealed = activAbLots
-        .filter((l) => l.qc_status !== "failed")
-        .reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0);
+      // Usable sealed vials (approved + pending QC, not expired)
+      const usableLots = activAbLots.filter((l) => isUsableStockLot(l, today));
+      const totalSealed = usableLots.reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0);
 
-      // Approved sealed vials only
-      const approvedSealed = activAbLots
+      // Approved usable sealed vials only
+      const approvedSealed = usableLots
         .filter((l) => l.qc_status === "approved")
         .reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0);
 

@@ -36,7 +36,8 @@ import OrderFormModal from "../components/OrderFormModal";
 import CopyButton from "../components/CopyButton";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
-import { formatDate } from "../utils/format";
+import { formatDate, todayISO } from "../utils/format";
+import { isUsableStockLot } from "../utils/lotActions";
 import { ORDER_STATUS_LABEL, formatDay, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
@@ -229,9 +230,10 @@ export default function DashboardPage() {
   // Helper: compute sealed vial totals per antibody
   const abVialStats = useMemo(() => {
     const map = new Map<string, { total: number; approved: number; pending: number }>();
+    const today = todayISO();
     for (const ab of antibodies) {
       const abLots = allLots.filter(
-        (l) => l.antibody_id === ab.id && !l.is_archived && l.qc_status !== "failed"
+        (l) => l.antibody_id === ab.id && isUsableStockLot(l, today)
       );
       const total = abLots.reduce(
         (s, l) => s + (l.vial_counts?.sealed ?? 0), 0
