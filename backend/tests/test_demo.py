@@ -1,0 +1,105 @@
+"""Tests for the self-serve demo: magic links, demo sessions and their limits."""
+
+import uuid
+from unittest.mock import patch
+
+import pytest
+
+from app.core.security import hash_password, verify_password
+from app.models.models import Lab, User, UserRole
+
+
+@pytest.fixture()
+def demo_lab(db):
+    """An available demo lab with its (inactive) demo user."""
+    lab = Lab(id=uuid.uuid4(), name="Demo Lab 1", is_active=True, is_demo=True,
+              demo_status="available", settings={})
+    db.add(lab)
+    db.flush()
+    db.add(User(
+        id=uuid.uuid4(), lab_id=lab.id, email="demo-1@demo.labaid.io",
+        hashed_password=hash_password("unknown-to-visitors"), full_name="Demo User",
+        role=UserRole.LAB_ADMIN, is_active=False,
+    ))
+    db.commit()
+    return lab
+
+
+def _demo_user(db, lab):
+    return db.query(User).filter(User.lab_id == lab.id).one()
+
+
+def _try_demo(client, email, send_email):
+    with patch("app.routers.demo.settings.DEMO_SEND_EMAIL", send_email), \
+            patch("app.routers.demo.send_demo_ready_email") as send:
+        res = client.post("/api/demo/try", json={"email": email})
+    assert res.status_code == 200
+    return res.json(), send
+
+
+class TestTryDemo:
+    def test_emailed_link_is_not_returned(self, client, db, demo_lab):
+        """When the link is emailed, the response must not hand it to whoever typed the address."""
+        body, send = _try_demo(client, "visitor@lab.org", send_email=True)
+
+        assert body["status"] == "assigned"
+        assert body["auto_login"] is False
+        assert body["login_link"] is None
+        send.assert_called_once()
+        assert _demo_user(db, demo_lab).invite_token in send.call_args.args[1]
+
+    def test_reentry_link_is_not_returned(self, client, db, demo_lab):
+        _try_demo(client, "visitor@lab.org", send_email=True)
+
+        body, send = _try_demo(client, "visitor@lab.org", send_email=True)
+
+        assert body["status"] == "assigned"
+        assert body["login_link"] is None
+        send.assert_called_once()
+
+    def test_link_returned_when_email_is_off(self, client, db, demo_lab):
+        body, send = _try_demo(client, "visitor@lab.org", send_email=False)
+
+        assert body["auto_login"] is True
+        assert _demo_user(db, demo_lab).invite_token in body["login_link"]
+        send.assert_not_called()
+
+
+class TestDemoSession:
+    def _log_in(self, client, db, demo_lab):
+        _try_demo(client, "visitor@lab.org", send_email=False)
+        token = _demo_user(db, demo_lab).invite_token
+        res = client.get(f"/api/demo/login?token={token}", follow_redirects=False)
+        assert res.status_code == 302
+        return token
+
+    def test_magic_link_is_single_use(self, client, db, demo_lab):
+        token = self._log_in(client, db, demo_lab)
+
+        res = client.get(f"/api/demo/login?token={token}", follow_redirects=False)
+
+        assert res.status_code == 400
+
+    def test_session_ends_when_lab_is_reset(self, client, db, demo_lab):
+        """A visitor's session must not carry over to the next visitor's use of the same lab."""
+        self._log_in(client, db, demo_lab)
+        assert client.get("/api/auth/me").status_code == 200
+
+        demo_lab.demo_cycle_count = (demo_lab.demo_cycle_count or 0) + 1
+        db.commit()
+
+        assert client.get("/api/auth/me").status_code == 403
+
+    def test_magic_link_cannot_set_a_password(self, client, db, demo_lab):
+        """An active demo user's magic link must not work as an invite to set a password."""
+        self._log_in(client, db, demo_lab)
+        _try_demo(client, "visitor@lab.org", send_email=False)  # re-entry issues a new link
+        user = _demo_user(db, demo_lab)
+        assert user.is_active is True
+
+        res = client.post("/api/auth/accept-invite",
+                          json={"token": user.invite_token, "password": "NewPassword123!"})
+
+        assert res.status_code == 403
+        db.refresh(user)
+        assert verify_password("unknown-to-visitors", user.hashed_password)

@@ -421,6 +421,9 @@ def accept_invite(
     ).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired invite link")
+    # Demo magic links share the invite_token column. Setting a password with
+    # one would give a login that skips the demo expiry and reset checks.
+    _check_demo(db, user.lab_id)
 
     if user.lab_id and not password_enabled(db, user.lab_id):
         raise HTTPException(status_code=403, detail="Password is disabled for this lab. Please log in using SSO.")

@@ -214,7 +214,7 @@ def try_demo(
                 send_demo_ready_email(email, login_link)
             return TryDemoResponse(
                 status="assigned",
-                login_link=login_link,
+                login_link=login_link if auto else None,
                 expires_at=lab.demo_expires_at,
                 message="Welcome back! Click the link to continue your demo.",
                 auto_login=auto,
@@ -305,9 +305,11 @@ def try_demo(
         except Exception:
             logger.error("Failed to send demo ready email to %s", email)
 
+    # When the link is emailed, it is the proof that the visitor owns the
+    # address, so it must not also come back in the response.
     return TryDemoResponse(
         status="assigned",
-        login_link=login_link,
+        login_link=login_link if auto else None,
         expires_at=lab.demo_expires_at,
         message="Your demo is ready! Click the link to log in.",
         auto_login=auto,
@@ -358,12 +360,14 @@ def demo_login(
         lead.login_count = (lead.login_count or 0) + 1
         lead.last_login_at = now
 
-    # Generate JWT with is_demo claim for middleware checks
+    # demo_cycle ties the session to this assignment of the lab, so it stops
+    # working once the lab is reset and handed to the next visitor.
     jwt_token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(user.lab_id),
         "role": user.role.value,
         "is_demo": True,
+        "demo_cycle": lab.demo_cycle_count or 0,
     })
 
     response = RedirectResponse("/dashboard", status_code=302)
