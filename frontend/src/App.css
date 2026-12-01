@@ -2181,6 +2181,15 @@ td.mono {
   flex-wrap: wrap;
 }
 
+/* A flex <td> stops being a table cell and breaks row borders; keep cells as cells */
+td.action-btns {
+  display: table-cell;
+}
+
+td.action-btns > * {
+  margin: 2px var(--space-xs) 2px 0;
+}
+
 .lot-actions-cell {
   vertical-align: middle;
   text-align: center;
@@ -3300,6 +3309,7 @@ td.mono {
 
 .storage-card h3 {
   margin-bottom: var(--space-xs);
+  padding-right: 2rem;
 }
 
 .storage-card p {
@@ -7509,6 +7519,11 @@ textarea:focus-visible {
     min-height: 44px;
   }
 
+  /* Switches are sized by .toggle-switch; the 44px touch rule above would squash them into squares */
+  .toggle-switch {
+    min-height: 24px;
+  }
+
   .hamburger-btn {
     width: 44px;
     height: 44px;
@@ -8752,10 +8767,12 @@ textarea:focus-visible {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
 }
 
 .billing-plan-name {
+  white-space: nowrap;
   font-size: var(--text-lg);
   font-weight: 700;
   color: var(--text);

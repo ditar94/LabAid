@@ -11,6 +11,14 @@ import SearchableSelect from "../components/SearchableSelect";
 import TableSkeleton from "../components/TableSkeleton";
 import { useToast } from "../context/ToastContext";
 
+const ROLE_LABEL: Record<string, string> = {
+  super_admin: "Super Admin",
+  lab_admin: "Lab Admin",
+  supervisor: "Supervisor",
+  tech: "Tech",
+  read_only: "Read Only",
+};
+
 export default function UsersPage() {
   const { user: currentUser, labSettings } = useAuth();
   const { labs, selectedLab, setSelectedLab } = useSharedData();
@@ -352,12 +360,12 @@ export default function UsersPage() {
                       ))}
                     </select>
                   ) : (
-                    u.role.replaceAll("_", " ")
+                    ROLE_LABEL[u.role] ?? u.role
                   )}
                 </td>
-                <td data-label="Actions" className="action-btns">
+                <td data-label="Actions">
                   {canEdit && (
-                    <>
+                    <div className="action-btns">
                       {labSettings.password_enabled !== false && (
                         <button
                           className="btn-sm btn-secondary"
@@ -372,7 +380,7 @@ export default function UsersPage() {
                       >
                         Deactivate
                       </button>
-                    </>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -410,8 +418,8 @@ export default function UsersPage() {
                     <tr key={u.id} className="row-inactive">
                       <td>{u.full_name}</td>
                       <td>{u.email}</td>
-                      <td>{u.role.replaceAll("_", " ")}</td>
-                      <td className="action-btns">
+                      <td>{ROLE_LABEL[u.role] ?? u.role}</td>
+                      <td>
                         {canEdit && (
                           <button
                             className="btn-sm btn-success"
