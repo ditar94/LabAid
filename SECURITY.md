@@ -35,7 +35,7 @@ The following are out of scope:
 
 ## Security Measures
 
-- All data encrypted in transit (TLS) and at rest (GCP default encryption)
+- All data encrypted in transit (TLS) and at rest (Render and Cloudflare R2 default encryption)
 - Passwords hashed with bcrypt
 - JWT authentication via HttpOnly cookies with SameSite protection
 - Role-based access control with lab-level tenant isolation
