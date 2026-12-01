@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -110,4 +111,9 @@ def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
     if fixed:
         db.commit()
     logger.info("Reconciliation complete: checked=%d fixed=%d errors=%d", len(labs), fixed, len(errors))
-    return {"checked": len(labs), "fixed": fixed, "errors": errors}
+    result = {"checked": len(labs), "fixed": fixed, "errors": errors}
+    # Every lab failing points at Stripe itself (bad key, outage), so fail the
+    # cron run where Render shows it instead of reporting success.
+    if labs and len(errors) == len(labs):
+        return JSONResponse(status_code=502, content=result)
+    return result

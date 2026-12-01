@@ -61,7 +61,10 @@ def _run_expire_stale(db: Session) -> dict:
             .filter(User.lab_id == lab.id, User.email.like("demo-%@demo.labaid.io"))
             .first()
         )
-        if demo_user and demo_user.invite_token is not None:
+        # Only a lab whose first link was never clicked: once the visitor has
+        # logged in, re-entry links also leave a token, but the lab is theirs
+        # (and holds their data) until it expires.
+        if demo_user and demo_user.invite_token is not None and not demo_user.is_active:
             lab.demo_status = "available"
             lab.demo_assigned_email = None
             lab.demo_expires_at = None

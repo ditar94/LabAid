@@ -87,7 +87,24 @@ class TestDemoSession:
         self._log_in(client, db, demo_lab)
         assert client.get("/api/auth/me").status_code == 200
 
-        demo_lab.demo_cycle_count = (demo_lab.demo_cycle_count or 0) + 1
+        # The demo runs out, the hourly job resets the lab, and the next
+        # visitor takes it and logs in (reactivating the shared demo user).
+        demo_lab.demo_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
+                patch("app.routers.demo.wipe_demo_lab"), patch("app.routers.demo.seed_demo_lab"):
+            res = client.post("/api/internal/demo-expire", headers={"Authorization": "Bearer cron-secret"})
+        assert res.json()["expired"] == 1
+        _try_demo(client, "next@lab.org", send_email=True)
+        _demo_user(db, demo_lab).is_active = True
+        db.commit()
+
+        assert client.get("/api/auth/me").status_code == 403
+
+    def test_session_ends_when_demo_expires(self, client, db, demo_lab):
+        self._log_in(client, db, demo_lab)
+
+        demo_lab.demo_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.commit()
 
         assert client.get("/api/auth/me").status_code == 403
@@ -138,3 +155,33 @@ class TestScheduledDemoExpiry:
         assert demo_lab.demo_assigned_email == "waiting@lab.org"
         assert demo_lab.demo_cycle_count == 1
         assert send.call_args.args[0] == "waiting@lab.org"
+
+    def _start_demo(self, db, lab, minutes_ago, clicked):
+        lab.demo_status = "in_use"
+        lab.demo_assigned_email = "visitor@lab.org"
+        lab.demo_assigned_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        lab.demo_expires_at = datetime.now(timezone.utc) + timedelta(hours=48)
+        user = _demo_user(db, lab)
+        user.invite_token = "pending-link"
+        user.is_active = clicked
+        db.commit()
+
+    def test_unclicked_reservation_is_released(self, client, db, demo_lab):
+        self._start_demo(db, demo_lab, minutes_ago=30, clicked=False)
+
+        res, _ = self._call(client, "cron-secret")
+
+        assert res.json()["released"] == 1
+        db.refresh(demo_lab)
+        assert demo_lab.demo_status == "available"
+
+    def test_active_demo_with_pending_reentry_link_is_kept(self, client, db, demo_lab):
+        """A re-entry link leaves a token on an active visitor; that must not free their lab."""
+        self._start_demo(db, demo_lab, minutes_ago=30, clicked=True)
+
+        res, _ = self._call(client, "cron-secret")
+
+        assert res.json()["released"] == 0
+        db.refresh(demo_lab)
+        assert demo_lab.demo_status == "in_use"
+        assert demo_lab.demo_assigned_email == "visitor@lab.org"
