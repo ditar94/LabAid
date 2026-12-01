@@ -282,33 +282,73 @@ def _load_setup_app_role():
 
 
 class TestSetupAppRole:
+    OWNER = "postgresql://labaid:owner@db/labaid"
+    APP = "postgresql://labaid_app:s3cret@db/labaid"
+
+    def _run(self, monkeypatch, *, can_connect, scalars=None, execute_error=None):
+        module = _load_setup_app_role()
+        monkeypatch.setenv("DATABASE_URL_MIGRATE", self.OWNER)
+        monkeypatch.setenv("DATABASE_URL", self.APP)
+        with patch.object(module, "create_engine") as engine, \
+                patch.object(module, "_can_connect", side_effect=can_connect):
+            conn = engine.return_value.begin.return_value.__enter__.return_value
+            conn.execute.return_value.scalar.side_effect = scalars
+            if execute_error is not None:
+                conn.execute.side_effect = execute_error
+            result = module.main()
+        statements = [str(c.args[0]) for c in conn.execute.call_args_list]
+        params = [c.args[1] for c in conn.execute.call_args_list if len(c.args) > 1]
+        return result, statements, params
+
     def test_does_nothing_without_owner_url(self, monkeypatch):
         module = _load_setup_app_role()
         monkeypatch.delenv("DATABASE_URL_MIGRATE", raising=False)
+        monkeypatch.setenv("DATABASE_URL", self.APP)
         with patch.object(module, "create_engine") as engine:
             assert module.main() == 0
         engine.assert_not_called()
 
     def test_leaves_database_alone_while_app_still_uses_owner(self, monkeypatch, capsys):
         module = _load_setup_app_role()
-        monkeypatch.setenv("DATABASE_URL_MIGRATE", "postgresql://labaid:owner@db/labaid")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://labaid:owner@db/labaid")
+        monkeypatch.setenv("DATABASE_URL_MIGRATE", self.OWNER)
+        monkeypatch.setenv("DATABASE_URL", self.OWNER)
         with patch.object(module, "create_engine") as engine:
             assert module.main() == 0
         engine.assert_not_called()
         assert "WARNING" in capsys.readouterr().out
 
-    def test_sets_the_password_from_database_url(self, monkeypatch):
-        module = _load_setup_app_role()
-        monkeypatch.setenv("DATABASE_URL_MIGRATE", "postgresql://labaid:owner@db/labaid")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://labaid_app:s3cret@db/labaid")
-        with patch.object(module, "create_engine") as engine:
-            conn = engine.return_value.begin.return_value.__enter__.return_value
-            conn.execute.return_value.scalar.side_effect = [None, "ALTER ROLE ...", "labaid"]
-            assert module.main() == 0
-        statements = [str(c.args[0]) for c in conn.execute.call_args_list]
-        params = [c.args[1] for c in conn.execute.call_args_list if len(c.args) > 1]
+    def test_creates_role_and_grants_dml(self, monkeypatch):
+        result, statements, params = self._run(
+            monkeypatch, can_connect=[False, True], scalars=[None, "ALTER ROLE ...", "labaid"]
+        )
+        assert result == 0
         assert "CREATE ROLE labaid_app LOGIN" in statements
         assert {"r": "labaid_app", "p": "s3cret"} in params
         assert not any("s3cret" in s for s in statements)
-        assert any("ALTER DEFAULT PRIVILEGES" in s and "TABLES" in s for s in statements)
+        assert 'GRANT CONNECT ON DATABASE "labaid" TO labaid_app' in statements
+        for grant in (
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO labaid_app",
+            "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO labaid_app",
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO labaid_app",
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO labaid_app",
+        ):
+            assert grant in statements
+
+    def test_does_not_resend_a_working_password(self, monkeypatch):
+        result, statements, params = self._run(monkeypatch, can_connect=[True, True], scalars=[1, "labaid"])
+        assert result == 0
+        assert not any(p.get("p") for p in params)
+        assert not any(s.startswith("CREATE ROLE") for s in statements)
+
+    def test_failure_does_not_print_the_password(self, monkeypatch, capsys):
+        from sqlalchemy.exc import ProgrammingError
+
+        error = ProgrammingError("ALTER ROLE labaid_app WITH LOGIN PASSWORD 's3cret'", {}, Exception("denied"))
+        result, _, _ = self._run(monkeypatch, can_connect=[False], execute_error=error)
+        assert result == 1
+        out = capsys.readouterr().out
+        assert "ERROR" in out and "s3cret" not in out
+
+    def test_fails_when_the_app_role_still_cannot_connect(self, monkeypatch):
+        result, _, _ = self._run(monkeypatch, can_connect=[False, False], scalars=[1, "ALTER ROLE ...", "labaid"])
+        assert result == 1
