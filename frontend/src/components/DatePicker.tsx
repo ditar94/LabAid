@@ -34,6 +34,9 @@ export default function DatePicker({ value, onChange, placeholderText }: Props) 
       dropdownMode="select"
       autoComplete="off"
       portalId="datepicker-portal"
+      // Modals focus their first field on open; opening the calendar on focus
+      // would cover the modal's buttons before the user asked for it.
+      preventOpenOnFocus
     />
   );
 }
