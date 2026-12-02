@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { StorageCell } from "../../api/types";
+import type { OpenConfirm } from "../../hooks/useVialActions";
 import { Modal } from "../Modal";
 import { formatDate, todayISO } from "../../utils/format";
 
@@ -11,7 +12,7 @@ interface Props {
   onCancel: () => void;
   olderLotWarning?: string | null;
   /** A confirmation the server asked for that the checks below didn't catch. */
-  confirmMessage?: string | null;
+  confirm?: OpenConfirm | null;
 }
 
 export default function OpenVialDialog({
@@ -21,7 +22,7 @@ export default function OpenVialDialog({
   onDeplete,
   onCancel,
   olderLotWarning,
-  confirmMessage,
+  confirm,
 }: Props) {
   const [qcReason, setQcReason] = useState("");
   const vial = cell.vial;
@@ -35,9 +36,9 @@ export default function OpenVialDialog({
     !isOpened && !qcFailed && !!vial.qc_status && vial.qc_status !== "approved";
   const lotExpired =
     !isOpened && !!vial.expiration_date && vial.expiration_date < todayISO();
-  const needsConfirm = needsQcWarning || lotExpired || !!confirmMessage;
+  const needsConfirm = needsQcWarning || lotExpired || !!confirm;
   // Opening a lot that hasn't passed QC bypasses QC, so the lab wants to know why
-  const needsQcReason = needsQcWarning || !!confirmMessage?.includes("QC status");
+  const needsQcReason = needsQcWarning || confirm?.check === "qc_pending";
 
   return (
     <Modal onClose={onCancel} ariaLabel="Vial action">
@@ -65,8 +66,8 @@ export default function OpenVialDialog({
           </div>
         )}
 
-        {confirmMessage && !needsQcWarning && !lotExpired && (
-          <div className="qc-confirm-warning">{confirmMessage}</div>
+        {confirm && !needsQcWarning && !lotExpired && (
+          <div className="qc-confirm-warning">{confirm.message}</div>
         )}
 
         {lotExpired && (

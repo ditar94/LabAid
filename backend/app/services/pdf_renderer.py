@@ -175,17 +175,18 @@ def render_lot_activity_pdf(data: list[dict], lab_name: str,
                             pulled_by: str = "", tz: str | None = None) -> bytes:
     columns = [
         ("Lot #", 24), ("Expiration", 19), ("Received", 19),
-        ("Received By", 28), ("QC Doc", 13), ("QC Approved", 19),
-        ("QC Approved By", 28), ("First Opened", 20), ("Last Opened", 20),
+        ("Received By", 28), ("QC Doc", 13), ("QC Status", 17), ("QC Note", 52),
+        ("QC Approved", 19), ("QC Approved By", 28), ("First Opened", 20), ("Last Opened", 20),
     ]
     return _render_grouped_table(
         "Lot Activity Report", lab_name, pulled_by, columns, data,
         lambda r: [
             r["lot_number"], r["expiration"], r["received"],
-            r["received_by"], r["qc_doc"], r["qc_approved"],
+            r["received_by"], r["qc_doc"], r["qc_status"], r["qc_note"], r["qc_approved"],
             r["qc_approved_by"], r["first_opened"], r["last_opened"],
         ],
         tz=tz,
+        orientation="L",
     )
 
 
@@ -343,6 +344,20 @@ def render_on_hand_pdf(data: list[dict], lab_name: str,
             r["status"], str(r["sealed"]), str(r["opened"]), r["location"],
         ],
         tz=tz,
+    )
+
+
+def render_supply_count_sheet_pdf(data: list[dict], lab_name: str,
+                                  pulled_by: str = "", tz: str | None = None) -> bytes:
+    """Printable shelf count for supplies, grouped by location, with a blank Counted column."""
+    columns = [
+        ("Item", 62), ("Catalog #", 28), ("Lot / Expiry", 40), ("Unit", 16),
+        ("In LabAid", 18), ("Counted", 26),
+    ]
+    return _render_grouped_table(
+        "Supply Count Sheet", lab_name, pulled_by, columns, data,
+        lambda r: [r["name"], r["catalog_number"], r["lot"], r["unit_name"], str(r["expected"]), ""],
+        group_key="location", tz=tz,
     )
 
 

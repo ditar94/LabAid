@@ -27,6 +27,7 @@ from app.schemas.schemas import (
     ReagentOrderReceiptOut,
     ReagentOrderUpdate,
 )
+from app.services import antibody_service
 from app.services.audit import is_support, log_audit, snapshot_lot, snapshot_reagent_order
 from app.services.order_email import (
     OrderEmail,
@@ -59,6 +60,16 @@ def _now() -> datetime:
 
 def is_approver(user: User) -> bool:
     return user.role in APPROVER_ROLES
+
+
+def _approval_required(db: Session, lab_id: UUID) -> bool:
+    lab = db.query(Lab).filter(Lab.id == lab_id).first()
+    return (lab.settings or {}).get("order_approval_required", True) if lab else True
+
+
+def can_place_orders(db: Session, user: User) -> bool:
+    """Approvers place orders; in a lab that turned approval off, so does anyone who can request one."""
+    return is_approver(user) or not _approval_required(db, user.lab_id)
 
 
 def antibody_label(ab: Antibody | None) -> str | None:
@@ -210,16 +221,31 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
 
 
 def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOrder:
+    """Request an order, approve it when the lab or the user's role allows, and record it as placed if asked.
+
+    A reagent the lab doesn't stock yet (``new_antibody``) is added to
+    inventory first, so it shows up on the inventory list, gets low-stock
+    alerts and can be scanned and received like any other. Techs may add
+    one this way because the order itself still goes through approval.
+    """
+    if body.mark_ordered and not can_place_orders(db, user):
+        raise HTTPException(status_code=403, detail="Your lab requires approval before an order is placed")
     vendor = body.vendor
     catalog_number = body.catalog_number
-    if body.antibody_id:
-        ab = _get_antibody(db, user.lab_id, body.antibody_id)
+    antibody_id = body.antibody_id
+    ab = None
+    if body.new_antibody:
+        ab = antibody_service.create_antibody(db, user.lab_id, user, body.new_antibody, note="Added with an order")
+        antibody_id = ab.id
+    elif antibody_id:
+        ab = _get_antibody(db, user.lab_id, antibody_id)
+    if ab:
         vendor = vendor or ab.vendor
         catalog_number = catalog_number or ab.catalog_number
 
     order = ReagentOrder(
         lab_id=user.lab_id,
-        antibody_id=body.antibody_id,
+        antibody_id=antibody_id,
         item_name=body.item_name.strip() if body.item_name else None,
         vendor=vendor,
         catalog_number=catalog_number,
@@ -234,10 +260,10 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     db.flush()
     _audit(db, user, order, "reagent_order.requested", None)
 
-    lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
-    approval_required = (lab.settings or {}).get("order_approval_required", True) if lab else True
-    if is_approver(user) or not approval_required:
+    if is_approver(user) or not _approval_required(db, user.lab_id):
         _approve(db, user, order, note="Auto-approved")
+    if body.mark_ordered:
+        _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date)
     return order
 
 
@@ -295,20 +321,35 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
     return order
 
 
-def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderPlace) -> ReagentOrder:
-    _require_status(order, ReagentOrderStatus.APPROVED, ReagentOrderStatus.BACKORDERED)
+def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date):
     before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.ORDERED
     if not order.ordered_at:
         order.ordered_by = user.id
         order.ordered_at = _now()
-    if body.po_number is not None:
-        order.po_number = body.po_number
-    if body.vendor_order_number is not None:
-        order.vendor_order_number = body.vendor_order_number
-    if body.expected_date is not None:
-        order.expected_date = body.expected_date
+    if po_number is not None:
+        order.po_number = po_number.strip() or None
+    if vendor_order_number is not None:
+        order.vendor_order_number = vendor_order_number.strip() or None
+    if expected_date is not None:
+        order.expected_date = expected_date
     _audit(db, user, order, "reagent_order.ordered", before)
+
+
+def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderPlace) -> ReagentOrder:
+    """Record that the order was placed with the vendor (or is back in stock after a backorder).
+
+    An approver can place a request that is still waiting for approval; it is
+    approved in the same step, so the person who orders doesn't click twice.
+    """
+    if not can_place_orders(db, user):
+        raise HTTPException(status_code=403, detail="Only a supervisor or admin can mark orders as placed")
+    _require_status(order, ReagentOrderStatus.REQUESTED, ReagentOrderStatus.APPROVED, ReagentOrderStatus.BACKORDERED)
+    if order.status == ReagentOrderStatus.REQUESTED:
+        if not is_approver(user):
+            raise HTTPException(status_code=403, detail="This request needs approval first")
+        _approve(db, user, order)
+    _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date)
     return order
 
 
@@ -364,6 +405,22 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
     return order
 
 
+def _require_receivable_lot(lot: Lot) -> None:
+    """Refuse adding vials to a lot that can't be used, so a delivery never lands where it won't count as stock."""
+    reason = None
+    if lot.is_archived:
+        reason = "is archived"
+    elif lot.qc_status == QCStatus.FAILED:
+        reason = "failed QC"
+    elif lot.expiration_date and lot.expiration_date < date.today():
+        reason = "has expired"
+    if reason:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Lot {lot.lot_number} {reason}, so new vials can't be added to it. Check the lot number on the vial.",
+        )
+
+
 def _delivery_lot(db: Session, user: User, antibody_id: UUID, body: ReagentOrderDelivery) -> Lot:
     """The lot a delivery goes into: the one chosen, or a lot with the typed number, created if new.
 
@@ -377,6 +434,7 @@ def _delivery_lot(db: Session, user: User, antibody_id: UUID, body: ReagentOrder
             raise HTTPException(status_code=404, detail="Lot not found")
         if lot.antibody_id != antibody_id:
             raise HTTPException(status_code=400, detail="This lot is for a different antibody than the order")
+        _require_receivable_lot(lot)
         return lot
 
     lot_number = body.lot_number.strip()
@@ -386,6 +444,7 @@ def _delivery_lot(db: Session, user: User, antibody_id: UUID, body: ReagentOrder
         .first()
     )
     if lot:
+        _require_receivable_lot(lot)
         return lot
     require_expiration_date(body.expiration_date, body.no_expiration_date)
     lot = Lot(

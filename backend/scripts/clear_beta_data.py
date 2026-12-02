@@ -73,6 +73,7 @@ def main():
         print("  - Fluorochromes")
         print("  - Cocktail lots and sources")
         print("  - Cocktail recipes and components")
+        print("  - Supplies, their stock and usage history")
         print("  - Storage cell contents (not the units)")
         print("  - Audit log entries")
         print("  - Shared vendor catalog")
@@ -92,6 +93,9 @@ def main():
         # Delete in order of dependencies (most dependent first)
         tables = [
             ("vials", "Vials"),
+            ("supply_movements", "Supply movements"),
+            ("supply_batches", "Supply batches"),
+            ("supplies", "Supplies"),
             ("cocktail_lot_sources", "Cocktail lot sources"),
             ("cocktail_lots", "Cocktail lots"),
             ("cocktail_recipe_components", "Cocktail recipe components"),

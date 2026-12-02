@@ -19,6 +19,7 @@ from app.schemas.schemas import (
     StorageLocation,
     VialCounts,
 )
+from app.services import antibody_service
 from app.services.audit import log_audit, snapshot_antibody
 from app.services.barcode_parser import normalize_for_matching, normalize_target
 from app.services.fluorochrome_catalog import normalize_fluorochrome
@@ -26,7 +27,6 @@ from app.services.order_service import usable_lot_filters
 from app.services.vendor_catalog_names import normalize_vendor
 
 router = APIRouter(prefix="/api/antibodies", tags=["antibodies"])
-_DEFAULT_FLUORO_COLOR = "#9ca3af"
 
 
 @router.get("/", response_model=list[AntibodyOut])
@@ -65,63 +65,7 @@ def create_antibody(
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
 
-    # Normalize display values: targets remove spaces/hyphens, fluorochromes → canonical names, vendors → canonical names
-    target_display = normalize_target(body.target)
-    fluoro_display = normalize_fluorochrome(body.fluorochrome)
-    vendor_display = normalize_vendor(body.vendor)
-
-    if fluoro_display:
-        existing_fluoro = (
-            db.query(Fluorochrome)
-            .filter(Fluorochrome.lab_id == target_lab_id)
-            .filter(func.lower(Fluorochrome.name) == func.lower(fluoro_display))
-            .first()
-        )
-        if not existing_fluoro:
-            db.add(
-                Fluorochrome(
-                    lab_id=target_lab_id,
-                    name=fluoro_display,
-                    color=_DEFAULT_FLUORO_COLOR,
-                )
-            )
-
-    ab_data = body.model_dump(exclude={"target", "fluorochrome", "vendor", "components"})
-    ab = Antibody(
-        lab_id=target_lab_id,
-        **ab_data,
-        target=target_display,
-        fluorochrome=fluoro_display,
-        vendor=vendor_display,
-        # Normalized columns for cross-lab matching
-        target_normalized=normalize_for_matching(target_display),
-        fluorochrome_normalized=normalize_for_matching(fluoro_display),
-        name_normalized=normalize_for_matching(body.name),
-    )
-    db.add(ab)
-    db.flush()
-
-    if body.components:
-        for comp in body.components:
-            db.add(ReagentComponent(
-                antibody_id=ab.id,
-                target=comp.target,
-                fluorochrome=comp.fluorochrome,
-                clone=comp.clone,
-                ordinal=comp.ordinal,
-            ))
-        db.flush()
-
-    log_audit(
-        db,
-        lab_id=target_lab_id,
-        user_id=current_user.id,
-        action="antibody.created",
-        entity_type="antibody",
-        entity_id=ab.id,
-        after_state=snapshot_antibody(ab),
-    )
-
+    ab = antibody_service.create_antibody(db, target_lab_id, current_user, body)
     db.commit()
     db.refresh(ab)
     return ab
@@ -359,7 +303,7 @@ def update_antibody(
                 Fluorochrome(
                     lab_id=target_lab_id,
                     name=fluoro_name,
-                    color=_DEFAULT_FLUORO_COLOR,
+                    color=antibody_service.DEFAULT_FLUORO_COLOR,
                 )
             )
         updates["fluorochrome"] = fluoro_name

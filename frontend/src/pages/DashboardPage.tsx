@@ -32,13 +32,15 @@ import { useToast } from "../context/ToastContext";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import PullToRefresh from "../components/PullToRefresh";
 import LotRequestReviewModal from "../components/LotRequestReviewModal";
+import OrderActionModal from "../components/OrderActionModal";
 import OrderFormModal from "../components/OrderFormModal";
+import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import CopyButton from "../components/CopyButton";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
-import { ORDER_STATUS_LABEL, formatDay, suggestedOrderQuantity } from "../utils/orders";
+import { ORDER_STATUS_LABEL, formatDay, isReceivableOrder, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
 const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
@@ -61,6 +63,8 @@ export default function DashboardPage() {
   const [adminCard, setAdminCard] = useState<"rerequested" | "trials" | "expiring" | "unconverted" | "subscribers" | "renewals" | null>(null);
   const [reviewingRequest, setReviewingRequest] = useState<LotRequest | null>(null);
   const [reorderAntibody, setReorderAntibody] = useState<Antibody | null>(null);
+  const [placingOrder, setPlacingOrder] = useState<ReagentOrder | null>(null);
+  const [receivingOrder, setReceivingOrder] = useState<ReagentOrder | null>(null);
 
   // Temp storage drill-down + move (local UI state only)
   const [tempSelectedItem, setTempSelectedItem] = useState<TempStorageSummaryItem | null>(null);
@@ -344,14 +348,35 @@ export default function DashboardPage() {
     return badge?.color === "badge-red" && openOrderByAntibody.has(ab.id) ? undefined : badge;
   };
 
+  const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
+  const canPlace = isApprover || (canOrder && labSettings.order_approval_required === false);
+
+  // The next step on an open order, right where the low stock shows: place it, or receive it.
   const renderReorderAction = (ab: Antibody) => {
     const order = openOrderByAntibody.get(ab.id);
     if (order) {
+      const next =
+        (order.status === "requested" && isApprover) || (order.status === "approved" && canPlace)
+          ? { label: "Mark ordered", onClick: () => setPlacingOrder(order) }
+          : canOrder && isReceivableOrder(order) && order.status !== "approved"
+            ? { label: "Receive", onClick: () => setReceivingOrder(order) }
+            : null;
       return (
-        <span className="badge badge-blue" style={{ marginLeft: 6 }}>
-          {OPEN_ORDER_BADGE[order.status] ?? ORDER_STATUS_LABEL[order.status]}
-          {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
-        </span>
+        <>
+          <span className="badge badge-blue" style={{ marginLeft: 6 }}>
+            {OPEN_ORDER_BADGE[order.status] ?? ORDER_STATUS_LABEL[order.status]}
+            {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
+          </span>
+          {next && (
+            <button
+              className="btn-chip btn-chip-secondary"
+              style={{ marginLeft: 6 }}
+              onClick={(e) => { e.stopPropagation(); next.onClick(); }}
+            >
+              {next.label}
+            </button>
+          )}
+        </>
       );
     }
     if (!canOrder || lowStockBadges.get(ab.id)?.color !== "badge-red") return null;
@@ -884,13 +909,15 @@ export default function DashboardPage() {
       {reorderAntibody && (
         <OrderFormModal
           antibody={reorderAntibody}
-          suggestedQuantity={suggestedOrderQuantity(
+          suggestedQuantity={reorderAntibody.reorder_quantity ?? suggestedOrderQuantity(
             reorderAntibody.low_stock_threshold,
             abVialStats.get(reorderAntibody.id)?.total ?? 0,
           )}
           onClose={() => setReorderAntibody(null)}
         />
       )}
+      {placingOrder && <OrderActionModal order={placingOrder} kind="order" onClose={() => setPlacingOrder(null)} />}
+      {receivingOrder && <ReceiveOrderModal order={receivingOrder} onClose={() => setReceivingOrder(null)} />}
 
       {reviewingRequest && (
         <LotRequestReviewModal
