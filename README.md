@@ -145,7 +145,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - [x] Document backup/restore process and run periodic restore tests — [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md)
 - [x] Define RPO/RTO targets (15 min RPO / 4 hr RTO) and align backup cadence
 - [x] Write and rehearse a restore playbook (DB restore + blob restore + validation queries)
-- [ ] Run first scheduled restore test and record results
+- [x] Run first scheduled restore test and record results (2026-12-02, [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md#test-history))
 - [x] Incident response plan + basic status/communication plan — [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)
 - [x] Legal baseline: Terms of Service, Privacy Policy — [docs/TERMS_OF_SERVICE.md](docs/TERMS_OF_SERVICE.md), [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) (DRAFT — needs legal review)
 - [x] Security vulnerability disclosure policy — [SECURITY.md](SECURITY.md)
@@ -207,7 +207,8 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - [x] Phase 7 — Admin demo management page
 - [x] Phase 8 — Landing page demo form (email → magic link)
 - [x] Phase 9 — Seed script (`scripts/seed_demo_labs.py`)
-- [ ] Provision demo labs on beta and production
+- [x] Provision demo labs on production (2 seeded demo labs, checked 2026-12-02)
+- [ ] Provision demo labs on beta
 - [ ] End-to-end test on beta (full prospect flow + admin reset)
 
 ### Backlog

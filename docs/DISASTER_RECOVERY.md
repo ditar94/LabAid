@@ -1,6 +1,6 @@
 # Disaster Recovery Playbook
 
-> Last verified: _not yet tested — run the restore test procedure below and record the date here._
+> Last verified: 2026-12-02 (point-in-time restore of production, see Test History below).
 
 LabAid runs on Render (`render.yaml`) with uploaded documents in Cloudflare R2. This playbook covers restoring the database and documents.
 
@@ -27,7 +27,7 @@ Take a logical export (or `pg_dump`) before any risky migration or data change, 
 - **Buckets**: `labaid-documents` (production), `labaid-documents-staging`
 - **No versioning or soft delete**: R2 doesn't keep old versions, so a deleted or overwritten object can't be recovered from R2 itself.
 - **Bucket locks** (optional): a lock rule on a prefix blocks deletes and overwrites for a set period. Consider one for production documents if accidental deletion becomes a concern.
-- Documents are referenced by rows in the `documents` table, so a database restore without the matching files leaves broken links (and the reverse).
+- Documents are referenced by rows in the `lot_documents`, `cocktail_lot_documents` and `reagent_order_documents` tables, so a database restore without the matching files leaves broken links (and the reverse).
 
 ---
 
@@ -75,7 +75,8 @@ UNION ALL SELECT 'antibodies', COUNT(*) FROM antibodies
 UNION ALL SELECT 'lots', COUNT(*) FROM lots
 UNION ALL SELECT 'vials', COUNT(*) FROM vials
 UNION ALL SELECT 'audit_log', COUNT(*) FROM audit_log
-UNION ALL SELECT 'documents', COUNT(*) FROM documents;
+UNION ALL SELECT 'lot_documents', COUNT(*) FROM lot_documents
+UNION ALL SELECT 'reagent_orders', COUNT(*) FROM reagent_orders;
 
 -- 2. Verify no orphaned records
 SELECT 'orphaned_lots' AS check, COUNT(*)
@@ -87,7 +88,7 @@ FROM vials v LEFT JOIN lots l ON v.lot_id = l.id
 WHERE l.id IS NULL
 UNION ALL
 SELECT 'orphaned_documents', COUNT(*)
-FROM documents d LEFT JOIN lots l ON d.lot_id = l.id
+FROM lot_documents d LEFT JOIN lots l ON d.lot_id = l.id
 WHERE l.id IS NULL;
 
 -- 3. Verify audit log integrity (should be non-zero, always growing)
@@ -111,18 +112,20 @@ SELECT status, COUNT(*) FROM vials GROUP BY status;
 
 Run quarterly. Record results below.
 
-1. Restore `labaid-db` to a recent time as a new instance (Scenario 1, steps 1–2)
-2. Connect to it with its external connection string
+1. Restore `labaid-db` to a recent time as a new instance (Scenario 1, steps 1–2). With the API: `POST /v1/postgres/{id}/recovery` with `restoreTime` and `restoreName`.
+2. Connect to it with its external connection string. If your network blocks port 5432 (cloud sandboxes do), create a logical export of the **test instance** instead (`POST /v1/postgres/{test id}/export`, ready in about 10 minutes), download it over HTTPS and restore it into a local Postgres 16 (Scenario 2). That also tests the export path.
 3. Run all validation queries above
-4. Verify row counts roughly match production
-5. Delete the test instance
+4. Verify row counts roughly match production, and that the newest `audit_log` row is close to the restore time
+5. Delete the test instance (its exports go with it) and any local copy
 6. Record the result below
+
+Render one-off jobs don't return their output through the API, so they are not a way to read query results.
 
 ### Test History
 
 | Date | Type | Result | Notes |
 |------|------|--------|-------|
-| _TBD_ | PITR restore | _pending_ | First test on Render |
+| 2026-12-02 | PITR restore (05:56 UTC target) + logical export of the copy | Pass | Copy ready in about 2.5 minutes. Export restored cleanly into local Postgres 16. Counts: 3 labs, 4 users, 8 antibodies, 48 lots, 210 vials, 631 audit rows, 46 lot documents, 3 orders. No orphaned lots, vials or documents; every active lab has users; schema at the latest migration (`c3f5a7b9d1e2`). Newest audit row 03:15 UTC, consistent with no activity after that. Test instance and local copy deleted. |
 
 ---
 
