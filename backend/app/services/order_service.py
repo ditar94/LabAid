@@ -16,6 +16,8 @@ from app.models.models import (
     ReagentOrderDocument,
     ReagentOrderReceipt,
     ReagentOrderStatus,
+    Supply,
+    SupplyBatch,
     User,
     UserRole,
     Vial,
@@ -29,7 +31,7 @@ from app.schemas.schemas import (
     ReagentOrderReceiptOut,
     ReagentOrderUpdate,
 )
-from app.services import antibody_service
+from app.services import antibody_service, supply_service
 from app.services.audit import is_support, log_audit, snapshot_antibody, snapshot_lot, snapshot_reagent_order
 from app.services.order_email import (
     OrderEmail,
@@ -105,6 +107,14 @@ def _get_antibody(db: Session, lab_id: UUID, antibody_id: UUID) -> Antibody:
     return ab
 
 
+def _order_units(order: ReagentOrder, count: int) -> str:
+    """'3 vials' for antibody orders, '3 cases' (or boxes) for supply orders."""
+    unit = "vial"
+    if order.supply_id and order.supply:
+        unit = order.supply.package_name if order.units_per_package else order.supply.unit_name
+    return f"{count} {supply_service.pluralize(unit, count)}"
+
+
 def get_order(db: Session, lab_id: UUID, order_id: UUID) -> ReagentOrder:
     order = (
         db.query(ReagentOrder)
@@ -130,6 +140,7 @@ def list_orders(
     *,
     open_only: bool = False,
     antibody_id: UUID | None = None,
+    supply_id: UUID | None = None,
 ) -> list[ReagentOrderOut]:
     q = (
         db.query(ReagentOrder)
@@ -140,6 +151,8 @@ def list_orders(
         q = q.filter(ReagentOrder.status.in_(OPEN_STATUSES))
     if antibody_id:
         q = q.filter(ReagentOrder.antibody_id == antibody_id)
+    if supply_id:
+        q = q.filter(ReagentOrder.supply_id == supply_id)
     orders = q.order_by(ReagentOrder.created_at.desc()).all()
     return enrich_orders(db, orders)
 
@@ -173,11 +186,15 @@ def pending_approval_count(db: Session, lab_id: UUID) -> int:
 def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderOut]:
     user_ids = set()
     lot_ids = set()
+    batch_ids = set()
     for o in orders:
         user_ids |= {uid for uid in (o.requested_by, o.approved_by, o.ordered_by) if uid}
         for r in o.receipts:
             user_ids.add(r.received_by)
-            lot_ids.add(r.lot_id)
+            if r.lot_id:
+                lot_ids.add(r.lot_id)
+            if r.supply_batch_id:
+                batch_ids.add(r.supply_batch_id)
     users = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
     lots = {lot.id: lot for lot in db.query(Lot).filter(Lot.id.in_(lot_ids)).all()} if lot_ids else {}
     order_ids = [o.id for o in orders]
@@ -189,6 +206,17 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
     ) if order_ids else {}
     ab_ids = {o.antibody_id for o in orders if o.antibody_id}
     abs_ = {a.id: a for a in db.query(Antibody).filter(Antibody.id.in_(ab_ids)).all()} if ab_ids else {}
+    supply_ids = {o.supply_id for o in orders if o.supply_id}
+    supplies = {s.id: s for s in db.query(Supply).filter(Supply.id.in_(supply_ids)).all()} if supply_ids else {}
+    batch_lots = (
+        dict(db.query(SupplyBatch.id, SupplyBatch.lot_number).filter(SupplyBatch.id.in_(batch_ids)).all())
+        if batch_ids else {}
+    )
+
+    def receipt_lot(r) -> str | None:
+        if r.lot_id:
+            return lots[r.lot_id].lot_number if r.lot_id in lots else None
+        return batch_lots.get(r.supply_batch_id)
 
     def name(uid):
         u = users.get(uid) if uid else None
@@ -196,11 +224,17 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
 
     out = []
     for o in orders:
+        supply = supplies.get(o.supply_id)
         out.append(ReagentOrderOut(
             id=o.id,
             lab_id=o.lab_id,
             antibody_id=o.antibody_id,
             antibody_label=antibody_label(abs_.get(o.antibody_id)),
+            supply_id=o.supply_id,
+            supply_label=supply.name if supply else None,
+            supply_unit_name=supply.unit_name if supply else None,
+            supply_package_name=supply.package_name if supply and o.units_per_package else None,
+            units_per_package=o.units_per_package,
             item_name=o.item_name,
             vendor=o.vendor,
             catalog_number=o.catalog_number,
@@ -231,7 +265,7 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
                 ReagentOrderReceiptOut(
                     id=r.id,
                     lot_id=r.lot_id,
-                    lot_number=lots[r.lot_id].lot_number if r.lot_id in lots else None,
+                    lot_number=receipt_lot(r),
                     quantity=r.quantity,
                     received_by=r.received_by,
                     received_by_name=name(r.received_by),
@@ -256,6 +290,10 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     vendor = body.vendor
     catalog_number = body.catalog_number
     antibody_id = body.antibody_id
+    supply = supply_service.get_supply(db, user.lab_id, body.supply_id) if body.supply_id else None
+    if supply:
+        vendor = vendor or supply.vendor
+        catalog_number = catalog_number or supply.catalog_number
     ab = None
     if body.new_antibody:
         ab = antibody_service.create_antibody(db, user.lab_id, user, body.new_antibody, note=NEW_REAGENT_NOTE)
@@ -269,6 +307,8 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     order = ReagentOrder(
         lab_id=user.lab_id,
         antibody_id=antibody_id,
+        supply_id=supply.id if supply else None,
+        units_per_package=_pack_size(supply),
         item_name=body.item_name.strip() if body.item_name else None,
         vendor=vendor,
         catalog_number=catalog_number,
@@ -290,6 +330,13 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     return order
 
 
+def _pack_size(supply: Supply | None) -> int | None:
+    """Units per ordered pack for a supply bought in packs; None when it's ordered by the unit."""
+    if supply and supply.package_name and supply.units_per_package > 1:
+        return supply.units_per_package
+    return None
+
+
 def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
     is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
     if not (is_own_request or (is_approver(user) and order.status in OPEN_STATUSES)):
@@ -302,7 +349,9 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
     if "quantity" in updates and updates["quantity"] is None:
         del updates["quantity"]
     if updates.get("quantity") is not None and updates["quantity"] < order.quantity_received:
-        raise HTTPException(status_code=400, detail=f"{order.quantity_received} vials were already received")
+        raise HTTPException(status_code=400, detail=f"{_order_units(order, order.quantity_received)} were already received")
+    if updates.get("antibody_id") and order.supply_id:
+        raise HTTPException(status_code=400, detail="This order is for a supply, not an antibody")
     if "antibody_id" in updates and updates["antibody_id"] != order.antibody_id and order.quantity_received > 0:
         raise HTTPException(status_code=400, detail="The antibody can't change after vials were received")
     for field, value in updates.items():
@@ -311,7 +360,7 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
     if order.quantity_received > 0 and order.quantity_received >= order.quantity:
         order.status = ReagentOrderStatus.RECEIVED
         order.received_at = _now()
-    if not order.antibody_id and not (order.item_name and order.item_name.strip()):
+    if not order.antibody_id and not order.supply_id and not (order.item_name and order.item_name.strip()):
         raise HTTPException(status_code=400, detail="Choose an antibody or enter an item name")
     _audit(db, user, order, "reagent_order.updated", before)
     return order
@@ -459,6 +508,8 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
     # Lock the row so two receipts at once can't both pass the outstanding-quantity check.
     db.refresh(order, with_for_update=True)
     _require_status(order, *RECEIVABLE_STATUSES)
+    if order.supply_id:
+        raise HTTPException(status_code=400, detail="This order is for a supply. Receive it from the order instead.")
     remaining = order.quantity - order.quantity_received
     if quantity > remaining:
         raise HTTPException(status_code=400, detail=f"Only {remaining} more vials are expected on this order")
@@ -560,7 +611,11 @@ def receive_delivery(db: Session, user: User, order: ReagentOrder, body: Reagent
     _require_status(order, *RECEIVABLE_STATUSES)
     remaining = order.quantity - order.quantity_received
     if body.quantity > remaining:
-        raise HTTPException(status_code=400, detail=f"Only {remaining} more vials are expected on this order")
+        raise HTTPException(status_code=400, detail=f"Only {_order_units(order, remaining)} more are expected on this order")
+    if order.supply_id:
+        return _receive_supply_delivery(db, user, order, body)
+    if not body.lot_id and not (body.lot_number and body.lot_number.strip()):
+        raise HTTPException(status_code=422, detail="Choose a lot or enter the new lot number")
 
     antibody_id = order.antibody_id or body.antibody_id
     if not antibody_id:
@@ -581,6 +636,36 @@ def receive_delivery(db: Session, user: User, order: ReagentOrder, body: Reagent
     _audit(
         db, user, order, "reagent_order.received", before,
         f"{body.quantity} received into lot {lot.lot_number} ({order.quantity_received}/{order.quantity})",
+    )
+    return order
+
+
+def _receive_supply_delivery(db: Session, user: User, order: ReagentOrder, body: ReagentOrderDelivery) -> ReagentOrder:
+    """Put a supply order's packs on the shelf: 2 cases of 10 boxes add 20 boxes.
+
+    Uses the pack size recorded on the order, so a later change to the
+    supply's pack size doesn't change what this order delivers.
+    """
+    supply = supply_service.get_supply(db, order.lab_id, order.supply_id, for_update=True)
+    units = body.quantity * (order.units_per_package or 1)
+    note = f"Order {order.po_number}" if order.po_number else "Received against an order"
+    batch = supply_service.receive_units(
+        db, user, supply, units, body.lot_number, body.expiration_date, body.no_expiration_date, note,
+    )
+    before = snapshot_reagent_order(order)
+    db.add(ReagentOrderReceipt(
+        order_id=order.id, supply_batch_id=batch.id, quantity=body.quantity, received_by=user.id,
+    ))
+    order.quantity_received += body.quantity
+    if order.quantity_received >= order.quantity:
+        order.status = ReagentOrderStatus.RECEIVED
+        order.received_at = _now()
+    received = _order_units(order, body.quantity)
+    if order.units_per_package:
+        received += f" ({units} {supply_service.pluralize(supply.unit_name, units)})"
+    _audit(
+        db, user, order, "reagent_order.received", before,
+        f"{received} received into stock ({order.quantity_received}/{order.quantity})",
     )
     return order
 
@@ -606,7 +691,11 @@ def undo_receipt(db: Session, user: User, order: ReagentOrder, receipt_id: UUID)
         raise HTTPException(status_code=403, detail="Only the person who recorded this delivery or a supervisor can undo it")
 
     before = snapshot_reagent_order(order)
-    lot = db.query(Lot).filter(Lot.id == receipt.lot_id, Lot.lab_id == order.lab_id).first()
+    if receipt.lot_id:
+        lot = db.query(Lot).filter(Lot.id == receipt.lot_id, Lot.lab_id == order.lab_id).first()
+        source = f"lot {lot.lot_number if lot else '?'}"
+    else:
+        source = "supply stock"
     order.quantity_received -= receipt.quantity
     if order.status == ReagentOrderStatus.RECEIVED:
         order.status = ReagentOrderStatus.ORDERED if order.ordered_at else ReagentOrderStatus.APPROVED
@@ -614,12 +703,15 @@ def undo_receipt(db: Session, user: User, order: ReagentOrder, receipt_id: UUID)
     db.delete(receipt)
     _audit(
         db, user, order, "reagent_order.receipt_undone", before,
-        f"{receipt.quantity} from lot {lot.lot_number if lot else '?'} no longer counted ({order.quantity_received}/{order.quantity})",
+        f"{receipt.quantity} from {source} no longer counted ({order.quantity_received}/{order.quantity})",
     )
     return order
 
 
 def _item_label(db: Session, order: ReagentOrder) -> str:
+    if order.supply_id:
+        supply = db.query(Supply).filter(Supply.id == order.supply_id, Supply.lab_id == order.lab_id).first()
+        return supply.name if supply else order.item_name or "Unnamed item"
     if order.antibody_id:
         ab = db.query(Antibody).filter(Antibody.id == order.antibody_id, Antibody.lab_id == order.lab_id).first()
         return antibody_label(ab) or order.item_name or "Unnamed item"
@@ -839,8 +931,106 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
     ]
 
 
+def flag_low_supplies(db: Session, user: User, supply_ids, source: str | None = None) -> list[OrderEmail]:
+    """Add an order request for each supply whose usable stock fell below its reorder level.
+
+    The supply counterpart of ``flag_low_stock``, with the same rules: the
+    lab's "flag_low_stock" setting, no request while one is already open,
+    the lab's approval setting, no email from demo labs, and a failure here
+    never undoes the user's own (already saved) action. The request asks for
+    the supply's Order Quantity in packs, or enough packs to cover the
+    reorder level when that isn't set.
+    """
+    try:
+        return _flag_low_supplies(db, user, supply_ids, source)
+    except Exception:
+        db.rollback()
+        logger.exception("Low supply flagging failed for lab %s", user.lab_id)
+        return []
+
+
+def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) -> list[OrderEmail]:
+    ids = set(supply_ids)
+    if not ids:
+        return []
+    lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
+    if not lab or not (lab.settings or {}).get("flag_low_stock", True):
+        return []
+    approval_required = (lab.settings or {}).get("order_approval_required", True)
+
+    created: list[tuple[ReagentOrder, Supply, int]] = []
+    for supply_id in sorted(ids, key=str):
+        supply = (
+            db.query(Supply)
+            .filter(Supply.id == supply_id, Supply.lab_id == lab.id)
+            .with_for_update(of=Supply)
+            .populate_existing()
+            .first()
+        )
+        if not supply or not supply.is_active or supply.low_stock_threshold is None:
+            continue
+        in_stock = supply_service.on_hand(supply)
+        if in_stock >= supply.low_stock_threshold:
+            continue
+        has_open_order = (
+            db.query(ReagentOrder.id)
+            .filter(
+                ReagentOrder.lab_id == lab.id,
+                ReagentOrder.supply_id == supply.id,
+                ReagentOrder.status.in_(OPEN_STATUSES),
+            )
+            .first()
+        )
+        if has_open_order:
+            continue
+
+        pack = _pack_size(supply)
+        quantity = supply.reorder_quantity or max(1, -(-supply.low_stock_threshold // (pack or 1)))
+        unit = supply_service.pluralize(supply.unit_name, in_stock)
+        order = ReagentOrder(
+            lab_id=lab.id,
+            supply_id=supply.id,
+            units_per_package=pack,
+            vendor=supply.vendor,
+            catalog_number=supply.catalog_number,
+            quantity=quantity,
+            notes=f"Low stock: flagged by LabAid when stock fell to {in_stock} {unit} (reorder at {supply.low_stock_threshold})",
+            status=ReagentOrderStatus.REQUESTED,
+            requested_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+        _audit(
+            db, user, order, "reagent_order.flagged_low_stock", None,
+            f"Flagged for ordering: {in_stock} {unit} left, reorder at {supply.low_stock_threshold}"
+            + (f" ({source})" if source else ""),
+        )
+        if not approval_required:
+            _approve(db, user, order, note="Auto-approved")
+        created.append((order, supply, in_stock))
+    db.commit()
+
+    if not created or lab.is_demo:
+        return []
+    approvers = (
+        db.query(User)
+        .filter(User.lab_id == lab.id, User.is_active.is_(True), User.role.in_((UserRole.LAB_ADMIN, UserRole.SUPERVISOR)))
+        .all()
+    )
+    return [
+        order_low_stock_email(
+            u.email, supply.name, order.quantity, in_stock, supply.low_stock_threshold,
+            needs_approval=order.status == ReagentOrderStatus.REQUESTED,
+            unit=supply.unit_name,
+            order_unit=supply.package_name if order.units_per_package else supply.unit_name,
+        )
+        for order, supply, in_stock in created
+        for u in approvers
+    ]
+
+
 def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
-    """Run the reorder flag for antibodies whose stock just dropped through expiry.
+    """Run the reorder flag for antibodies and supplies whose stock just dropped through expiry.
 
     Stock also drops without anyone acting: a lot passing its expiration
     date stops counting overnight. The scheduled job calls this so those
@@ -849,7 +1039,8 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
     caught), and an antibody with any order created since the start of
     yesterday is skipped. Without those limits a request a supervisor
     rejected, or an antibody deliberately left low, would be re-requested
-    and re-emailed every hour.
+    and re-emailed every hour. Expiry-tracked supplies get the same check
+    for a lot (batch with stock) that expired in the last two days.
 
     Each request is recorded under the lab's longest-serving active admin,
     marked as coming from the scheduled check. Suspended labs, labs whose
@@ -893,6 +1084,25 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
             )
         ]
         emails += flag_low_stock(db, admin, antibody_ids, source="scheduled stock check")
+
+        recently_ordered_supplies = select(ReagentOrder.supply_id).where(
+            ReagentOrder.lab_id == lab.id,
+            ReagentOrder.supply_id.isnot(None),
+            ReagentOrder.created_at >= recent_orders_since,
+        )
+        supply_ids = [
+            sid for (sid,) in db.query(Supply.id).distinct().join(SupplyBatch, SupplyBatch.supply_id == Supply.id).filter(
+                Supply.lab_id == lab.id,
+                Supply.is_active.is_(True),
+                Supply.low_stock_threshold.isnot(None),
+                SupplyBatch.lab_id == lab.id,
+                SupplyBatch.quantity > 0,
+                SupplyBatch.expiration_date >= today - timedelta(days=2),
+                SupplyBatch.expiration_date < today,
+                Supply.id.not_in(recently_ordered_supplies),
+            )
+        ]
+        emails += flag_low_supplies(db, admin, supply_ids, source="scheduled stock check")
     return emails
 
 
@@ -905,7 +1115,7 @@ def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:
             lead_days = (o.received_at.date() - o.ordered_at.date()).days
         line_total = o.unit_price * o.quantity if o.unit_price is not None else None
         rows.append({
-            "item": o.antibody_label or o.item_name or "",
+            "item": o.antibody_label or o.supply_label or o.item_name or "",
             "vendor": o.vendor or "",
             "catalog_number": o.catalog_number or "",
             "quantity": o.quantity,

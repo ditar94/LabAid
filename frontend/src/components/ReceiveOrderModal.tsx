@@ -12,6 +12,7 @@ import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import { Modal } from "./Modal";
 import LotRegistrationForm, { EMPTY_LOT_FORM, type LotFormValues } from "./LotRegistrationForm";
+import ReceiveSupplyOrderModal from "./ReceiveSupplyOrderModal";
 import SearchableSelect from "./SearchableSelect";
 import { ACCEPT, uploadOrderDocument } from "../utils/orderDocuments";
 import { formatDay, orderItemLabel } from "../utils/orders";
@@ -27,7 +28,12 @@ interface Props {
 const abLabel = (ab: Antibody) =>
   ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed";
 
-export default function ReceiveOrderModal({ order, initialLot, onClose, onReceived }: Props) {
+/** Receive an order: supplies go onto the shelf, reagents into a lot. */
+export default function ReceiveOrderModal(props: Props) {
+  return props.order.supply_id ? <ReceiveSupplyOrderModal {...props} /> : <ReceiveReagentModal {...props} />;
+}
+
+function ReceiveReagentModal({ order, initialLot, onClose, onReceived }: Props) {
   const { labSettings } = useAuth();
   const { selectedLab, storageUnits } = useSharedData();
   const queryClient = useQueryClient();

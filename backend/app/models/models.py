@@ -474,6 +474,10 @@ class ReagentOrder(Base):
     lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
     antibody_id = Column(UUID(as_uuid=True), ForeignKey("antibodies.id"), nullable=True, index=True)
     item_name = Column(String(300), nullable=True)  # free-text product not yet in inventory
+    supply_id = Column(UUID(as_uuid=True), ForeignKey("supplies.id"), nullable=True, index=True)
+    # A supply order counts packs; this is the pack size when it was ordered, so
+    # receiving converts correctly even if the supply's pack size changes later.
+    units_per_package = Column(Integer, nullable=True)
     vendor = Column(String(200), nullable=True)
     catalog_number = Column(String(100), nullable=True)
     quantity = Column(Integer, nullable=False)
@@ -503,6 +507,7 @@ class ReagentOrder(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     antibody = relationship("Antibody")
+    supply = relationship("Supply")
     receipts = relationship("ReagentOrderReceipt", back_populates="order", order_by="ReagentOrderReceipt.received_at")
 
 
@@ -511,7 +516,9 @@ class ReagentOrderReceipt(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     order_id = Column(UUID(as_uuid=True), ForeignKey("reagent_orders.id", ondelete="CASCADE"), nullable=False, index=True)
-    lot_id = Column(UUID(as_uuid=True), ForeignKey("lots.id"), nullable=False)
+    # An antibody delivery goes into a lot; a supply delivery into a supply batch.
+    lot_id = Column(UUID(as_uuid=True), ForeignKey("lots.id"), nullable=True)
+    supply_batch_id = Column(UUID(as_uuid=True), ForeignKey("supply_batches.id"), nullable=True)
     quantity = Column(Integer, nullable=False)
     received_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     received_at = Column(DateTime(timezone=True), server_default=func.now())

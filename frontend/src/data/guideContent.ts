@@ -448,6 +448,45 @@ If the unit still has vials in it, the delete will be rejected. Move all vials o
     ],
   },
   {
+    id: "supplies",
+    title: "Lab Supplies",
+    articles: [
+      {
+        id: "add-supply",
+        title: "How to Add a Supply",
+        role: "supervisor",
+        body: `Supplies are everything that isn't an antibody: gloves, pipette tips, tubes, buffers.
+
+1. Go to Supplies and click "+ New Supply."
+2. Enter the name, and optionally a category, vendor, catalog number and location.
+3. Set "Counted by the" to the unit techs take off the shelf (for example box).
+4. If you buy it in bigger packs, fill in "Ordered by the" (for example case) and how many units come in one. Receiving and ordering can then be entered in cases.
+5. Set "Reorder at" to the stock level that should trigger an order, and optionally an order quantity in packs.
+6. Turn on "Track lot and expiry" only for items with an expiration date, such as buffers.
+
+Click Edit on a supply's details to change any of this later.`,
+      },
+      {
+        id: "use-receive-supply",
+        title: "How to Use and Receive Supplies",
+        body: `Each supply card shows how many units are in stock, its reorder level, and OK, Low or Out.
+
+• Use 1 takes one unit off the shelf. Open the card and click Use to take more.
+• Receive adds stock. Enter cases or boxes; for a supply that tracks expiry, also enter the lot and expiration date.
+• If the supply has an order on its way, Receive records the delivery against that order, so the order closes when everything has arrived.
+
+To count the shelves, click "Print count sheet", count, then click "Enter counts" and type what you found.`,
+      },
+      {
+        id: "order-supply",
+        title: "How to Order Supplies",
+        body: `When a supply drops below its reorder level after a use, discard or count, LabAid adds it to the Orders page as needing to be ordered, just like a low antibody. Nothing is sent to a vendor.
+
+To order one yourself, click Order on a low supply (or in its details), or go to Orders, click "+ New Order" and choose "Lab supply." Quantities are in the packs you buy, so 2 cases of 10 boxes adds 20 boxes to stock when received.`,
+      },
+    ],
+  },
+  {
     id: "ordering",
     title: "Ordering Reagents",
     articles: [

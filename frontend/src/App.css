@@ -5759,6 +5759,11 @@ h2 .temp-badge {
   margin-top: 2px;
 }
 
+.supply-card-order {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
+}
+
 .supply-card-warning {
   margin-top: var(--space-xs);
   font-size: var(--text-xs);
@@ -7160,7 +7165,8 @@ tr.lot-separator-row td {
   margin-top: var(--space-xs);
 }
 
-.order-placed-choice {
+.order-placed-choice,
+.order-kind-choice {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
@@ -7170,15 +7176,24 @@ tr.lot-separator-row td {
   font-size: var(--text-sm);
 }
 
-.order-placed-choice legend {
+.order-placed-choice legend,
+.order-kind-choice legend {
   font-weight: 600;
   margin-bottom: var(--space-xs);
 }
 
-.order-placed-choice label {
+.order-placed-choice label,
+.order-kind-choice label {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+
+/* Reagent or supply: short options, so side by side */
+.order-kind-choice {
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: var(--space-lg);
 }
 
 /* Orders the lab is waiting on (dashboard and Scan / Search) */

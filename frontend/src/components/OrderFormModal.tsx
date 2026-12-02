@@ -1,12 +1,13 @@
 // ── OrderFormModal — new order (or edit an open one) ─────────────────────────
 // Pick a reagent, or add a new one to inventory right here. Whoever may place
 // orders can record it as already placed (PO, expected date) in the same step,
-// so there is no separate "Mark ordered" round trip.
+// so there is no separate "Mark ordered" round trip. General supplies (gloves,
+// tips) are ordered here too, counted in the packs the lab buys.
 
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Antibody, ReagentOrder } from "../api/types";
+import type { Antibody, ReagentOrder, Supply } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
@@ -14,10 +15,14 @@ import AntibodyForm, { EMPTY_AB_FORM, NEW_FLUORO_VALUE, type AntibodyFormValues 
 import DatePicker from "./DatePicker";
 import { Modal } from "./Modal";
 import SearchableSelect from "./SearchableSelect";
+import { ORDER_STATUS_LABEL } from "../utils/orders";
+import { pluralize } from "../utils/stock";
 
 interface Props {
   order?: ReagentOrder;
   antibody?: Antibody;
+  /** Reorder this supply (from the Supplies page). */
+  supply?: Supply;
   suggestedQuantity?: number;
   onClose: () => void;
 }
@@ -53,32 +58,49 @@ function newReagentPayload(v: AntibodyFormValues): { payload?: Record<string, un
   };
 }
 
-export default function OrderFormModal({ order, antibody, suggestedQuantity, onClose }: Props) {
+/** "cases (20 boxes)" when a supply is bought by the pack, else its unit, e.g. "boxes". */
+function supplyOrderUnit(s: Supply, count: number): string {
+  if (!s.package_name || s.units_per_package <= 1) return pluralize(s.unit_name, count);
+  const units = count * s.units_per_package;
+  return `${pluralize(s.package_name, count)} (${units} ${pluralize(s.unit_name, units)})`;
+}
+
+export default function OrderFormModal({ order, antibody, supply, suggestedQuantity, onClose }: Props) {
   const { user, labSettings } = useAuth();
   const { selectedLab, fluorochromes } = useSharedData();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
 
+  const [itemKind, setItemKind] = useState<"reagent" | "supply">(order?.supply_id || supply ? "supply" : "reagent");
+  const isSupply = itemKind === "supply";
   const { data: antibodies = [] } = useQuery({
     queryKey: ["antibodies", selectedLab],
     queryFn: () => api.get<Antibody[]>("/antibodies/", { params: { lab_id: selectedLab } }).then((r) => r.data),
-    enabled: !!selectedLab,
+    enabled: !!selectedLab && !isSupply,
+  });
+  const { data: supplies = [] } = useQuery({
+    queryKey: ["supplies", selectedLab, false],
+    queryFn: () => api.get<Supply[]>("/supplies/").then((r) => r.data),
+    enabled: isSupply && !order,
   });
 
   const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canPlace = isApprover || labSettings.order_approval_required === false;
   // Orders made before "+ New reagent" existed may name an item with no reagent; keep editing them as text.
-  const isLegacyItem = !!order && !order.antibody_id;
+  const isLegacyItem = !!order && !order.antibody_id && !order.supply_id;
+  // Supplies can be ordered only where the lab uses them; an existing supply order stays editable.
+  const offerSupplies = !order && !antibody && !supply && labSettings.supplies_enabled !== false;
   const [isNewReagent, setIsNewReagent] = useState(false);
   const [newReagent, setNewReagent] = useState<AntibodyFormValues>(EMPTY_AB_FORM);
   const [showReagentValidation, setShowReagentValidation] = useState(false);
   const [alreadyPlaced, setAlreadyPlaced] = useState(canPlace);
   const [form, setForm] = useState({
     antibody_id: order?.antibody_id ?? antibody?.id ?? "",
+    supply_id: order?.supply_id ?? supply?.id ?? "",
     item_name: order?.item_name ?? "",
-    vendor: order?.vendor ?? antibody?.vendor ?? "",
-    catalog_number: order?.catalog_number ?? antibody?.catalog_number ?? "",
-    quantity: String(order?.quantity ?? suggestedQuantity ?? antibody?.reorder_quantity ?? 1),
+    vendor: order?.vendor ?? antibody?.vendor ?? supply?.vendor ?? "",
+    catalog_number: order?.catalog_number ?? antibody?.catalog_number ?? supply?.catalog_number ?? "",
+    quantity: String(order?.quantity ?? suggestedQuantity ?? antibody?.reorder_quantity ?? supply?.reorder_quantity ?? 1),
     unit_price: order?.unit_price ?? "",
     cost_center: order?.cost_center ?? "",
     notes: order?.notes ?? "",
@@ -102,11 +124,22 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
     }));
   };
 
+  const handleSupplyChange = (id: string) => {
+    const s = supplies.find((x) => x.id === id);
+    setForm((f) => ({
+      ...f,
+      supply_id: id,
+      vendor: s?.vendor ?? f.vendor,
+      catalog_number: s?.catalog_number ?? f.catalog_number,
+      quantity: s?.reorder_quantity ? String(s.reorder_quantity) : f.quantity,
+    }));
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     let reagent: Record<string, unknown> | undefined;
-    if (isNewReagent) {
+    if (isNewReagent && !isSupply) {
       const built = newReagentPayload({ ...newReagent, vendor: newReagent.vendor || form.vendor, catalog_number: newReagent.catalog_number || form.catalog_number });
       if (built.error) {
         setShowReagentValidation(true);
@@ -116,7 +149,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
       reagent = built.payload;
     }
     setSaving(true);
-    const antibodyId = isLegacyItem || isNewReagent ? null : form.antibody_id || null;
+    const antibodyId = isLegacyItem || isNewReagent || isSupply ? null : form.antibody_id || null;
     const common = {
       vendor: form.vendor.trim() || null,
       catalog_number: form.catalog_number.trim() || null,
@@ -130,7 +163,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
         // Only send the item fields that changed: a legacy order linked to a reagent on receipt
         // keeps its original name, and the reagent is locked once vials arrive.
         await api.patch(`/orders/${order.id}`, {
-          ...(antibodyId !== order.antibody_id && !isLegacyItem ? { antibody_id: antibodyId } : {}),
+          ...(antibodyId !== order.antibody_id && !isLegacyItem && !isSupply ? { antibody_id: antibodyId } : {}),
           ...(isLegacyItem ? { item_name: form.item_name.trim() || null } : {}),
           ...common,
         });
@@ -140,6 +173,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
         const res = await api.post<ReagentOrder>("/orders/", {
           antibody_id: antibodyId,
           new_antibody: reagent ?? null,
+          supply_id: isSupply ? form.supply_id : null,
           ...common,
           mark_ordered: placed,
           ...(placed
@@ -160,6 +194,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
           "success",
         );
         if (reagent) queryClient.invalidateQueries({ queryKey: ["antibodies"] });
+        if (isSupply) queryClient.invalidateQueries({ queryKey: ["supplies"] });
       }
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       onClose();
@@ -172,14 +207,58 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
   };
 
   const activeAntibodies = antibodies.filter((ab) => ab.is_active || ab.id === form.antibody_id);
+  const chosenSupply = supply ?? supplies.find((s) => s.id === form.supply_id);
+  const qty = parseInt(form.quantity, 10) || 0;
+  const quantityLabel = isSupply
+    ? order
+      ? `Quantity (${pluralize((order.units_per_package && order.supply_package_name) || order.supply_unit_name || "unit", 2)})`
+      : "Quantity"
+    : "Quantity (vials)";
+  const itemChosen = isLegacyItem || (isSupply ? !!form.supply_id : isNewReagent || !!form.antibody_id);
   const submitLabel = order ? "Save" : canPlace && alreadyPlaced ? "Save Order" : "Request Order";
 
   return (
     <Modal onClose={onClose} ariaLabel={order ? "Edit order" : "New order"}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <h2>{order ? "Edit Order" : antibody ? `Reorder ${abLabel(antibody)}` : "New Order"}</h2>
+        <h2>{order ? "Edit Order" : antibody ? `Reorder ${abLabel(antibody)}` : supply ? `Reorder ${supply.name}` : "New Order"}</h2>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          {isLegacyItem ? (
+          {offerSupplies && (
+            <fieldset className="order-kind-choice">
+              <legend>What are you ordering?</legend>
+              <label>
+                <input type="radio" name="order-kind" checked={!isSupply} onChange={() => setItemKind("reagent")} />
+                Antibody or reagent
+              </label>
+              <label>
+                <input type="radio" name="order-kind" checked={isSupply} onChange={() => setItemKind("supply")} />
+                Lab supply (gloves, tips, tubes)
+              </label>
+            </fieldset>
+          )}
+          {isSupply ? (
+            order || supply ? (
+              <div className="form-group">
+                <label htmlFor="order-supply">Supply</label>
+                <input id="order-supply" value={(order ? order.supply_label : supply?.name) ?? ""} disabled />
+              </div>
+            ) : (
+              <div className="form-group">
+                <label>Supply</label>
+                <SearchableSelect
+                  options={supplies.map((s) => ({ value: s.id, label: s.name }))}
+                  value={form.supply_id}
+                  onChange={handleSupplyChange}
+                  placeholder="Search supplies..."
+                  ariaLabel="Supply"
+                />
+                {chosenSupply?.open_order && (
+                  <span className="field-hint">
+                    Already on the orders list ({ORDER_STATUS_LABEL[chosenSupply.open_order]}). Only add another if you need more.
+                  </span>
+                )}
+              </div>
+            )
+          ) : isLegacyItem ? (
             <div className="form-group">
               <label htmlFor="order-item-name">Item</label>
               <input id="order-item-name" value={form.item_name} onChange={(e) => set("item_name")(e.target.value)} required />
@@ -221,7 +300,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
               )}
             </div>
           )}
-          {!isNewReagent && (
+          {(isSupply || !isNewReagent) && (
             <div className="form-row">
               <div className="form-group">
                 <label htmlFor="order-vendor">Vendor</label>
@@ -235,8 +314,11 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
           )}
           <div className="form-row">
             <div className="form-group">
-              <label htmlFor="order-qty">Quantity (vials)</label>
+              <label htmlFor="order-qty">{quantityLabel}</label>
               <input id="order-qty" type="number" min={1} value={form.quantity} onChange={(e) => set("quantity")(e.target.value)} required />
+              {isSupply && !order && chosenSupply && (
+                <span className="field-hint">{supplyOrderUnit(chosenSupply, qty)}</span>
+              )}
             </div>
             <div className="form-group">
               <label htmlFor="order-price">Unit price</label>
@@ -289,7 +371,7 @@ export default function OrderFormModal({ order, antibody, suggestedQuantity, onC
           </div>
           {error && <p className="error">{error}</p>}
           <div className="action-btns">
-            <button type="submit" disabled={saving || (!isLegacyItem && !isNewReagent && !form.antibody_id)}>
+            <button type="submit" disabled={saving || !itemChosen}>
               {saving ? "Saving..." : submitLabel}
             </button>
             <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>

@@ -1,4 +1,5 @@
 import type { ReagentOrder, ReagentOrderStatus } from "../api/types";
+import { pluralize } from "./stock";
 
 export const ORDER_STATUS_LABEL: Record<ReagentOrderStatus, string> = {
   requested: "Requested",
@@ -25,9 +26,28 @@ const RECEIVABLE_STATUSES: ReagentOrderStatus[] = ["approved", "ordered", "backo
 
 export const isOpenOrder = (order: ReagentOrder) => OPEN_STATUSES.includes(order.status);
 export const isReceivableOrder = (order: ReagentOrder) => RECEIVABLE_STATUSES.includes(order.status);
+export const isReceivableStatus = (status: ReagentOrderStatus) => RECEIVABLE_STATUSES.includes(status);
 
 export function orderItemLabel(order: ReagentOrder): string {
-  return order.antibody_label || order.item_name || "Unnamed item";
+  return order.antibody_label || order.supply_label || order.item_name || "Unnamed item";
+}
+
+/** The unit an order is counted in: vials, the supply's pack (case) or unit (box), or none for a free-text item. */
+function orderUnit(order: ReagentOrder): string | null {
+  if (order.supply_id) return (order.units_per_package && order.supply_package_name) || order.supply_unit_name;
+  return order.antibody_id ? "vial" : null;
+}
+
+/** An order quantity with its unit: "3 vials", "2 cases (20 boxes)", "4 boxes", or a bare number. */
+export function orderQuantityText(order: ReagentOrder, count: number): string {
+  const unit = orderUnit(order);
+  if (!unit) return String(count);
+  const text = `${count} ${pluralize(unit, count)}`;
+  if (order.supply_id && order.units_per_package && order.supply_unit_name) {
+    const units = count * order.units_per_package;
+    return `${text} (${units} ${pluralize(order.supply_unit_name, units)})`;
+  }
+  return text;
 }
 
 /** Format a YYYY-MM-DD date in local time (avoids the UTC off-by-one of new Date("YYYY-MM-DD")). */

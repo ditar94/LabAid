@@ -6,7 +6,7 @@
 import { Truck } from "lucide-react";
 import type { ReagentOrder } from "../api/types";
 import { todayISO } from "../utils/format";
-import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, expectedLabel, formatDay, incomingOrders, orderItemLabel } from "../utils/orders";
+import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, expectedLabel, formatDay, incomingOrders, orderItemLabel, orderQuantityText } from "../utils/orders";
 
 interface Props {
   orders: ReagentOrder[];
@@ -34,7 +34,7 @@ export default function IncomingOrders({ orders, onReceive, emptyText = "No orde
               </div>
               <div className="incoming-order-meta">
                 {[
-                  o.quantity_received > 0 ? `${o.quantity_received} of ${o.quantity} vials received` : `${o.quantity} vial${o.quantity === 1 ? "" : "s"}`,
+                  o.quantity_received > 0 ? `${o.quantity_received} of ${orderQuantityText(o, o.quantity)} received` : orderQuantityText(o, o.quantity),
                   o.expected_date ? `expected ${formatDay(o.expected_date)}` : "no expected date",
                   o.vendor,
                   o.po_number ? `PO ${o.po_number}` : null,
@@ -71,7 +71,7 @@ export function ExpectedOrderNotice({ orders, onReceive }: { orders: ReagentOrde
           return (
             <div key={o.id} className="expected-order-notice-row">
               <span>
-                {o.quantity - o.quantity_received} of {o.quantity} vials still expected
+                {o.quantity - o.quantity_received} of {orderQuantityText(o, o.quantity)} still expected
                 {o.quantity_received > 0 ? ` (${o.quantity_received} received)` : ""}
                 {o.expected_date ? `, due ${formatDay(o.expected_date)}` : ""}
                 {o.po_number ? `, PO ${o.po_number}` : ""}
