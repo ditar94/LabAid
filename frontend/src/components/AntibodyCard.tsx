@@ -195,6 +195,12 @@ export default memo(function AntibodyCard({
         )}
       </div>
 
+      {/* ── Kit markers (IVD multi-color kits) ── */}
+      {antibody.components?.length > 0 && (
+        <div className="inventory-vendor kit-marker-summary">
+          <span>{antibody.components.map((c) => `${c.target} ${c.fluorochrome}`).join(" · ")}</span>
+        </div>
+      )}
       {/* ── Clone ── */}
       {antibody.clone && (
         <div className="inventory-vendor" style={{ marginBottom: -2 }}>
