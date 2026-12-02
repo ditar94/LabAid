@@ -292,17 +292,21 @@ def _handle_invoice_upcoming(db: Session, invoice: dict) -> None:
 
 
 def _handle_invoice_sent(db: Session, invoice: dict) -> None:
-    customer_id = invoice.get("customer")
-    if not customer_id:
+    """Mark an active invoice-billed lab as awaiting payment when its renewal invoice goes out.
+
+    Stripe sends this event again for every payment reminder on an overdue
+    invoice, so only an active lab moves: a reminder must not clear
+    ``past_due`` or reopen a cancelled lab. New invoice subscriptions are
+    already set to ``invoice_pending`` by the endpoint that creates them.
+    """
+    match = _lab_for_invoice(db, invoice)
+    if not match:
         return
-    lab = _find_lab_by_customer(db, customer_id)
-    if not lab:
-        return
-    if lab.billing_status != BillingStatus.INVOICE_PENDING.value:
+    lab, _ = match
+    if lab.billing_status == BillingStatus.ACTIVE.value:
         old_status = lab.billing_status
         lab.billing_status = BillingStatus.INVOICE_PENDING.value
         lab.billing_updated_at = datetime.now(timezone.utc)
-        lab.is_active = True
         suspension_cache.pop(str(lab.id), None)
         lab_admin = db.query(User).filter(
             User.lab_id == lab.id,

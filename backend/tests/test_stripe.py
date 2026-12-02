@@ -9,8 +9,10 @@ import pytest
 
 from stripe._error import SignatureVerificationError
 
-from app.models.models import StripeEvent
-from app.services.stripe_service import apply_subscription_status, create_trial_subscription
+from app.models.models import AuditLog, StripeEvent
+from app.services.stripe_service import (
+    apply_subscription_status, create_trial_subscription, preview_upgrade, upgrade_plan,
+)
 
 
 class TestApplySubscriptionStatus:
@@ -963,3 +965,149 @@ class TestReconcileSubscriptions:
         stripe_client.subscriptions.retrieve.side_effect = Exception("Invalid API key")
         res = self._run(client, stripe_client)
         assert res.status_code == 502
+
+
+class TestInvoiceSent:
+    """``invoice.sent`` fires for new invoices and again for every overdue reminder."""
+
+    @staticmethod
+    def _post(client, mock_construct, subscription_id):
+        event = _make_event("invoice.sent", {
+            "customer": "cus_sent",
+            "status": "open",
+            "parent": {"subscription_details": {"subscription": subscription_id}},
+        })
+        mock_construct.return_value = event
+        return client.post(
+            "/api/stripe/webhook",
+            content=json.dumps(event).encode(),
+            headers={"stripe-signature": "valid_sig"},
+        )
+
+    @staticmethod
+    def _lab(db, lab, billing_status, is_active=True):
+        lab.stripe_customer_id = "cus_sent"
+        lab.stripe_subscription_id = "sub_current"
+        lab.billing_status = billing_status
+        lab.is_active = is_active
+        db.commit()
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_renewal_invoice_marks_active_lab_pending(self, mock_settings, mock_construct, client, db, lab, admin_user):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        self._lab(db, lab, "active")
+
+        assert self._post(client, mock_construct, "sub_current").status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "invoice_pending"
+        assert lab.is_active is True
+        audit = db.query(AuditLog).filter(AuditLog.lab_id == lab.id, AuditLog.action == "lab.billing_updated").one()
+        assert "invoice_pending" in audit.note
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_reminder_keeps_overdue_lab_past_due(self, mock_settings, mock_construct, client, db, lab, admin_user):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        self._lab(db, lab, "past_due")
+
+        assert self._post(client, mock_construct, "sub_current").status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "past_due"
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_reminder_does_not_reopen_cancelled_lab(self, mock_settings, mock_construct, client, db, lab, admin_user):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        self._lab(db, lab, "cancelled", is_active=False)
+
+        assert self._post(client, mock_construct, "sub_current").status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "cancelled"
+        assert lab.is_active is False
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    @patch("app.routers.stripe_webhook.settings")
+    def test_invoice_for_other_subscription_ignored(self, mock_settings, mock_construct, client, db, lab, admin_user):
+        mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+        self._lab(db, lab, "active")
+
+        assert self._post(client, mock_construct, "sub_replaced").status_code == 200
+
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+
+
+class TestUpgradePlan:
+    """The Enterprise upgrade must bill the prorated difference now, not at the next renewal."""
+
+    @staticmethod
+    def _client(collection_method):
+        sub = MagicMock(collection_method=collection_method)
+        sub.__getitem__.side_effect = lambda key: {
+            "items": {"data": [{"id": "si_1", "price": {"id": "price_std"}}]},
+        }[key]
+        client = MagicMock()
+        client.subscriptions.retrieve.return_value = sub
+        return client
+
+    @staticmethod
+    def _lab(db, lab):
+        lab.stripe_customer_id = "cus_up"
+        lab.stripe_subscription_id = "sub_up"
+        lab.billing_status = "active"
+        lab.plan_tier = "standard"
+        db.commit()
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_card_upgrade_charges_now_or_fails(self, mock_settings, mock_get_client, db, lab, admin_user):
+        mock_settings.STRIPE_ENTERPRISE_PRICE_ID = "price_ent"
+        client = self._client("charge_automatically")
+        mock_get_client.return_value = client
+        self._lab(db, lab)
+
+        upgrade_plan(db, lab, admin_user.id)
+
+        params = client.subscriptions.update.call_args.kwargs["params"]
+        assert params["proration_behavior"] == "always_invoice"
+        assert params["payment_behavior"] == "error_if_incomplete"
+        client.invoices.finalize_invoice.assert_not_called()
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_invoice_upgrade_sends_invoice_now(self, mock_settings, mock_get_client, db, lab, admin_user):
+        mock_settings.STRIPE_ENTERPRISE_PRICE_ID = "price_ent"
+        mock_settings.STRIPE_CHECK_ADDRESS = None
+        client = self._client("send_invoice")
+        client.subscriptions.retrieve.side_effect = [
+            client.subscriptions.retrieve.return_value,
+            MagicMock(latest_invoice=MagicMock(id="in_prorated", status="draft")),
+        ]
+        mock_get_client.return_value = client
+        self._lab(db, lab)
+
+        upgrade_plan(db, lab, admin_user.id)
+
+        params = client.subscriptions.update.call_args.kwargs["params"]
+        assert params["proration_behavior"] == "always_invoice"
+        assert "payment_behavior" not in params
+        client.invoices.finalize_invoice.assert_called_once_with("in_prorated")
+        client.invoices.send_invoice.assert_called_once_with("in_prorated")
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_preview_matches_immediate_invoice(self, mock_settings, mock_get_client, db, lab, admin_user):
+        mock_settings.STRIPE_ENTERPRISE_PRICE_ID = "price_ent"
+        client = self._client("charge_automatically")
+        client.invoices.create_preview.return_value = MagicMock(lines=MagicMock(data=[]), currency="usd")
+        mock_get_client.return_value = client
+        self._lab(db, lab)
+
+        preview_upgrade(lab)
+
+        details = client.invoices.create_preview.call_args.kwargs["params"]["subscription_details"]
+        assert details["proration_behavior"] == "always_invoice"
