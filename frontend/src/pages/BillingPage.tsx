@@ -70,7 +70,23 @@ function daysUntil(ts: number | null | undefined): number | null {
   return Math.max(0, Math.ceil((ts * 1000 - Date.now()) / (1000 * 60 * 60 * 24)));
 }
 
+/** Billing is for lab admins; anyone else who opens the URL gets a plain notice. */
 export default function BillingPage() {
+  const { user } = useAuth();
+  if (user?.role !== "lab_admin" && user?.role !== "super_admin") {
+    return (
+      <div>
+        <div className="page-header">
+          <h1>Billing</h1>
+        </div>
+        <p className="empty">Billing is only available to lab admins.</p>
+      </div>
+    );
+  }
+  return <BillingContent />;
+}
+
+function BillingContent() {
   const { addToast } = useToast();
   const { refreshUser } = useAuth();
   const queryClient = useQueryClient();
