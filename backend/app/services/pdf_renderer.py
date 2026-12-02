@@ -113,8 +113,11 @@ class LabAidPDF(FPDF):
         x_start = self.get_x()
         for i, (val, w) in enumerate(zip(safe_vals, widths)):
             x = x_start + sum(widths[:i])
-            self.set_xy(x, y_start)
-            self.multi_cell(w, 4, val, border=1, new_x="RIGHT", new_y="TOP", max_line_height=row_h)
+            # Border the full row height, then centre the text in it; a bordered
+            # multi_cell only spans its own lines, leaving gaps between rows.
+            self.rect(x, y_start, w, row_h)
+            self.set_xy(x, y_start + (row_h - line_heights[i]) / 2)
+            self.multi_cell(w, 4, val, border=0, align="L", new_x="RIGHT", new_y="TOP")
         self.set_y(y_start + row_h)
 
     def _section_header(self, title: str):
@@ -323,6 +326,23 @@ def render_cocktail_lot_pdf(data: list[dict], lab_name: str,
         group_key="recipe_name",
         tz=tz,
         orientation="L",
+    )
+
+
+def render_on_hand_pdf(data: list[dict], lab_name: str,
+                       pulled_by: str = "", tz: str | None = None) -> bytes:
+    """On-hand inventory grouped by antibody, earliest expiry first within each."""
+    columns = [
+        ("Lot #", 26), ("Expiration", 20), ("Days Left", 15), ("QC Status", 18),
+        ("Status", 20), ("Sealed", 13), ("Opened", 13), ("Location", 65),
+    ]
+    return _render_grouped_table(
+        "On-Hand Inventory", lab_name, pulled_by, columns, data,
+        lambda r: [
+            r["lot_number"], r["expiration"], str(r["days_to_expiry"]), r["qc_status"],
+            r["status"], str(r["sealed"]), str(r["opened"]), r["location"],
+        ],
+        tz=tz,
     )
 
 

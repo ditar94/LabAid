@@ -137,6 +137,20 @@ def render_cocktail_lot_csv(data: list[dict]) -> bytes:
     )
 
 
+def render_on_hand_csv(data: list[dict], include_antibody: bool = False) -> bytes:
+    """On-hand inventory: one row per lot with vials on hand, with QC status and storage location."""
+    headers = ["Lot #", "Expiration", "Days to Expiry", "QC Status", "Status", "Sealed", "Opened", "Location"]
+    if include_antibody:
+        headers.insert(0, "Antibody")
+    return _render(
+        headers,
+        [([row["antibody"]] if include_antibody else []) + [
+            row["lot_number"], row["expiration"], row["days_to_expiry"], row["qc_status"], row["status"],
+            row["sealed"], row["opened"], row["location"],
+        ] for row in data],
+    )
+
+
 def render_purchasing_list_csv(data: list[dict]) -> bytes:
     """Purchasing list: one row per approved order, in the order given (grouped by vendor)."""
     return _render(
