@@ -42,15 +42,8 @@ import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
-import { ORDER_STATUS_LABEL, formatDay, incomingOrders, isReceivableOrder, suggestedOrderQuantity } from "../utils/orders";
+import { formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
-
-const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
-  requested: "Order requested",
-  approved: "Order approved",
-  ordered: "On order",
-  backordered: "Backordered",
-};
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 const CURRENT_LOT_EXPIRY_WARN_DAYS = 7;
@@ -365,9 +358,15 @@ export default function DashboardPage() {
             : null;
       return (
         <>
-          <span className="badge badge-blue" style={{ marginLeft: 6 }}>
-            {OPEN_ORDER_BADGE[order.status] ?? ORDER_STATUS_LABEL[order.status]}
-            {order.expected_date ? `, expected ${formatDay(order.expected_date)}` : ""}
+          <span
+            className="badge badge-blue"
+            style={{ marginLeft: 6 }}
+            title={orderStatusHint(order.status, labSettings.order_approval_required !== false)}
+          >
+            {orderStatusLabel(order.status, labSettings.order_approval_required !== false)}
+            {order.expected_date && isReceivableOrder(order) && order.status !== "approved"
+              ? `, arriving ${formatDay(order.expected_date)}`
+              : ""}
           </span>
           {next && (
             <button

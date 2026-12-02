@@ -18,6 +18,7 @@ from app.services.csv_renderer import (
     render_cocktail_lot_csv,
     render_lot_activity_csv,
     render_on_hand_csv,
+    render_orders_report_csv,
     render_usage_csv,
     render_usage_trend_csv,
     render_admin_activity_csv,
@@ -27,10 +28,12 @@ from app.services.pdf_renderer import (
     render_cocktail_lot_pdf,
     render_lot_activity_pdf,
     render_on_hand_pdf,
+    render_orders_report_pdf,
     render_usage_pdf,
     render_usage_trend_pdf,
     render_admin_activity_pdf,
 )
+from app.services.order_service import orders_report
 from app.services.report_service import (
     get_audit_trail_data,
     get_cocktail_lot_data,
@@ -639,6 +642,67 @@ def on_hand_pdf(
         render_on_hand_pdf(data, lab_name, pulled_by=current_user.full_name, tz=tz),
         "application/pdf", _on_hand_filename(_antibody_display(db, current_user.lab_id, antibody_id), "pdf"),
     )
+
+
+# ── Orders ───────────────────────────────────────────────────────────────
+
+
+def _orders_data(db: Session, user: User, date_from, date_to, antibody_id, vendor, status) -> list[dict]:
+    return orders_report(
+        db, user.lab_id, date_from=date_from, date_to=date_to, antibody_id=antibody_id, vendor=vendor, status=status,
+    )
+
+
+def _orders_filename(db: Session, user: User, antibody_id, date_from, date_to, ext: str) -> str:
+    return _report_filename("Orders", _antibody_display(db, user.lab_id, antibody_id), ext, date_from, date_to)
+
+
+@router.get("/orders/preview")
+def orders_preview(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    antibody_id: UUID | None = None,
+    vendor: str | None = None,
+    status: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
+    return {"rows": data[:PREVIEW_LIMIT], "total": len(data)}
+
+
+@router.get("/orders/csv")
+def orders_csv(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    antibody_id: UUID | None = None,
+    vendor: str | None = None,
+    status: str | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
+    csv_bytes = _csv_with_metadata(
+        render_orders_report_csv(data), "Orders", _lab_name(db, current_user.lab_id), current_user.full_name, tz,
+    )
+    return _file_response(csv_bytes, "text/csv", _orders_filename(db, current_user, antibody_id, date_from, date_to, "csv"))
+
+
+@router.get("/orders/pdf")
+def orders_pdf(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    antibody_id: UUID | None = None,
+    vendor: str | None = None,
+    status: str | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
+    pdf = render_orders_report_pdf(data, _lab_name(db, current_user.lab_id), pulled_by=current_user.full_name, tz=tz)
+    return _file_response(pdf, "application/pdf", _orders_filename(db, current_user, antibody_id, date_from, date_to, "pdf"))
 
 
 # ── Report Export (with QC documents) ────────────────────────────────────

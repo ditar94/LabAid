@@ -160,6 +160,19 @@ def render_purchasing_list_csv(data: list[dict]) -> bytes:
     )
 
 
+def render_orders_report_csv(data: list[dict]) -> bytes:
+    """Orders report: every order with its status, people, dates, PO, lots received and cost."""
+    return _render(
+        ["Requested", "Item", "Vendor", "Catalog #", "Status", "Quantity", "Received", "Unit Price", "Line Total",
+         "Cost Center", "Requested By", "Ordered", "Ordered By", "PO #", "Vendor Order #", "Expected",
+         "Delivered", "Days to Deliver", "Lots", "Documents", "Notes"],
+        [[row["requested"], row["item"], row["vendor"], row["catalog_number"], row["status"], row["quantity"],
+          row["quantity_received"], row["unit_price"], row["line_total"], row["cost_center"], row["requested_by"],
+          row["ordered"], row["ordered_by"], row["po_number"], row["vendor_order_number"], row["expected"],
+          row["received"], row["lead_days"], row["lots"], row["documents"], row["notes"]] for row in data],
+    )
+
+
 def render_order_history_csv(data: list[dict]) -> bytes:
     """Order history: one row per order with pricing, PO number and days from order to delivery."""
     return _render(
