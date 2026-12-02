@@ -385,7 +385,7 @@ export default function ReportsPage() {
         <div className="report-config-filters">
           {card.needsAntibody && (
             <label>
-              <span>Antibody</span>
+              <span>Reagent</span>
               <select
                 value={filterAntibody}
                 onChange={(e) => {
@@ -393,7 +393,7 @@ export default function ReportsPage() {
                   setFilterLot("");
                 }}
               >
-                <option value="">All antibodies</option>
+                <option value="">All reagents</option>
                 {antibodies.map((ab) => (
                   <option key={ab.id} value={ab.id}>
                     {antibodyLabel(ab)}

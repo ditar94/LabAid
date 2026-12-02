@@ -845,14 +845,14 @@ The log loads 100 entries at a time. Click "Load more" at the bottom to see olde
 
 Available reports:
 
-On-Hand Reagents — Every lot with vials left right now: expiration date, days left, QC status, whether it counts as usable stock, and where the sealed vials are stored. Filter by antibody.
-Lot Activity — Per-lot milestones: received date, QC approval, opened dates. Filter by antibody, lot, and date range.
+On-Hand Reagents — Every lot with vials left right now: expiration date, days left, QC status, whether it counts as usable stock, and where the sealed vials are stored. Filter by reagent.
+Lot Activity — Per-lot milestones: received date, QC approval, opened dates. Filter by reagent, lot, and date range.
 
 Usage by Lot — Consumption analytics per lot: vials received vs consumed, average usage rate per week, and lot status.
 
 Usage by Month — Monthly consumption trend: vials opened, active lots, and average usage rate per week for each month.
 
-Orders — Every order, reagents and supplies, with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by antibody, vendor, status (or all open orders) and requested date.
+Orders — Every order, reagents and supplies, with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by reagent, vendor, status (or all open orders) and requested date.
 
 Cocktail Lots — Cocktail lot traceability: recipe, source lots, preparation and expiration dates, QC status, and renewals. Filter by cocktail recipe.
 
