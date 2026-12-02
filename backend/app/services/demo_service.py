@@ -1,11 +1,13 @@
 import hashlib
 import io
+import itertools
 import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.models.models import (
@@ -22,6 +24,9 @@ from app.models.models import (
     Lot,
     LotDocument,
     QCStatus,
+    ReagentOrder,
+    ReagentOrderReceipt,
+    ReagentOrderStatus,
     StorageCell,
     StorageUnit,
     User,
@@ -35,7 +40,7 @@ from app.services.audit import (
     snapshot_lot,
 )
 from app.services.object_storage import object_storage
-from app.services.order_service import delete_lab_orders
+from app.services.order_service import delete_lab_orders, sealed_stock
 
 logger = logging.getLogger(__name__)
 
@@ -792,4 +797,110 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
         after_state=json.dumps(snapshot_cocktail_lot(cocktail_lot)),
     )
 
+    db.flush()
+    _seed_demo_orders(db, lab, demo_user, now, _audit, _work_hour)
+
+
+# Demo list prices per vial, so the order history shows realistic spend.
+_DEMO_UNIT_PRICES = {"CD45": "385.00", "CD3": "295.00", "CD4": "340.00", "CD8": "310.00"}
+
+# Open orders for low-stock antibodies take these statuses in turn, so a
+# visitor sees each stage of an order.
+_DEMO_OPEN_STAGES = (ReagentOrderStatus.ORDERED, ReagentOrderStatus.REQUESTED, ReagentOrderStatus.BACKORDERED)
+
+
+def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, work_hour) -> None:
+    """Seed purchase orders that agree with the demo lab's stock.
+
+    Each antibody's two most recent lots arrived on an order that is now
+    received, so the Orders page has history. Every antibody below its
+    reorder point gets an open order, the way low-stock flagging would have
+    created it, so the dashboard shows "Requested" or "On Order" rather than
+    an unanswered "Reorder" badge.
+    """
+    antibodies = db.query(Antibody).filter(Antibody.lab_id == lab.id).order_by(Antibody.created_at).all()
+    po_seq = iter(range(26101, 27000))
+
+    def _stage(order, action, ts, before, note=None):
+        audit(
+            action, "reagent_order", order.id, ts,
+            before_state=json.dumps({"status": before}) if before else None,
+            after_state=json.dumps({"status": order.status.value, "quantity": order.quantity}),
+            note=note,
+        )
+
+    def _new_order(ab, quantity, requested_at, **fields):
+        order = ReagentOrder(
+            lab_id=lab.id, antibody_id=ab.id, vendor=ab.vendor, catalog_number=ab.catalog_number,
+            quantity=quantity, unit_price=Decimal(_DEMO_UNIT_PRICES.get(ab.target, "300.00")),
+            requested_by=user.id, created_at=requested_at, **fields,
+        )
+        db.add(order)
+        db.flush()
+        return order
+
+    for ab in antibodies:
+        recent_lots = (
+            db.query(Lot)
+            .filter(Lot.lab_id == lab.id, Lot.antibody_id == ab.id)
+            .order_by(Lot.created_at.desc())
+            .limit(2)
+            .all()
+        )
+        for lot in reversed(recent_lots):
+            vials = db.query(func.count(Vial.id)).filter(Vial.lot_id == lot.id).scalar()
+            arrived = lot.created_at
+            requested_at = work_hour(arrived - timedelta(days=12))
+            approved_at = requested_at + timedelta(hours=3)
+            ordered_at = work_hour(arrived - timedelta(days=11))
+            order = _new_order(
+                ab, vials, requested_at,
+                status=ReagentOrderStatus.RECEIVED, quantity_received=vials,
+                approved_by=user.id, approved_at=approved_at,
+                ordered_by=user.id, ordered_at=ordered_at, po_number=f"PO-{next(po_seq)}",
+                expected_date=arrived.date(), received_at=arrived,
+            )
+            db.add(ReagentOrderReceipt(order_id=order.id, lot_id=lot.id, quantity=vials,
+                                       received_by=user.id, received_at=arrived))
+            _stage(order, "reagent_order.requested", requested_at, None)
+            _stage(order, "reagent_order.approved", approved_at, "requested")
+            _stage(order, "reagent_order.ordered", ordered_at, "approved")
+            _stage(order, "reagent_order.received", arrived, "ordered",
+                   f"{vials} received into lot {lot.lot_number} ({vials}/{vials})")
+
+    low = [
+        (ab, in_stock)
+        for ab in antibodies
+        if ab.low_stock_threshold is not None
+        and (in_stock := sealed_stock(db, ab)) < ab.low_stock_threshold
+    ]
+    for (ab, in_stock), stage in zip(low, itertools.cycle(_DEMO_OPEN_STAGES)):
+        quantity = ab.reorder_quantity or ab.low_stock_threshold
+        flagged_note = f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}"
+        if stage == ReagentOrderStatus.REQUESTED:
+            requested_at = work_hour(now - timedelta(days=1))
+            order = _new_order(
+                ab, quantity, requested_at, status=stage,
+                notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} "
+                      f"(reorder point {ab.low_stock_threshold})",
+            )
+            _stage(order, "reagent_order.flagged_low_stock", requested_at, None, flagged_note)
+            continue
+
+        requested_at = work_hour(now - timedelta(days=9))
+        approved_at = requested_at + timedelta(hours=2)
+        ordered_at = work_hour(now - timedelta(days=8))
+        order = _new_order(
+            ab, quantity, requested_at, status=stage,
+            approved_by=user.id, approved_at=approved_at,
+            ordered_by=user.id, ordered_at=ordered_at, po_number=f"PO-{next(po_seq)}",
+            vendor_order_number=f"SO-{next(po_seq)}",
+            expected_date=(now + timedelta(days=3 if stage == ReagentOrderStatus.ORDERED else 18)).date(),
+        )
+        _stage(order, "reagent_order.flagged_low_stock", requested_at, None, flagged_note)
+        _stage(order, "reagent_order.approved", approved_at, "requested")
+        _stage(order, "reagent_order.ordered", ordered_at, "approved")
+        if stage == ReagentOrderStatus.BACKORDERED:
+            _stage(order, "reagent_order.backordered", work_hour(now - timedelta(days=3)), "ordered",
+                   "Vendor backorder: new expected date")
     db.flush()

@@ -139,7 +139,7 @@ class TestFailures:
         def boom(*args, **kwargs):
             raise RuntimeError("lock timeout")
 
-        monkeypatch.setattr(order_service, "_sealed_stock", boom)
+        monkeypatch.setattr(order_service, "sealed_stock", boom)
         vial, cell = cells[0]
         res = client.post(f"/api/vials/{vial.id}/open", json={"cell_id": str(cell.id)}, headers=_headers(tech))
         assert res.status_code == 200
@@ -159,12 +159,14 @@ class TestWhenNothingIsRequested:
         assert _orders(db, ab) == []
         assert sent == []
 
-    def test_demo_labs_never_request(self, client, db, lab, tech, sent):
+    def test_demo_labs_request_without_email(self, client, db, lab, tech, sent):
+        """A demo visitor sees the request on the Orders page, but nobody is emailed."""
         lab.is_demo = True
         db.commit()
+        _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
         ab, _, cells = _stock(db, lab, threshold=3, sealed=3)
         _open(client, _headers(tech), *cells[0])
-        assert _orders(db, ab) == []
+        assert [o.status for o in _orders(db, ab)] == [ReagentOrderStatus.REQUESTED]
         assert sent == []
 
     def test_no_reorder_point_means_no_request(self, client, db, lab, tech):

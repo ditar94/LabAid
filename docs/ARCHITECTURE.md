@@ -100,7 +100,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 **Billing.** Labs start on a trial. `services/stripe_service.py` and `routers/stripe_webhook.py` keep `Lab.billing_status` in sync with Stripe, and webhooks are de-duplicated through `StripeEvent`. A lapsed subscription makes the lab read-only (see LabSuspensionMiddleware above).
 
-**Demo labs.** `services/demo_service.py` seeds sandbox labs with realistic history for prospects. `routers/demo.py` hands them out and resets them.
+**Demo labs.** `services/demo_service.py` seeds sandbox labs with realistic history for prospects. The seed includes received orders for recent lots and an open order for every antibody below its reorder point, so the dashboard and Orders page agree. Low-stock flagging runs in demo labs too, but never sends email. `routers/demo.py` hands them out and resets them.
 
 ## Authentication
 

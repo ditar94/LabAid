@@ -487,7 +487,7 @@ def usable_lot_filters(today: date) -> tuple:
     )
 
 
-def _sealed_stock(db: Session, ab: Antibody) -> int:
+def sealed_stock(db: Session, ab: Antibody) -> int:
     """Usable sealed vials of an antibody (see ``usable_lot_filters``).
 
     This is the count the dashboard's red "Reorder" badge compares with the
@@ -515,7 +515,8 @@ def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = N
 
     Called after an action that can lower stock (opening vials, depleting a
     whole lot, archiving a lot, failing its QC) has committed. Skipped for
-    demo labs and labs that turned "flag_low_stock" off. An antibody that
+    labs that turned "flag_low_stock" off. Demo labs get the request too, so
+    a visitor sees the same Orders page a real lab would, but no email. An antibody that
     already has an open order is left alone, so repeated drops never stack
     up requests. The antibody row is locked first, so two vials opened at the
     same moment can't both see "no open order" and each create one.
@@ -546,7 +547,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
     if not ids:
         return []
     lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
-    if not lab or lab.is_demo or not (lab.settings or {}).get("flag_low_stock", True):
+    if not lab or not (lab.settings or {}).get("flag_low_stock", True):
         return []
     approval_required = (lab.settings or {}).get("order_approval_required", True)
 
@@ -560,7 +561,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
         )
         if not ab or not ab.is_active or ab.low_stock_threshold is None:
             continue
-        in_stock = _sealed_stock(db, ab)
+        in_stock = sealed_stock(db, ab)
         if in_stock >= ab.low_stock_threshold:
             continue
         has_open_order = (
@@ -597,7 +598,8 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
         created.append((order, ab, in_stock))
     db.commit()
 
-    if not created:
+    # Demo labs are used by anonymous visitors; they never email anyone.
+    if not created or lab.is_demo:
         return []
     approvers = (
         db.query(User)
@@ -629,13 +631,14 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
     Each request is recorded under the lab's longest-serving active admin,
     marked as coming from the scheduled check. Suspended labs, labs whose
     trial has ended (both read-only) and labs with no active admin are
-    skipped. Returns the approver emails for the caller to send.
+    skipped. That includes a demo lab nobody is using, whose demo user is
+    inactive. Returns the approver emails for the caller to send.
     """
     emails: list[OrderEmail] = []
     now = datetime.now(timezone.utc)
     today = date.today()
     recent_orders_since = datetime.combine(today - timedelta(days=1), time.min, tzinfo=timezone.utc)
-    labs = db.query(Lab).filter(Lab.is_active.is_(True), Lab.is_demo.is_(False), Lab.deleted_at.is_(None)).all()
+    labs = db.query(Lab).filter(Lab.is_active.is_(True), Lab.deleted_at.is_(None)).all()
     for lab in labs:
         trial_end = lab.trial_ends_at
         if trial_end and trial_end.tzinfo is None:
