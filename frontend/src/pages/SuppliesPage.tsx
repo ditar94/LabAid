@@ -1,0 +1,206 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Boxes } from "lucide-react";
+import api from "../api/client";
+import type { Supply, SupplyBatch } from "../api/types";
+import { useAuth } from "../context/AuthContext";
+import { useSharedData } from "../context/SharedDataContext";
+import { useToast } from "../context/ToastContext";
+import EmptyState from "../components/EmptyState";
+import StockSummary from "../components/StockSummary";
+import {
+  SupplyDetailModal,
+  SupplyFormModal,
+  SupplyStockModal,
+  type StockAction,
+} from "../components/SupplyModals";
+import { downloadFile } from "../utils/download";
+import { errorDetail } from "../utils/supplies";
+import { pluralize } from "../utils/stock";
+
+export default function SuppliesPage() {
+  const { user } = useAuth();
+  const { selectedLab } = useSharedData();
+  const queryClient = useQueryClient();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [lowOnly, setLowOnly] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [form, setForm] = useState<{ supply?: Supply } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [stockAction, setStockAction] = useState<{ supply: Supply; action: StockAction; batch?: SupplyBatch } | null>(null);
+
+  const canManage = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
+  const canChangeStock = canManage || user?.role === "tech";
+
+  const { data: supplies = [], isSuccess } = useQuery({
+    queryKey: ["supplies", selectedLab, showArchived],
+    queryFn: () => api.get<Supply[]>("/supplies/", { params: { include_inactive: showArchived } }).then((r) => r.data),
+    enabled: !!selectedLab,
+  });
+
+  const categories = useMemo(
+    () => [...new Set(supplies.map((s) => s.category).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b)),
+    [supplies],
+  );
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return supplies.filter((s) => {
+      if (showArchived ? s.is_active : !s.is_active) return false;
+      if (category && s.category !== category) return false;
+      if (lowOnly && !(s.is_low || s.on_hand === 0)) return false;
+      if (!q) return true;
+      return [s.name, s.vendor, s.catalog_number, s.location, s.category, s.barcode]
+        .some((f) => f?.toLowerCase().includes(q));
+    });
+  }, [supplies, search, category, lowOnly, showArchived]);
+
+  const lowCount = supplies.filter((s) => s.is_active && (s.is_low || s.on_hand === 0)).length;
+  const detail = detailId ? supplies.find((s) => s.id === detailId) ?? null : null;
+
+  const takeOne = async (s: Supply) => {
+    try {
+      await api.post(`/supplies/${s.id}/use`, { quantity: 1 });
+      addToast(`Used 1 ${s.unit_name} of ${s.name}`, "success");
+      queryClient.invalidateQueries({ queryKey: ["supplies"] });
+    } catch (err) {
+      addToast(errorDetail(err, "Could not record the use"), "danger");
+    }
+  };
+
+  const printCountSheet = async () => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      await downloadFile(`/supplies/count-sheet.pdf?tz=${encodeURIComponent(tz)}`, "SupplyCountSheet.pdf");
+    } catch {
+      addToast("Download failed", "danger");
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <h1>Supplies</h1>
+        <div className="filters">
+          <button className="btn-chip btn-chip-secondary" onClick={printCountSheet} title="A sheet to count the shelves on paper">
+            Print count sheet
+          </button>
+          {canChangeStock && (
+            <button className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies/count")} title="Enter what you counted on the shelves">
+              Enter counts
+            </button>
+          )}
+          {canManage && (
+            <button className="btn-chip btn-chip-primary" onClick={() => setForm({})}>+ New Supply</button>
+          )}
+        </div>
+      </div>
+      <p className="page-desc">Gloves, tips, tubes, buffers and anything else the lab keeps on the shelf.</p>
+
+      <div className="filters supply-filters">
+        <input
+          type="search"
+          className="inventory-search"
+          placeholder="Search supplies..."
+          aria-label="Search supplies"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {categories.length > 0 && (
+          <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            <option value="">All categories</option>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        <button
+          type="button"
+          className={`btn-chip ${lowOnly ? "btn-chip-danger" : "btn-chip-secondary"}`}
+          aria-pressed={lowOnly}
+          onClick={() => setLowOnly(!lowOnly)}
+        >
+          Low or out{lowCount > 0 ? ` (${lowCount})` : ""}
+        </button>
+        {canManage && (
+          <button
+            type="button"
+            className={`btn-chip ${showArchived ? "btn-chip-primary" : "btn-chip-secondary"}`}
+            aria-pressed={showArchived}
+            onClick={() => setShowArchived(!showArchived)}
+          >
+            Archived
+          </button>
+        )}
+      </div>
+
+      {isSuccess && visible.length === 0 && (
+        <EmptyState
+          icon={Boxes}
+          title={supplies.length === 0 ? "No supplies yet" : "Nothing matches"}
+          description={
+            supplies.length === 0
+              ? canManage ? "Add the gloves, tips and buffers your lab keeps on hand with + New Supply." : "A supervisor can add the lab's supplies."
+              : "Try a different search or filter."
+          }
+        />
+      )}
+
+      <div className="inventory-grid">
+        {visible.map((s) => (
+          <div
+            key={s.id}
+            className="inventory-card supply-card"
+            data-testid="supply-card"
+            role="button"
+            tabIndex={0}
+            onClick={() => setDetailId(s.id)}
+            onKeyDown={(e) => { if (e.key === "Enter") setDetailId(s.id); }}
+          >
+            <div className="supply-card-title">{s.name}</div>
+            <div className="supply-card-meta">
+              {[s.category, s.vendor, s.catalog_number && `Cat # ${s.catalog_number}`].filter(Boolean).join(" · ") || " "}
+            </div>
+            {s.location && <div className="supply-card-meta">{s.location}</div>}
+            <StockSummary count={s.on_hand} unit={s.unit_name} reorderAt={s.low_stock_threshold} />
+            {s.expired_quantity > 0 && (
+              <div className="supply-card-warning">{s.expired_quantity} expired {pluralize(s.unit_name, s.expired_quantity)} to discard</div>
+            )}
+            {canChangeStock && s.is_active && (
+              <div className="action-btns supply-card-actions" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="btn-chip btn-chip-primary" disabled={s.on_hand === 0} onClick={() => takeOne(s)}>
+                  Use 1
+                </button>
+                <button type="button" className="btn-chip btn-chip-secondary" onClick={() => setStockAction({ supply: s, action: "receive" })}>
+                  Receive
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {form && <SupplyFormModal supply={form.supply} categories={categories} onClose={() => setForm(null)} />}
+      {detail && !stockAction && !form && (
+        <SupplyDetailModal
+          supply={detail}
+          canChangeStock={canChangeStock}
+          canManage={canManage}
+          onAction={(action, batch) => setStockAction({ supply: detail, action, batch })}
+          onEdit={() => setForm({ supply: detail })}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+      {stockAction && (
+        <SupplyStockModal
+          supply={stockAction.supply}
+          action={stockAction.action}
+          batch={stockAction.batch}
+          onClose={() => setStockAction(null)}
+        />
+      )}
+    </div>
+  );
+}
