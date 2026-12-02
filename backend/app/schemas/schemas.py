@@ -399,6 +399,8 @@ class LotUpdate(BaseModel):
     lot_number: str | None = None
     vendor_barcode: str | None = None
     expiration_date: date | None = None
+    # Required to change the lot number or expiration date of a QC-approved lot; kept in the audit note.
+    reason: str | None = Field(None, max_length=500)
 
 
 class LotUpdateQC(BaseModel):
