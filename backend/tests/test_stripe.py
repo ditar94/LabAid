@@ -11,7 +11,8 @@ from stripe._error import SignatureVerificationError
 
 from app.models.models import AuditLog, StripeEvent
 from app.services.stripe_service import (
-    apply_subscription_status, create_trial_subscription, preview_upgrade, upgrade_plan,
+    apply_subscription_status, create_invoice_subscription, create_trial_subscription,
+    invoice_footer, preview_upgrade, upgrade_plan,
 )
 
 
@@ -1111,3 +1112,86 @@ class TestUpgradePlan:
 
         details = client.invoices.create_preview.call_args.kwargs["params"]["subscription_details"]
         assert details["proration_behavior"] == "always_invoice"
+
+
+class TestInvoicePaymentOptions:
+    """Invoice labs can pay by card or ACH, and checks are only offered once there is somewhere to mail them."""
+
+    @patch("app.services.stripe_service.settings")
+    def test_footer_omits_check_line_without_address(self, mock_settings):
+        mock_settings.STRIPE_CHECK_ADDRESS = None
+        assert "check" not in invoice_footer().lower()
+
+    @patch("app.services.stripe_service.settings")
+    def test_footer_gives_check_address_when_set(self, mock_settings):
+        mock_settings.STRIPE_CHECK_ADDRESS = "1 Main St, Boston, MA"
+        assert "Mail to: 1 Main St, Boston, MA" in invoice_footer()
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_invoice_subscription_accepts_card_and_ach(self, mock_settings, mock_get_client, db, lab, admin_user):
+        mock_settings.STRIPE_CHECK_ADDRESS = None
+        mock_settings.STRIPE_PRICE_ID = "price_std"
+        client = MagicMock()
+        client.subscriptions.create.return_value = MagicMock(id="sub_inv", latest_invoice=None)
+        mock_get_client.return_value = client
+        lab.stripe_customer_id = "cus_inv"
+        db.commit()
+
+        create_invoice_subscription(db, lab)
+
+        params = client.subscriptions.create.call_args.kwargs["params"]
+        assert params["payment_settings"]["payment_method_types"] == ["card", "us_bank_account"]
+
+
+class TestInvoiceCreated:
+    """Renewal invoices get the current footer while Stripe still holds them as drafts."""
+
+    @staticmethod
+    def _post(client, mock_construct, **invoice):
+        event = _make_event("invoice.created", {
+            "id": "in_renewal",
+            "customer": "cus_created",
+            "status": "draft",
+            "collection_method": "send_invoice",
+            "parent": {"subscription_details": {"subscription": "sub_current"}},
+            **invoice,
+        })
+        mock_construct.return_value = event
+        return client.post(
+            "/api/stripe/webhook",
+            content=json.dumps(event).encode(),
+            headers={"stripe-signature": "valid_sig"},
+        )
+
+    @pytest.fixture
+    def stripe_client(self, db, lab):
+        lab.stripe_customer_id = "cus_created"
+        lab.stripe_subscription_id = "sub_current"
+        db.commit()
+        client = MagicMock()
+        with patch("app.routers.stripe_webhook.get_stripe_client", return_value=client), \
+                patch("app.routers.stripe_webhook.settings") as mock_settings, \
+                patch("app.services.stripe_service.settings") as service_settings:
+            mock_settings.STRIPE_WEBHOOK_SECRET = "whsec_test"
+            mock_settings.STRIPE_SECRET_KEY = "sk_test"
+            service_settings.STRIPE_CHECK_ADDRESS = "1 Main St"
+            yield client
+
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    def test_sets_footer_on_draft_renewal(self, mock_construct, stripe_client, client, db, lab, admin_user):
+        assert self._post(client, mock_construct).status_code == 200
+        stripe_client.invoices.update.assert_called_once()
+        args, kwargs = stripe_client.invoices.update.call_args
+        assert args[0] == "in_renewal"
+        assert "Mail to: 1 Main St" in kwargs["params"]["footer"]
+
+    @pytest.mark.parametrize("invoice", [
+        {"collection_method": "charge_automatically"},
+        {"status": "open"},
+        {"parent": {"subscription_details": {"subscription": "sub_replaced"}}},
+    ], ids=["card", "finalized", "other-subscription"])
+    @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
+    def test_leaves_other_invoices_alone(self, mock_construct, invoice, stripe_client, client, db, lab, admin_user):
+        assert self._post(client, mock_construct, **invoice).status_code == 200
+        stripe_client.invoices.update.assert_not_called()
