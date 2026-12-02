@@ -822,8 +822,9 @@ export default function InventoryPage() {
         sealedCount,
       });
     } else {
-      // Go directly to archive note prompt
-      setArchiveNote("");
+      // Go directly to archive note prompt. Expired stock is the usual reason
+      // to archive, so the note starts filled in (still editable).
+      setArchiveNote(isExpired ? "Expired" : "");
       setArchivePrompt({ lotId: lot.id, lotNumber: lot.lot_number });
     }
   };

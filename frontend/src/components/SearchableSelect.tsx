@@ -12,7 +12,18 @@ interface SearchableSelectProps {
   onChange: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
+  /**
+   * Let the user add what they typed when it matches no option. Matching
+   * ignores case and extra spaces, so "fridge 2" picks the saved "Fridge 2"
+   * instead of offering a near-duplicate.
+   */
+  allowCreate?: boolean;
+  /** Id for the trigger button, so a form label can point at it. */
+  id?: string;
 }
+
+/** Collapse runs of spaces and trim, the same tidy-up the server applies. */
+const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
 
 export default function SearchableSelect({
   options,
@@ -20,6 +31,8 @@ export default function SearchableSelect({
   onChange,
   placeholder = "Search...",
   ariaLabel = "Select option",
+  allowCreate = false,
+  id,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -29,9 +42,13 @@ export default function SearchableSelect({
   const listRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find((o) => o.value === value);
-  const filtered = query
-    ? options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()))
+  const typed = tidy(query);
+  const matches = typed
+    ? options.filter((o) => tidy(o.label).toLowerCase().includes(typed.toLowerCase()))
     : options;
+  const canCreate = allowCreate && !!typed
+    && !options.some((o) => tidy(o.label).toLowerCase() === typed.toLowerCase());
+  const filtered = canCreate ? [...matches, { value: typed, label: `Add "${typed}"` }] : matches;
 
   const close = useCallback(() => {
     setOpen(false);
@@ -95,13 +112,14 @@ export default function SearchableSelect({
     <div className="searchable-select" ref={wrapperRef}>
       <button
         type="button"
+        id={id}
         className="searchable-select-trigger"
         onClick={() => setOpen(!open)}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span>{selected?.label || placeholder}</span>
+        <span>{selected?.label || (allowCreate && value) || placeholder}</span>
         <ChevronDown size={14} />
       </button>
 
@@ -124,8 +142,8 @@ export default function SearchableSelect({
             ) : (
               filtered.map((opt, i) => (
                 <div
-                  key={opt.value}
-                  className={`searchable-select-option${i === highlighted ? " highlighted" : ""}${opt.value === value ? " selected" : ""}`}
+                  key={canCreate && i === matches.length ? "__create" : opt.value}
+                  className={`searchable-select-option${i === highlighted ? " highlighted" : ""}${opt.value === value ? " selected" : ""}${canCreate && i === matches.length ? " searchable-select-create" : ""}`}
                   role="option"
                   aria-selected={opt.value === value}
                   onClick={() => handleSelect(opt.value)}

@@ -464,7 +464,7 @@ export default function CocktailsPage() {
               <button
                 className="btn-chip btn-chip-outlined"
                 onClick={() => {
-                  setArchiveNote("");
+                  setArchiveNote(isExpired(lot) ? "Expired" : "");
                   setArchivePrompt({ lotId: lot.id, lotNumber: lot.lot_number });
                 }}
                 disabled={isLotLoading}
