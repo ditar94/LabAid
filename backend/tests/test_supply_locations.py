@@ -84,3 +84,10 @@ def test_migration_merges_duplicates_per_lab(db, lab, monkeypatch):
 
     got = {k: db.get(Supply, s.id).location for k, s in supplies.items()}
     assert got == {"a": "Fridge 2", "b": "Fridge 2", "c": "Fridge 2", "d": "Shelf B", "e": None, "f": "fridge 2"}
+
+
+def test_new_location_spelled_two_ways_in_one_sheet_saves_once(client, db, lab, auth_headers):
+    sheet = HEADER + "Gloves,,Room 210,,,,,,,,,,,\nTips,,ROOM  210,,,,,,,,,,,\n"
+    assert _upload(client, auth_headers, sheet, apply=True).status_code == 200
+    locations = {s.location for s in db.query(Supply).filter(Supply.lab_id == lab.id)}
+    assert locations == {"Room 210"}
