@@ -9,6 +9,8 @@ interface Props {
   onDeplete?: () => void;
   onCancel: () => void;
   olderLotWarning?: string | null;
+  /** A confirmation the server asked for that the checks below didn't catch. */
+  confirmMessage?: string | null;
 }
 
 export default function OpenVialDialog({
@@ -18,6 +20,7 @@ export default function OpenVialDialog({
   onDeplete,
   onCancel,
   olderLotWarning,
+  confirmMessage,
 }: Props) {
   const vial = cell.vial;
   if (!vial) return null;
@@ -30,7 +33,7 @@ export default function OpenVialDialog({
     !isOpened && !qcFailed && !!vial.qc_status && vial.qc_status !== "approved";
   const lotExpired =
     !isOpened && !!vial.expiration_date && vial.expiration_date < todayISO();
-  const needsConfirm = needsQcWarning || lotExpired;
+  const needsConfirm = needsQcWarning || lotExpired || !!confirmMessage;
 
   return (
     <Modal onClose={onCancel} ariaLabel="Vial action">
@@ -56,6 +59,10 @@ export default function OpenVialDialog({
           <div className="qc-confirm-warning">
             This lot hasn't been approved yet (QC: {vial.qc_status}).
           </div>
+        )}
+
+        {confirmMessage && !needsQcWarning && !lotExpired && (
+          <div className="qc-confirm-warning">{confirmMessage}</div>
         )}
 
         {lotExpired && (

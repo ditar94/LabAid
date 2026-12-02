@@ -547,6 +547,7 @@ export default forwardRef(function StorageWorkspace(
     <OpenVialDialog
       cell={vialActions.openTarget}
       loading={vialActions.openLoading}
+      confirmMessage={vialActions.openConfirmMessage}
       onConfirm={vialActions.handleOpenVial}
       onDeplete={vialActions.handleDepleteVial}
       onCancel={() => vialActions.setOpenTarget(null)}
