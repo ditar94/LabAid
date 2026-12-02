@@ -17,6 +17,7 @@ import { StorageView } from "../components/storage";
 import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
 import DocumentModal from "../components/DocumentModal";
+import { todayISO } from "../utils/format";
 
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm
 
@@ -111,6 +112,9 @@ export default function InventoryPage() {
   const [modalLot, setModalLot] = useState<Lot | null>(null);
   const [qcBlockedLot, setQcBlockedLot] = useState<Lot | null>(null);
   const [qcConfirmLot, setQcConfirmLot] = useState<Lot | null>(null);
+  const [qcFailLot, setQcFailLot] = useState<Lot | null>(null);
+  const [qcNote, setQcNote] = useState("");
+  const [qcError, setQcError] = useState<string | null>(null);
   const [docModalApproveAfter, setDocModalApproveAfter] = useState(false);
 
   // Lot drill-down
@@ -310,9 +314,11 @@ export default function InventoryPage() {
     for (const [, abLots] of lotsByAntibody) {
       const nonArchived = abLots.filter((l) => !l.is_archived);
       if (nonArchived.length < 2) continue;
-      // Eligible lots: not archived, has sealed vials (not fully depleted)
+      // Eligible lots: has sealed vials, not failed QC, not expired (matches the scan page's use-first rule)
+      const today = todayISO();
       const eligible = nonArchived
         .filter((l) => (l.vial_counts?.sealed ?? 0) > 0)
+        .filter((l) => l.qc_status !== "failed" && !(l.expiration_date && l.expiration_date < today))
         // Sort by expiration date ascending (soonest first); lots without expiration go last
         .sort((a, b) => {
           if (!a.expiration_date && !b.expiration_date) return 0;
@@ -698,23 +704,41 @@ export default function InventoryPage() {
 
   const requestQCApprove = (lotId: string) => {
     const lot = lots.find((l) => l.id === lotId) || null;
+    setQcNote("");
+    setQcError(null);
     setQcConfirmLot(lot);
   };
 
-  const updateQC = async (lotId: string, status: "approved") => {
+  const requestQCFail = (lot: Lot) => {
+    setQcNote("");
+    setQcError(null);
+    setQcFailLot(lot);
+  };
+
+  const closeQcModals = () => {
+    setQcConfirmLot(null);
+    setQcFailLot(null);
+  };
+
+  const updateQC = async (lotId: string, status: "approved" | "failed") => {
     try {
-      const { data: updatedLot } = await api.patch<Lot>(`/lots/${lotId}/qc`, { qc_status: status });
+      const { data: updatedLot } = await api.patch<Lot>(`/lots/${lotId}/qc`, {
+        qc_status: status,
+        note: qcNote.trim() || null,
+      });
       queryClient.setQueryData<Lot[]>(
         ["lots", selectedLab, { includeArchived: true }],
         (old) => old?.map((l) => (l.id === lotId ? updatedLot : l)),
       );
       invalidateInventory();
-      setQcConfirmLot(null);
+      closeQcModals();
     } catch (err: any) {
-      if (err.response?.status === 409) {
+      if (status === "approved" && err.response?.status === 409) {
         setQcConfirmLot(null);
         const lot = lots.find((l) => l.id === lotId) || null;
         setQcBlockedLot(lot);
+      } else {
+        setQcError(err.response?.data?.detail || "Failed to update QC");
       }
     }
   };
@@ -931,6 +955,7 @@ export default function InventoryPage() {
               }
               onOpenDocs={(lot) => setModalLot(lot)}
               onArchive={initiateArchive}
+              onFailQC={requestQCFail}
               onEditLot={openEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
@@ -959,6 +984,7 @@ export default function InventoryPage() {
               }
               onOpenDocs={(lot) => setModalLot(lot)}
               onArchive={initiateArchive}
+              onFailQC={requestQCFail}
               onEditLot={openEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
@@ -1521,11 +1547,53 @@ export default function InventoryPage() {
             <p className="page-desc">
               This will mark the lot as QC approved. This action is recorded in the audit log.
             </p>
+            <div className="form-group">
+              <label>Note (optional)</label>
+              <textarea
+                placeholder="e.g., Lot-to-lot comparison within limits"
+                value={qcNote}
+                onChange={(e) => setQcNote(e.target.value)}
+                rows={2}
+                maxLength={1000}
+              />
+            </div>
+            {qcError && <p className="error">{qcError}</p>}
             <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
               <button className="btn-chip btn-chip-success" onClick={() => updateQC(qcConfirmLot.id, "approved")}>
                 Approve
               </button>
               <button className="btn-secondary" onClick={() => setQcConfirmLot(null)}>Cancel</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {qcFailLot && (
+        <Modal onClose={() => setQcFailLot(null)} ariaLabel="Fail QC">
+          <div className="modal-content">
+            <h2>Fail QC for Lot {qcFailLot.lot_number}?</h2>
+            <p className="page-desc">
+              Vials from a failed lot can't be opened. The reason is recorded in the audit log.
+            </p>
+            <div className="form-group">
+              <label>Reason</label>
+              <textarea
+                placeholder="e.g., MFI shifted outside the acceptance range"
+                value={qcNote}
+                onChange={(e) => setQcNote(e.target.value)}
+                rows={3}
+                maxLength={1000}
+              />
+            </div>
+            {qcError && <p className="error">{qcError}</p>}
+            <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
+              <button
+                className="btn-danger"
+                disabled={!qcNote.trim()}
+                onClick={() => updateQC(qcFailLot.id, "failed")}
+              >
+                Fail QC
+              </button>
+              <button className="btn-secondary" onClick={() => setQcFailLot(null)}>Cancel</button>
             </div>
           </div>
         </Modal>

@@ -86,7 +86,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 **Receiving.** `vial_service.receive_vials()` creates one `Vial` per physical tube and places each in an empty cell of the chosen storage unit. If no unit is chosen, vials go to the lab's *temporary storage*, a hidden unit that grows automatically (`services/storage.py`), so every vial always has a location.
 
-**QC.** A new lot starts with `qc_status = pending`. Opening a vial from a lot that isn't approved is refused with a 409. Any role allowed to open vials (tech and above) can override this by passing `force`. The override is recorded in the vial's audit entry as a QC override note.
+**QC and expiry.** A new lot starts with `qc_status = pending`. A supervisor approves it, or fails it with a required reason that goes into the audit note. `vial_service._lot_override_notes` decides whether a vial may be opened: a failed lot is always refused with a 409. A pending lot, or one past its expiration date, is refused with a 409 unless the user confirms by passing `force` (tech and above), and each override is recorded in the vial's audit entry. Failed and expired lots are left out of the scan page's use-first suggestions.
 
 **Opening and depleting.** `open_vial()` requires the user to select the exact grid cell the vial is in. This guards against picking up the wrong tube. Opening frees the cell and starts the open-vial expiry clock. `deplete_vial()` ends a vial's life. `correct_vial()` lets a supervisor reverse a mistaken open or deplete, and it is audited like any other change.
 

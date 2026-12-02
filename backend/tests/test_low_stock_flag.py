@@ -239,7 +239,7 @@ class TestLotChanges:
 
     def test_failing_qc_requests_an_order(self, client, db, lab, auth_headers):
         ab, lot, _ = _stock(db, lab, threshold=2, sealed=3, qc=QCStatus.PENDING)
-        res = client.patch(f"/api/lots/{lot.id}/qc", json={"qc_status": "failed"}, headers=auth_headers)
+        res = client.patch(f"/api/lots/{lot.id}/qc", json={"qc_status": "failed", "note": "MFI shift"}, headers=auth_headers)
         assert res.status_code == 200, res.text
         assert len(_orders(db, ab)) == 1
 

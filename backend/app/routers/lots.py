@@ -286,8 +286,10 @@ def update_qc_status(
 ):
     """Set a lot's QC status and record who approved it.
 
-    When the lab has the ``qc_doc_required`` setting, approval is refused
-    with 409 until a QC document is attached to the lot.
+    Failing a lot needs a reason, which goes into the audit note along with
+    any note given for an approval. When the lab has the ``qc_doc_required``
+    setting, approval is refused with 409 until a QC document is attached
+    to the lot.
     """
     q = db.query(Lot).filter(Lot.id == lot_id)
     if current_user.role != UserRole.SUPER_ADMIN:
@@ -296,6 +298,10 @@ def update_qc_status(
     
     if not lot:
         raise HTTPException(status_code=404, detail="Lot not found")
+
+    note = (body.note or "").strip() or None
+    if body.qc_status == QCStatus.FAILED and not note:
+        raise HTTPException(status_code=400, detail="Give a reason for failing this lot's QC.")
 
     before = snapshot_lot(lot)
 
@@ -330,6 +336,7 @@ def update_qc_status(
         entity_id=lot.id,
         before_state=before,
         after_state=snapshot_lot(lot),
+        note=note,
     )
 
     db.commit()

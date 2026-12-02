@@ -543,24 +543,33 @@ export default forwardRef(function StorageWorkspace(
     </div>
   );
 
+  const openDialog = vialActions.openTarget && (
+    <OpenVialDialog
+      cell={vialActions.openTarget}
+      loading={vialActions.openLoading}
+      onConfirm={vialActions.handleOpenVial}
+      onDeplete={vialActions.handleDepleteVial}
+      onCancel={() => vialActions.setOpenTarget(null)}
+    />
+  );
+
   if (onClose) {
     return (
       <Modal onClose={onClose} ariaLabel={lotFilter ? `Storage for ${lotFilter.lotNumber}` : "Storage"}>
         <div className="sv-modal">
           {panel}
-          {vialActions.openTarget && (
-            <OpenVialDialog
-              cell={vialActions.openTarget}
-              loading={vialActions.openLoading}
-              onConfirm={vialActions.handleOpenVial}
-              onDeplete={vialActions.handleDepleteVial}
-              onCancel={() => vialActions.setOpenTarget(null)}
-            />
-          )}
+          {openDialog}
         </div>
       </Modal>
     );
   }
 
-  return panel;
+  // Inline grids (Storage page, scan results, inventory drill-down) need the
+  // dialog too, or the popout's Open and Deplete buttons do nothing.
+  return (
+    <>
+      {panel}
+      {openDialog}
+    </>
+  );
 });

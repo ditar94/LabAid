@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +13,7 @@ from app.models.models import (
 )
 from app.routers.storage import build_grid_cells
 from sqlalchemy import func as sa_func
+from sqlalchemy import or_
 
 from app.schemas.schemas import (
     CocktailLotSourceOut,
@@ -279,12 +281,15 @@ def scan_lookup(
 
     # QC warning
     qc_warning = None
-    if lot.qc_status != QCStatus.APPROVED:
+    if lot.qc_status == QCStatus.FAILED:
+        qc_warning = "This lot failed QC and can't be used."
+    elif lot.qc_status != QCStatus.APPROVED:
         qc_warning = f"WARNING: Lot QC status is '{lot.qc_status.value}'. Lot must be approved before opening vials."
 
     # Use-first lots: same antibody, non-archived, with sealed vials, that should
     # be consumed before this lot (sorted by expiration date — FEFO, matching
-    # the inventory page's "Current"/"New" badge logic).
+    # the inventory page's "Current"/"New" badge logic). Failed and expired
+    # lots are left out, so nobody is told to use a lot they shouldn't.
     older_lot_summaries: list[OlderLotSummary] = []
     sibling_lot_rows = (
         db.query(Lot)
@@ -293,6 +298,8 @@ def scan_lookup(
             Lot.lab_id == lot.lab_id,
             Lot.id != lot.id,
             Lot.is_archived == False,  # noqa: E712
+            Lot.qc_status != QCStatus.FAILED,
+            or_(Lot.expiration_date.is_(None), Lot.expiration_date >= date.today()),
         )
         .all()
     )
