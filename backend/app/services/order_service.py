@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -615,18 +615,26 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
 
 
 def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
-    """Run the reorder flag over every antibody in every live lab.
+    """Run the reorder flag for antibodies whose stock just dropped through expiry.
 
     Stock also drops without anyone acting: a lot passing its expiration
     date stops counting overnight. The scheduled job calls this so those
-    drops still create order requests. Each request is recorded under the
-    lab's longest-serving active admin, marked as coming from the scheduled
-    check. Suspended labs, labs whose trial has ended (both read-only) and
-    labs with no active admin are skipped. Returns the approver emails for
-    the caller to send.
+    drops still create order requests. Only antibodies with a lot that
+    expired in the last two days are checked (two, so one missed run is
+    caught), and an antibody with any order created since the start of
+    yesterday is skipped. Without those limits a request a supervisor
+    rejected, or an antibody deliberately left low, would be re-requested
+    and re-emailed every hour.
+
+    Each request is recorded under the lab's longest-serving active admin,
+    marked as coming from the scheduled check. Suspended labs, labs whose
+    trial has ended (both read-only) and labs with no active admin are
+    skipped. Returns the approver emails for the caller to send.
     """
     emails: list[OrderEmail] = []
     now = datetime.now(timezone.utc)
+    today = date.today()
+    recent_orders_since = datetime.combine(today - timedelta(days=1), time.min, tzinfo=timezone.utc)
     labs = db.query(Lab).filter(Lab.is_active.is_(True), Lab.is_demo.is_(False), Lab.deleted_at.is_(None)).all()
     for lab in labs:
         trial_end = lab.trial_ends_at
@@ -642,11 +650,20 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
         )
         if not admin:
             continue
+        recently_ordered = select(ReagentOrder.antibody_id).where(
+            ReagentOrder.lab_id == lab.id,
+            ReagentOrder.antibody_id.isnot(None),
+            ReagentOrder.created_at >= recent_orders_since,
+        )
         antibody_ids = [
-            ab_id for (ab_id,) in db.query(Antibody.id).filter(
+            ab_id for (ab_id,) in db.query(Antibody.id).distinct().join(Lot, Lot.antibody_id == Antibody.id).filter(
                 Antibody.lab_id == lab.id,
                 Antibody.is_active.is_(True),
                 Antibody.low_stock_threshold.isnot(None),
+                Lot.lab_id == lab.id,
+                Lot.expiration_date >= today - timedelta(days=2),
+                Lot.expiration_date < today,
+                Antibody.id.not_in(recently_ordered),
             )
         ]
         emails += flag_low_stock(db, admin, antibody_ids, source="scheduled stock check")

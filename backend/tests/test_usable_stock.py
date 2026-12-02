@@ -20,6 +20,7 @@ from app.models.models import (
     Lot,
     QCStatus,
     ReagentOrder,
+    ReagentOrderStatus,
     UserRole,
     Vial,
     VialStatus,
@@ -136,6 +137,39 @@ class TestScheduledSweep:
 
         assert len(_orders(db, ab)) == 1
 
+    def test_rejected_request_not_recreated(self, client, db, lab, admin_user, sent):
+        ab = _antibody(db, lab, threshold=2)
+        _lot(db, lab, ab, sealed=5, expiration_date=YESTERDAY)
+        _sweep(client)
+        [order] = _orders(db, ab)
+        order.status = ReagentOrderStatus.REJECTED
+        db.commit()
+        sent.clear()
+
+        _sweep(client)
+
+        assert len(_orders(db, ab)) == 1
+        assert sent == []
+
+    def test_low_without_recent_expiry_left_alone(self, client, db, lab, admin_user, sent):
+        """Stock that has been low for a while was a choice, not an overnight drop."""
+        long_expired = _antibody(db, lab, threshold=2)
+        _lot(db, lab, long_expired, sealed=5, expiration_date=date.today() - timedelta(days=10))
+        never_stocked = _antibody(db, lab, threshold=2)
+
+        _sweep(client)
+
+        assert _orders(db, long_expired) == []
+        assert _orders(db, never_stocked) == []
+
+    def test_lot_expiring_today_not_yet_swept(self, client, db, lab, admin_user, sent):
+        ab = _antibody(db, lab, threshold=10)
+        _lot(db, lab, ab, sealed=5, expiration_date=date.today())
+
+        _sweep(client)
+
+        assert _orders(db, ab) == []
+
     def test_stocked_antibody_left_alone(self, client, db, lab, admin_user, sent):
         ab = _antibody(db, lab, threshold=2)
         _lot(db, lab, ab, sealed=5, expiration_date=date.today() + timedelta(days=30))
@@ -151,8 +185,8 @@ class TestScheduledSweep:
         other_admin = _make_user(db, other, UserRole.LAB_ADMIN, "admin@other.com")
         mine = _antibody(db, lab)
         theirs = _antibody(db, other)
-        _lot(db, lab, mine, sealed=0)
-        _lot(db, other, theirs, sealed=0)
+        _lot(db, lab, mine, sealed=2, expiration_date=YESTERDAY)
+        _lot(db, other, theirs, sealed=2, expiration_date=YESTERDAY)
 
         _sweep(client)
 
@@ -163,7 +197,7 @@ class TestScheduledSweep:
     @pytest.mark.parametrize("change", ["suspended", "demo", "trial_over", "no_admin"])
     def test_skipped_labs(self, client, db, lab, admin_user, sent, change):
         ab = _antibody(db, lab)
-        _lot(db, lab, ab, sealed=0)
+        _lot(db, lab, ab, sealed=2, expiration_date=YESTERDAY)
         if change == "suspended":
             lab.is_active = False
         elif change == "demo":
