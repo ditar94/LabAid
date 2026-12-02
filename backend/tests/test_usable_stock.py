@@ -77,7 +77,7 @@ class TestUsableStockCount:
         _lot(db, lab, ab, sealed=5, expiration_date=YESTERDAY)
         _lot(db, lab, ab, sealed=1, expiration_date=date.today())
 
-        assert order_service._sealed_stock(db, ab) == 1
+        assert order_service.sealed_stock(db, ab) == 1
 
     def test_failed_and_archived_lots_do_not_count(self, db, lab):
         ab = _antibody(db, lab)
@@ -87,7 +87,7 @@ class TestUsableStockCount:
         _lot(db, lab, ab, sealed=2, qc=QCStatus.PENDING)
         db.commit()
 
-        assert order_service._sealed_stock(db, ab) == 2
+        assert order_service.sealed_stock(db, ab) == 2
 
     def test_low_stock_endpoint_ignores_expired_vials(self, client, db, lab, auth_headers):
         expired_only = _antibody(db, lab)
@@ -194,14 +194,12 @@ class TestScheduledSweep:
         assert [o.requested_by for o in _orders(db, theirs)] == [other_admin.id]
         assert [o.lab_id for o in _orders(db, theirs)] == [other.id]
 
-    @pytest.mark.parametrize("change", ["suspended", "demo", "trial_over", "no_admin"])
+    @pytest.mark.parametrize("change", ["suspended", "trial_over", "no_admin"])
     def test_skipped_labs(self, client, db, lab, admin_user, sent, change):
         ab = _antibody(db, lab)
         _lot(db, lab, ab, sealed=2, expiration_date=YESTERDAY)
         if change == "suspended":
             lab.is_active = False
-        elif change == "demo":
-            lab.is_demo = True
         elif change == "trial_over":
             lab.billing_status = "trial"
             lab.trial_ends_at = datetime.now(timezone.utc) - timedelta(days=1)
@@ -212,3 +210,14 @@ class TestScheduledSweep:
         _sweep(client)
 
         assert _orders(db, ab) == []
+
+    def test_demo_lab_in_use_requests_without_email(self, client, db, lab, admin_user, sent):
+        _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
+        lab.is_demo = True
+        ab = _antibody(db, lab)
+        _lot(db, lab, ab, sealed=2, expiration_date=YESTERDAY)
+
+        _sweep(client)
+
+        assert [o.requested_by for o in _orders(db, ab)] == [admin_user.id]
+        assert sent == []
