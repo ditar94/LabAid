@@ -42,5 +42,6 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
   // Reload so the check reads what the server stored, not local state.
   await page.reload();
   await page.getByText(target, { exact: true }).click();
-  await expect(page.getByRole("cell", { name: lotNumber })).toBeVisible();
+  // Desktop lists lots in a table and phones as cards, so match the text.
+  await expect(page.getByText(lotNumber).first()).toBeVisible();
 });

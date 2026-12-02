@@ -43,5 +43,14 @@ export default defineConfig({
           : {}),
       },
     },
+    {
+      // Safari at phone width, where layout bugs (clipped popups, overflowing
+      // tables) show up that desktop Chromium hides. It skips the demo spec,
+      // which would use up a second demo lab, and billing, which only checks
+      // the redirect to Stripe's own page.
+      name: "iphone-webkit",
+      testIgnore: /(demo|billing)\.spec\.ts/,
+      use: { ...devices["iPhone 13"] },
+    },
   ],
 });
