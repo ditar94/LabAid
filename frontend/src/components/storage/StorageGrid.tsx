@@ -169,9 +169,14 @@ export default function StorageGrid({
       card.style.visibility = "visible";
     };
     place();
+    // Opening a hovered vial adds the close button and actions, so the card
+    // grows without changing which cell it belongs to: place it again.
+    const resize = new ResizeObserver(place);
+    if (popoutRef.current) resize.observe(popoutRef.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      resize.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };

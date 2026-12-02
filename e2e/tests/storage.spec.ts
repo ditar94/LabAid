@@ -7,7 +7,7 @@
  */
 import { test, expect, uniqueId } from "./fixtures";
 
-test("vial cards at the grid's edges stay inside the screen", async ({ labPage: page }) => {
+test("vial cards at the grid's edges stay inside the screen", async ({ labPage: page }, testInfo) => {
   const id = uniqueId();
   const unitName = `Kit Fridge ${id}`;
 
@@ -27,6 +27,9 @@ test("vial cards at the grid's edges stay inside the screen", async ({ labPage: 
   const lot = await post("/api/lots/", { antibody_id: kit.id, lot_number: `K${id}`, no_expiration_date: true });
   await post("/api/vials/receive", { lot_id: lot.id, quantity: 12, storage_unit_id: unit.id });
 
+  // A short desktop window puts the grid near the bottom edge, where a card
+  // that grows when opened (close button, actions) must move up to fit.
+  if (!testInfo.project.use.isMobile) await page.setViewportSize({ width: 1280, height: 480 });
   await page.goto("/storage");
   await page.getByText(unitName).click();
   const dialog = page.getByRole("dialog");
@@ -34,17 +37,19 @@ test("vial cards at the grid's edges stay inside the screen", async ({ labPage: 
   await expect(cells).toHaveCount(12);
 
   for (const corner of [0, 3, 8, 11]) {
+    // Hover first, as a mouse user would: the preview card then grows when opened.
+    if (!testInfo.project.use.isMobile) await cells.nth(corner).hover();
     await cells.nth(corner).click();
     const card = page.locator(".cell-popout");
     await expect(card).toBeVisible();
     await expect(card.getByText(kit.name)).toBeVisible();
-    const placement = await card.evaluate((el) => {
+    const placement = () => card.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const onScreen = r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + 10);
       return { onScreen, onTop: !!top && el.contains(top) };
     });
-    expect(placement, `vial ${corner + 1}`).toEqual({ onScreen: true, onTop: true });
+    await expect.poll(placement, { message: `vial ${corner + 1}` }).toEqual({ onScreen: true, onTop: true });
     await card.getByRole("button", { name: "Close" }).click();
     // On desktop, hovering a vial previews its card, so move off the grid.
     await page.mouse.move(0, 0);
