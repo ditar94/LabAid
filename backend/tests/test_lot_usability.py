@@ -106,6 +106,7 @@ class TestOpeningFailedLots:
 
         assert res.status_code == 409
         assert "failed QC" in res.json()["detail"]
+        assert res.headers["x-open-check"] == "qc_failed"
         db.expire_all()
         assert db.get(Vial, vial.id).status == VialStatus.SEALED
 
@@ -123,7 +124,9 @@ class TestOpeningPendingLots:
     def test_pending_lot_needs_confirmation_and_reason(self, client, db, lab, tech):
         vial, cell, _ = _sealed_vial(db, lab, qc_status=QCStatus.PENDING)
 
-        assert _open(client, tech, vial, cell).status_code == 409
+        unconfirmed = _open(client, tech, vial, cell)
+        assert unconfirmed.status_code == 409
+        assert unconfirmed.headers["x-open-check"] == "qc_pending"
         assert _open(client, tech, vial, cell, force=True).status_code == 400
         assert _open(client, tech, vial, cell, force=True, reason="   ").status_code == 400
         db.expire_all()
@@ -151,6 +154,7 @@ class TestOpeningExpiredLots:
         res = _open(client, tech, vial, cell)
         assert res.status_code == 409
         assert "expired" in res.json()["detail"]
+        assert res.headers["x-open-check"] == "expired"
 
         res = _open(client, tech, vial, cell, force=True)
         assert res.status_code == 200, res.text

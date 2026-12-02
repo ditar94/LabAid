@@ -12,6 +12,18 @@ interface UseVialActionsOptions {
   onError?: (message: string) => void;
 }
 
+/**
+ * Which check stopped an open, from the server's X-Open-Check header on a 409:
+ * a lot pending QC (confirm and give a reason) or past its expiry (confirm).
+ */
+export type OpenCheck = "qc_pending" | "expired";
+
+/** A confirmation the server asked for, with its message. */
+export interface OpenConfirm {
+  message: string;
+  check: OpenCheck | null;
+}
+
 // ── Return type — consumed by pages and OpenVialDialog ───────────────────
 export interface UseVialActionsReturn {
   /** The cell currently targeted for open/deplete (drives dialog visibility). */
@@ -23,7 +35,7 @@ export interface UseVialActionsReturn {
    * didn't anticipate, e.g. a lot that expired by the server's date but not
    * the browser's. The dialog shows it and offers to open anyway.
    */
-  openConfirmMessage: string | null;
+  openConfirm: OpenConfirm | null;
   /** Set or clear the target cell (null hides the dialog). */
   setOpenTarget: (cell: StorageCell | null) => void;
   /**
@@ -54,11 +66,11 @@ export function useVialActions({
   const [openTarget, setOpenTargetState] = useState<StorageCell | null>(null);
   // Loading spinner while API call is in flight
   const [openLoading, setOpenLoading] = useState(false);
-  const [openConfirmMessage, setOpenConfirmMessage] = useState<string | null>(null);
+  const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
 
   // Any new target (or closing the dialog) clears a confirmation from the previous one
   const setOpenTarget = useCallback((cell: StorageCell | null) => {
-    setOpenConfirmMessage(null);
+    setOpenConfirm(null);
     setOpenTargetState(cell);
   }, []);
 
@@ -76,9 +88,14 @@ export function useVialActions({
         setOpenTarget(null);
         await onRefresh?.();
       } catch (err: any) {
-        if (!force && err.response?.status === 409) {
-          // Keep the dialog open so the user can confirm with the server's reason in view
-          setOpenConfirmMessage(err.response.data?.detail || "This vial needs confirmation before opening.");
+        const check = err.response?.headers?.["x-open-check"];
+        if (!force && err.response?.status === 409 && check !== "qc_failed") {
+          // Keep the dialog open so the user can confirm with the server's reason in view.
+          // A failed lot can never be opened, so that one falls through to an error.
+          setOpenConfirm({
+            message: err.response.data?.detail || "This vial needs confirmation before opening.",
+            check: check === "qc_pending" || check === "expired" ? check : null,
+          });
         } else {
           onError?.(err.response?.data?.detail || "Failed to open vial");
           setOpenTarget(null);
@@ -120,7 +137,7 @@ export function useVialActions({
   return {
     openTarget,
     openLoading,
-    openConfirmMessage,
+    openConfirm,
     setOpenTarget,
     handleOpenVial,
     handleDepleteVial,
