@@ -66,6 +66,8 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 `services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`. `log_audit()` marks an entry as support activity (`is_support_action`) whenever the acting user is a super admin working in a lab that isn't their own, so impersonated changes are flagged even if the caller doesn't pass the flag.
 
+The log shows each row's entity by name through `batch_resolve_audit_logs`. Antibodies are named with `services/labels.antibody_label` (an IVD kit's product name, else "CD3-PE"), which the count sheet, reports and emails also use, and `antibodyLabel` in `utils/format.ts` mirrors it in the frontend. Orders show as "Order: <item>".
+
 ### Roles
 
 `UserRole` in `models/models.py` defines five roles, from most to least access:

@@ -28,6 +28,7 @@ from app.models.models import (
     VialStatus,
 )
 from app.services.audit import batch_resolve_audit_logs
+from app.services.labels import antibody_label
 
 
 MAX_AUDIT_ROWS = 50_000
@@ -59,25 +60,25 @@ def _fmt_date(dt: datetime | date | None) -> str:
 
 
 def _antibody_name_map(db: Session, antibody_ids: set[UUID]) -> dict[UUID, str]:
-    """Short name: 'Target Fluorochrome'."""
+    """Short name: the kit name, or 'Target-Fluorochrome'."""
     if not antibody_ids:
         return {}
-    rows = db.query(Antibody.id, Antibody.target, Antibody.fluorochrome).filter(
+    rows = db.query(Antibody.id, Antibody.name, Antibody.target, Antibody.fluorochrome).filter(
         Antibody.id.in_(antibody_ids)
     ).all()
-    return {r.id: f"{r.target} {r.fluorochrome}".strip() for r in rows}
+    return {r.id: antibody_label(r) for r in rows}
 
 
 def _antibody_full_map(db: Session, antibody_ids: set[UUID]) -> dict[UUID, str]:
-    """Full label: 'Target Fluorochrome — Vendor'."""
+    """Full label: the short name, then ' - Vendor'."""
     if not antibody_ids:
         return {}
-    rows = db.query(Antibody.id, Antibody.target, Antibody.fluorochrome, Antibody.vendor).filter(
+    rows = db.query(Antibody.id, Antibody.name, Antibody.target, Antibody.fluorochrome, Antibody.vendor).filter(
         Antibody.id.in_(antibody_ids)
     ).all()
     result = {}
     for r in rows:
-        name = f"{r.target} {r.fluorochrome}".strip()
+        name = antibody_label(r)
         if r.vendor:
             name += f" - {r.vendor}"
         result[r.id] = name

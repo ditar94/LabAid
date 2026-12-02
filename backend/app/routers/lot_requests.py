@@ -21,6 +21,7 @@ from app.models.models import (
 )
 from app.schemas.schemas import LotRequestCreate, LotRequestOut, LotRequestReview
 from app.services.audit import log_audit, snapshot_antibody
+from app.services.labels import antibody_label
 from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 router = APIRouter(prefix="/api/lot-requests", tags=["lot-requests"])
@@ -293,7 +294,7 @@ def approve_lot_request(
     req.reviewed_by = current_user.id
     req.reviewed_at = datetime.now(timezone.utc)
 
-    ab_label = ab.name or "-".join(filter(None, [ab.target, ab.fluorochrome])) or "Unnamed"
+    ab_label = antibody_label(ab)
     log_audit(
         db,
         lab_id=target_lab_id,

@@ -65,7 +65,7 @@ def order_low_stock_email(
         to=to,
         subject=f"LabAid: {item} needs ordering",
         html=_layout("Needs ordering", [
-            f"{escape(item)} is down to {in_stock} {escape(pluralize(unit, in_stock))} (reorder point {reorder_point}), "
+            f"{escape(item)} is down to {in_stock} {escape(pluralize(unit, in_stock))} (reorder at {reorder_point}), "
             f"so LabAid added an order request for {escape(requested)}. {next_step}",
         ]),
     )

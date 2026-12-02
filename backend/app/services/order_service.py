@@ -33,6 +33,7 @@ from app.schemas.schemas import (
 )
 from app.services import antibody_service, supply_service
 from app.services.audit import is_support, log_audit, snapshot_antibody, snapshot_lot, snapshot_reagent_order
+from app.services.labels import antibody_label
 from app.services.order_email import (
     OrderEmail,
     order_low_stock_email,
@@ -77,12 +78,6 @@ def _approval_required(db: Session, lab_id: UUID) -> bool:
 def can_place_orders(db: Session, user: User) -> bool:
     """Approvers place orders; in a lab that turned approval off, so does anyone who can request one."""
     return is_approver(user) or not _approval_required(db, user.lab_id)
-
-
-def antibody_label(ab: Antibody | None) -> str | None:
-    if not ab:
-        return None
-    return ab.name or "-".join(filter(None, [ab.target, ab.fluorochrome])) or "Unnamed"
 
 
 def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: dict | None, note: str | None = None):
@@ -906,7 +901,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
             vendor=ab.vendor,
             catalog_number=ab.catalog_number,
             quantity=ab.reorder_quantity or ab.low_stock_threshold,
-            notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder point {ab.low_stock_threshold})",
+            notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder at {ab.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,
         )
@@ -914,7 +909,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
         db.flush()
         _audit(
             db, user, order, "reagent_order.flagged_low_stock", None,
-            f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}"
+            f"Flagged for ordering: {in_stock} sealed left, reorder at {ab.low_stock_threshold}"
             + (f" ({source})" if source else ""),
         )
         if not approval_required:

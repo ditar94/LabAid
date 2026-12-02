@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.models import Antibody, Lab, Lot, QCStatus, User, UserRole, Vial, VialStatus
 from app.services.order_email import OrderEmail
-from app.services.order_service import antibody_label, trial_has_ended
+from app.services.labels import antibody_label
+from app.services.order_service import trial_has_ended
 
 # Matches DEFAULT_EXPIRY_WARN_DAYS in the frontend, used when a lab never changed the setting.
 DEFAULT_EXPIRY_WARN_DAYS = 30

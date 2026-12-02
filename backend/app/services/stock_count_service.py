@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models.models import Antibody, Lot, StorageCell, StorageUnit, User, Vial, VialStatus
 from app.services.audit import is_support, log_audit, snapshot_vial
+from app.services.labels import antibody_label
 from app.services.report_service import stock_status
 from app.services.vial_service import receive_vials
 
@@ -66,7 +67,7 @@ def count_sheet(db: Session, lab_id: UUID, today: date | None = None) -> list[di
             "lot_id": str(lot_id),
             "storage_unit_id": str(unit_id) if unit_id else None,
             "location": units.get(unit_id, NO_LOCATION),
-            "antibody": f"{ab.target} {ab.fluorochrome}".strip(),
+            "antibody": antibody_label(ab),
             "lot_number": lot.lot_number,
             "expiration": lot.expiration_date.isoformat() if lot.expiration_date else "",
             "status": stock_status(lot, today),

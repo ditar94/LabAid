@@ -16,7 +16,7 @@ import MonthPicker, {
   monthLabelFromIndex,
 } from "../components/MonthPicker";
 import { openDocumentInNewTab } from "../utils/documents";
-import { formatAuditAction } from "../utils/format";
+import { antibodyLabel, formatAuditAction } from "../utils/format";
 
 const ACTION_OPTIONS = [
   { group: "Vials", items: [
@@ -302,7 +302,7 @@ export default function AuditPage() {
     const ab = antibodies.find((a) => a.id === filterAntibody);
     activeFilters.push({
       key: "scope",
-      label: ab ? `${ab.target} ${ab.fluorochrome}` : "Antibody",
+      label: ab ? antibodyLabel(ab) : "Antibody",
       onClear: () => { setFilterScope(""); setFilterLot(""); },
     });
   } else if (filterCocktailRecipe) {
@@ -396,7 +396,7 @@ export default function AuditPage() {
     }
     if (filterAntibody) {
       const ab = antibodies.find((a) => a.id === filterAntibody);
-      return ab ? `${ab.target} ${ab.fluorochrome}` : "This antibody";
+      return ab ? antibodyLabel(ab) : "This antibody";
     }
     if (filterCocktailRecipe) {
       const cr = cocktailRecipes.find((r) => r.id === filterCocktailRecipe);
@@ -443,7 +443,7 @@ export default function AuditPage() {
             <optgroup label="Antibodies">
               {antibodies.map((ab) => (
                 <option key={ab.id} value={`ab:${ab.id}`}>
-                  {ab.target} {ab.fluorochrome}
+                  {antibodyLabel(ab)}
                 </option>
               ))}
             </optgroup>
