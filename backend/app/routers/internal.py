@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import StripeEvent
 from app.routers.demo import _run_expire_stale
+from app.services.alert_digest_service import build_alert_digests
 from app.services.order_email import send_order_emails
 from app.services.order_service import flag_low_stock_all_labs
 
@@ -67,6 +68,21 @@ def flag_low_stock_job(request: Request, db: Session = Depends(get_db)):
     emails = flag_low_stock_all_labs(db)
     send_order_emails(emails)
     logger.info("Low stock sweep: %d approver emails", len(emails))
+    return {"emails": len(emails)}
+
+
+@router.post("/alert-digest", status_code=200)
+def alert_digest(request: Request, db: Session = Depends(get_db)):
+    """Email each lab's supervisors the lots that are expiring soon or waiting for QC.
+
+    Run once a day. Lots are stamped as reported before the emails go out,
+    so a rerun sends nothing new.
+    """
+    _verify_internal_caller(request)
+    emails = build_alert_digests(db)
+    db.commit()
+    send_order_emails(emails)
+    logger.info("Alert digest: %d emails", len(emails))
     return {"emails": len(emails)}
 
 

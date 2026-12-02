@@ -119,6 +119,29 @@ services:
           name: labaid
           envVarKey: INTERNAL_CRON_SECRET
 
+  - type: cron
+    name: labaid-daily-alerts
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    # Email each lab's supervisors the lots that started expiring soon or are
+    # waiting for QC, in time for the US morning.
+    schedule: "0 11 * * *" # 11:00 UTC (6 AM Eastern)
+    buildCommand: "true"
+    startCommand: python backend/scripts/run_internal_job.py alert-digest
+    envVars:
+      - key: BACKEND_HOSTPORT
+        fromService:
+          type: web
+          name: labaid
+          property: hostport
+      - key: INTERNAL_CRON_SECRET
+        fromService:
+          type: web
+          name: labaid
+          envVarKey: INTERNAL_CRON_SECRET
+
   # ── Staging (free instance; sleeps when idle) ───────────────────────────
   - type: web
     name: labaid-staging

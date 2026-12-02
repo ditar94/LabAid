@@ -293,6 +293,8 @@ def update_lot(
     if body.vendor_barcode is not None:
         lot.vendor_barcode = body.vendor_barcode or None
     if body.expiration_date is not None:
+        if body.expiration_date != lot.expiration_date:
+            lot.expiry_alert_sent_at = None  # report the new date in the next expiry digest
         lot.expiration_date = body.expiration_date
 
     log_audit(
@@ -365,6 +367,8 @@ def update_qc_status(
     else:
         lot.qc_approved_by = None
         lot.qc_approved_at = None
+    if body.qc_status == QCStatus.PENDING:
+        lot.qc_alert_sent_at = None  # back in the queue, so list it in the next QC digest
 
     log_audit(
         db,
