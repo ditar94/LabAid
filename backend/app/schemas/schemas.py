@@ -404,6 +404,25 @@ class LotUpdate(BaseModel):
     reason: str | None = Field(None, max_length=500)
 
 
+class StockCountEntry(BaseModel):
+    lot_id: UUID
+    # The unit the vials were counted in; None for vials with no storage location.
+    storage_unit_id: UUID | None = None
+    counted: int = Field(ge=0, le=1000)
+
+
+class StockCountRequest(BaseModel):
+    entries: list[StockCountEntry] = Field(min_length=1, max_length=2000)
+    note: str | None = Field(None, max_length=500)
+
+
+class StockCountResult(BaseModel):
+    counted: int
+    changed: int
+    # Extra vials that didn't fit in their unit and went to temporary storage
+    to_temporary: int = 0
+
+
 class LotUpdateQC(BaseModel):
     qc_status: QCStatus
     # Why the lot passed or failed, kept in the audit log. Required to fail a lot.

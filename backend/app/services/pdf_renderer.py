@@ -361,6 +361,24 @@ def render_supply_count_sheet_pdf(data: list[dict], lab_name: str,
     )
 
 
+def render_antibody_count_sheet_pdf(data: list[dict], lab_name: str,
+                                    pulled_by: str = "", tz: str | None = None) -> bytes:
+    """Printable antibody count sheet: sealed vials per lot, grouped by storage unit, with a blank Counted column."""
+    columns = [
+        ("Antibody", 38), ("Lot #", 26), ("Expiry", 19), ("Status", 19),
+        ("Cells", 44), ("In LabAid", 16), ("Counted", 28),
+    ]
+    return _render_grouped_table(
+        "Antibody Count Sheet", lab_name, pulled_by, columns, data,
+        lambda r: [
+            r["antibody"], r["lot_number"], r["expiration"], r["status"],
+            r["cells"], str(r["in_labaid"]), "",
+        ],
+        group_key="location",
+        tz=tz,
+    )
+
+
 def render_qc_stamp_overlay(filename: str, uploaded_at: str = "",
                              lot_number: str = "",
                              period: str = "",

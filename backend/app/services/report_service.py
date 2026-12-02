@@ -819,7 +819,7 @@ def get_cocktail_lot_range(
 # ── On-Hand Inventory ────────────────────────────────────────────────────
 
 
-def _on_hand_status(lot: Lot, today: date) -> str:
+def stock_status(lot: Lot, today: date) -> str:
     """Whether the lot's sealed vials count as usable stock, and if not, why.
 
     Mirrors ``order_service.usable_lot_filters``: archived, failed and
@@ -908,7 +908,7 @@ def get_on_hand_data(
             "expiration": _fmt_date(lot.expiration_date),
             "days_to_expiry": "" if days_left is None else days_left,
             "qc_status": lot.qc_status.value.title(),
-            "status": _on_hand_status(lot, today),
+            "status": stock_status(lot, today),
             "sealed": sum(1 for v in lot_vials if v.status == VialStatus.SEALED),
             "opened": sum(1 for v in lot_vials if v.status == VialStatus.OPENED),
             "location": location,
