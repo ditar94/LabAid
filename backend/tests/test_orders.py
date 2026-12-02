@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -434,7 +434,6 @@ class TestCrossLab:
 
 class TestInvalidTransitions:
     @pytest.mark.parametrize("action,status,body", [
-        ("order", ReagentOrderStatus.REQUESTED, {}),
         ("order", ReagentOrderStatus.ORDERED, {}),
         ("order", ReagentOrderStatus.RECEIVED, {}),
         ("order", ReagentOrderStatus.CANCELLED, {}),
@@ -1027,3 +1026,147 @@ class TestReceiveDelivery:
         )
         assert res.status_code == 404
         assert db.query(Lot).filter(Lot.lot_number == "NEW-1").count() == 0
+
+
+class TestOrderInOneStep:
+    """Recording an order as placed when it's created, and placing a request directly."""
+
+    def test_approver_records_order_as_placed(self, client, db, auth_headers, antibody):
+        res = _request(
+            client, auth_headers, antibody_id=str(antibody.id), quantity=3,
+            mark_ordered=True, po_number=" PO-9 ", vendor_order_number="SO-1", expected_date="2026-12-20",
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["status"] == "ordered"
+        assert data["po_number"] == "PO-9"
+        assert data["vendor_order_number"] == "SO-1"
+        assert data["expected_date"] == "2026-12-20"
+        assert data["ordered_by_name"] == "Test Admin"
+        assert set(_audit_by_action(db, data["id"])) == {
+            "reagent_order.requested", "reagent_order.approved", "reagent_order.ordered",
+        }
+
+    def test_tech_cannot_record_placed_when_lab_requires_approval(self, client, db, tech_headers, antibody):
+        res = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1, mark_ordered=True)
+        assert res.status_code == 403
+        assert db.query(ReagentOrder).count() == 0
+
+    def test_tech_can_record_placed_when_approval_is_off(self, client, db, lab, tech_headers, antibody):
+        lab.settings = {"order_approval_required": False}
+        db.commit()
+        res = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1, mark_ordered=True)
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "ordered"
+
+    def test_tech_can_place_approved_order_when_approval_is_off(self, client, db, lab, tech, tech_headers, antibody):
+        lab.settings = {"order_approval_required": False}
+        db.commit()
+        order = _make_order(db, lab, tech, ReagentOrderStatus.APPROVED, antibody_id=antibody.id)
+        res = client.post(f"/api/orders/{order.id}/order", json={"po_number": "PO-1"}, headers=tech_headers)
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "ordered"
+
+    def test_approver_places_a_request_directly(self, client, db, lab, tech, auth_headers, antibody):
+        order = _make_order(db, lab, tech, ReagentOrderStatus.REQUESTED, antibody_id=antibody.id)
+        res = client.post(f"/api/orders/{order.id}/order", json={"expected_date": "2026-12-20"}, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["status"] == "ordered"
+        assert data["approved_by_name"] == "Test Admin"
+        assert {"reagent_order.approved", "reagent_order.ordered"} <= set(_audit_by_action(db, order.id))
+
+    def test_tech_cannot_place_a_request_even_with_approval_off(self, client, db, lab, tech, tech_headers, antibody):
+        lab.settings = {"order_approval_required": False}
+        db.commit()
+        order = _make_order(db, lab, tech, ReagentOrderStatus.REQUESTED, antibody_id=antibody.id)
+        res = client.post(f"/api/orders/{order.id}/order", json={}, headers=tech_headers)
+        assert res.status_code == 403
+        db.refresh(order)
+        assert order.status == ReagentOrderStatus.REQUESTED
+
+    def test_other_labs_request_cannot_be_placed(self, client, db, auth_headers, other_lab, other_tech):
+        order = _make_order(db, other_lab, other_tech, ReagentOrderStatus.REQUESTED)
+        res = client.post(f"/api/orders/{order.id}/order", json={}, headers=auth_headers)
+        assert res.status_code == 404
+        db.refresh(order)
+        assert order.status == ReagentOrderStatus.REQUESTED
+
+    def test_cannot_place_a_received_order(self, client, db, lab, admin_user, auth_headers):
+        order = _make_order(db, lab, admin_user, ReagentOrderStatus.RECEIVED)
+        assert client.post(f"/api/orders/{order.id}/order", json={}, headers=auth_headers).status_code == 400
+
+
+NEW_REAGENT = {"target": "CD123", "fluorochrome": "BV421", "clone": "6H6", "vendor": "BioLegend",
+               "catalog_number": "306018", "designation": "ruo", "low_stock_threshold": 2, "reorder_quantity": 3}
+
+
+class TestNewReagentWithOrder:
+    """A reagent added while ordering is a normal inventory reagent."""
+
+    def test_tech_adds_new_reagent_with_request(self, client, db, lab, tech, tech_headers):
+        res = _request(client, tech_headers, new_antibody=NEW_REAGENT, quantity=2)
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["status"] == "requested"
+        ab = db.query(Antibody).filter(Antibody.id == uuid.UUID(data["antibody_id"])).one()
+        assert data["vendor"] == ab.vendor and data["catalog_number"] == "306018"
+        assert ab.lab_id == lab.id and ab.is_active and ab.target == "CD123"
+        created = db.query(AuditLog).filter(AuditLog.entity_id == ab.id, AuditLog.action == "antibody.created").one()
+        assert created.user_id == tech.id
+
+        listed = client.get("/api/antibodies/", headers=tech_headers).json()
+        assert ab.id in {uuid.UUID(a["id"]) for a in listed}
+        # No vials yet, so it sits below its reorder point like any other reagent.
+        low = client.get("/api/antibodies/low-stock", headers=tech_headers).json()
+        assert str(ab.id) in {a["id"] for a in low}
+
+    def test_new_reagent_can_be_received_into_inventory(self, client, db, lab, auth_headers):
+        order = _request(client, auth_headers, new_antibody=NEW_REAGENT, quantity=2, mark_ordered=True).json()
+        res = client.post(
+            f"/api/orders/{order['id']}/deliveries",
+            json={"quantity": 2, "lot_number": "B1", "expiration_date": "2027-03-01"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200, res.text
+        ab = db.query(Antibody).filter(Antibody.id == uuid.UUID(order["antibody_id"])).one()
+        assert sealed_stock(db, ab) == 2
+
+    def test_cannot_pick_and_add_a_reagent_at_once(self, client, tech_headers, antibody):
+        res = _request(client, tech_headers, antibody_id=str(antibody.id), new_antibody=NEW_REAGENT, quantity=1)
+        assert res.status_code == 422
+
+    def test_invalid_new_reagent_refused(self, client, db, tech_headers):
+        res = _request(client, tech_headers, new_antibody={"designation": "ruo"}, quantity=1)
+        assert res.status_code == 422
+        assert db.query(Antibody).count() == 0
+
+    def test_read_only_cannot_add_reagent(self, client, db, lab):
+        viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        res = _request(client, _headers(viewer), new_antibody=NEW_REAGENT, quantity=1)
+        assert res.status_code == 403
+        assert db.query(Antibody).count() == 0
+
+    def test_refused_placement_adds_no_reagent(self, client, db, tech_headers):
+        res = _request(client, tech_headers, new_antibody=NEW_REAGENT, quantity=1, mark_ordered=True)
+        assert res.status_code == 403
+        assert db.query(Antibody).count() == 0
+
+
+class TestDeliveryIntoUnusableLot:
+    @pytest.mark.parametrize("change", [
+        {"is_archived": True},
+        {"qc_status": QCStatus.FAILED},
+        {"expiration_date": date(2020, 1, 1)},
+    ])
+    def test_refused(self, client, db, lab, admin_user, antibody, tech_headers, change):
+        order = _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id)
+        lot = _make_lot(db, lab, antibody, "OLD-1")
+        for field, value in change.items():
+            setattr(lot, field, value)
+        db.commit()
+        for body in ({"lot_id": str(lot.id)}, {"lot_number": "OLD-1"}):
+            res = client.post(f"/api/orders/{order.id}/deliveries", json={"quantity": 1, **body}, headers=tech_headers)
+            assert res.status_code == 400, res.text
+            assert "OLD-1" in res.json()["detail"]
+        assert db.query(Vial).count() == 0

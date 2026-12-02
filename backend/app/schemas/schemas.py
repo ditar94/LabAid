@@ -821,7 +821,12 @@ class LotRequestOut(BaseModel):
 
 
 class ReagentOrderCreate(BaseModel):
+    """A new order. ``new_antibody`` adds a reagent the lab doesn't stock yet to
+    inventory along with the order. ``mark_ordered`` records that it was
+    already placed with the vendor (PO, vendor order #, expected date), for
+    whoever is allowed to place orders."""
     antibody_id: UUID | None = None
+    new_antibody: AntibodyCreate | None = None
     item_name: str | None = None
     vendor: str | None = None
     catalog_number: str | None = None
@@ -829,11 +834,17 @@ class ReagentOrderCreate(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0)
     cost_center: str | None = None
     notes: str | None = None
+    mark_ordered: bool = False
+    po_number: str | None = None
+    vendor_order_number: str | None = None
+    expected_date: date | None = None
 
     @model_validator(mode="after")
     def require_item(self):
-        if not self.antibody_id and not (self.item_name and self.item_name.strip()):
-            raise ValueError("Choose an antibody or enter an item name")
+        if self.antibody_id and self.new_antibody:
+            raise ValueError("Choose an existing reagent or add a new one, not both")
+        if not self.antibody_id and not self.new_antibody and not (self.item_name and self.item_name.strip()):
+            raise ValueError("Choose a reagent or add a new one")
         return self
 
 

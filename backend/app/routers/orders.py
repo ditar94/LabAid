@@ -153,7 +153,7 @@ def place_order(
     body: ReagentOrderPlace,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(*_APPROVERS)),
+    current_user: User = Depends(require_role(*_WRITERS)),
 ):
     order = order_service.get_order(db, _lab_id(current_user), order_id)
     prev_status = order.status
