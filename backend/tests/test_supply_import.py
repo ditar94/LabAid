@@ -169,3 +169,20 @@ def test_excel_windows_encoding_is_read(client, auth_headers):
     sheet = (HEADER + "Pipette tips 10 µL,,,,,box,,,,,,,,\n").encode("cp1252")
     res = client.post("/api/supplies/import", files={"file": ("s.csv", sheet, "text/csv")}, headers=auth_headers)
     assert res.json()["rows"][0]["name"] == "Pipette tips 10 µL"
+
+
+def test_names_and_locations_that_look_like_formulas_survive_a_round_trip(client, db, lab, auth_headers):
+    _create(client, auth_headers, name="+4C buffer", location="-80 Freezer")
+    _create(client, auth_headers, name="Nitrile gloves, M", location="-20C box")
+    sheet = client.get("/api/supplies/export.csv", headers=auth_headers).text
+    assert "'-80 Freezer" in sheet  # still formula-safe on download
+    body = _upload(client, auth_headers, sheet, apply=True).json()
+    assert [r["action"] for r in body["rows"]] == ["unchanged", "unchanged"]
+    supplies = _supplies(db, lab)
+    assert set(supplies) == {"+4C buffer", "Nitrile gloves, M"}
+    assert supplies["+4C buffer"].location == "-80 Freezer"
+
+
+def test_a_typed_apostrophe_before_plain_text_is_kept(client, db, lab, auth_headers):
+    _upload(client, auth_headers, HEADER + "'Tips,,,,,box,,,,,,,,\n", apply=True)
+    assert "'Tips" in _supplies(db, lab)

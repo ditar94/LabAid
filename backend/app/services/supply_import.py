@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.models.models import Supply, User
 from app.schemas.schemas import SupplyCountEntry, SupplyCreate, SupplyImportResult, SupplyImportRow, SupplyUpdate
 from app.services import supply_service
-from app.services.csv_renderer import safe_csv_cell
+from app.services.csv_renderer import _CONTROL_PREFIXES, _FORMULA_CHARS, safe_csv_cell
 
 MAX_ROWS = 2000
 MAX_BYTES = 1_000_000
@@ -69,6 +69,18 @@ _EXAMPLES = (
     ("FACS Lysing Solution 10X", "Buffers", "Cytometer room, fridge 2", "BD Biosciences", "349202",
      "bottle", "", "", "2", "3", "yes", "", "Store at room temperature", ""),
 )
+
+
+def _unescape(cell: str) -> str:
+    """Undo safe_csv_cell's leading quote, so "-80 Freezer" survives a download and re-upload.
+
+    Excel shows the quote-prefixed text as plain text but may keep the quote
+    when the sheet is saved as CSV again.
+    """
+    rest = cell[1:]
+    if cell.startswith("'") and (rest.startswith(_CONTROL_PREFIXES) or rest.lstrip().startswith(_FORMULA_CHARS)):
+        return rest
+    return cell
 
 
 def _key(heading: str) -> str:
@@ -127,7 +139,7 @@ def _read_rows(raw: bytes) -> tuple[list[_Row], list[str]]:
 
     rows: list[_Row] = []
     for number, cells in enumerate(reader, start=2):  # Row 1 is the headings, as numbered in Excel.
-        values = {f: cell.strip() for f, cell in zip(fields, cells) if f and cell.strip()}
+        values = {f: _unescape(cell).strip() for f, cell in zip(fields, cells) if f and _unescape(cell).strip()}
         if not values:
             continue
         rows.append(_Row(number, values))
