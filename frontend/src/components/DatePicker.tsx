@@ -5,10 +5,12 @@ interface Props {
   value: string; // "YYYY-MM-DD" or ""
   onChange: (value: string) => void;
   placeholderText?: string;
+  required?: boolean;
+  disabled?: boolean;
 }
 
 /** Thin wrapper around react-datepicker that works with YYYY-MM-DD strings. */
-export default function DatePicker({ value, onChange, placeholderText }: Props) {
+export default function DatePicker({ value, onChange, placeholderText, required, disabled }: Props) {
   const parsed = value ? new Date(value + "T00:00:00") : null;
   const selected = parsed && !isNaN(parsed.getTime()) ? parsed : null;
 
@@ -33,6 +35,8 @@ export default function DatePicker({ value, onChange, placeholderText }: Props) 
       showYearDropdown
       dropdownMode="select"
       autoComplete="off"
+      required={required}
+      disabled={disabled}
       portalId="datepicker-portal"
       // Modals focus their first field on open; opening the calendar on focus
       // would cover the modal's buttons before the user asked for it.

@@ -21,7 +21,7 @@ from app.models.models import (
 )
 from app.schemas.schemas import LotRequestCreate, LotRequestOut, LotRequestReview
 from app.services.audit import log_audit, snapshot_antibody
-from app.services.vial_service import receive_vials
+from app.services.vial_service import receive_vials, require_expiration_date
 
 router = APIRouter(prefix="/api/lot-requests", tags=["lot-requests"])
 
@@ -114,6 +114,7 @@ def submit_lot_request(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH
     )),
 ):
+    require_expiration_date(body.expiration_date, body.no_expiration_date)
     req = LotRequest(
         lab_id=current_user.lab_id,
         user_id=current_user.id,

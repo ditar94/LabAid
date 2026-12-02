@@ -188,7 +188,7 @@ Step-by-step:
 1. Scan or enter the barcode on the Scan page.
 2. If no lot is found, a registration form appears.
 3. If an existing antibody matches (by catalog number), it's pre-selected. Otherwise, you'll need to pick one or create a new one.
-4. Fill in or confirm the lot number, expiration date, and quantity.
+4. Fill in or confirm the lot number, expiration date, and quantity. The expiration date is required; if the vial has none printed, tick "No expiry printed".
 5. Optionally select a storage unit for the received vials.
 6. Tap "Register Lot & Receive Vials" (Admins/Supervisors) or "Submit Request for Review" (Techs).
 

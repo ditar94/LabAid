@@ -439,13 +439,7 @@ export default function InventoryPage() {
 
   useEffect(() => {
     setShowLotForm(false);
-    setLotForm({
-      lot_number: "",
-      vendor_barcode: "",
-      expiration_date: "",
-      quantity: "1",
-      storage_unit_id: "",
-    });
+    setLotForm(EMPTY_LOT_FORM);
     setDrilldownLotId(null);
     setDrilldownGrids(new Map());
   }, [expandedId]);
@@ -683,6 +677,7 @@ export default function InventoryPage() {
           lot_number: lotForm.lot_number,
           vendor_barcode: lotForm.vendor_barcode || null,
           expiration_date: lotForm.expiration_date || null,
+          no_expiration_date: lotForm.no_expiration_date,
         },
         { params }
       );
