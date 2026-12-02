@@ -183,6 +183,7 @@ class LabSettingsUpdate(BaseModel):
     billing_url: str | None = None
     order_approval_required: bool | None = None
     flag_low_stock: bool | None = None
+    supplies_enabled: bool | None = None
 
 
 class SetupRequest(BaseModel):
@@ -1325,6 +1326,122 @@ class ConversionFunnelSummary(BaseModel):
     monthly: list[ConversionPeriodStats] = []
     weekly: list[ConversionPeriodStats] = []
     rows: list[ConversionFunnelRow]
+
+
+# ── Supplies ────────────────────────────────────────────────────────────────
+
+
+class SupplyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    category: str | None = Field(default=None, max_length=100)
+    vendor: str | None = Field(default=None, max_length=200)
+    catalog_number: str | None = Field(default=None, max_length=100)
+    barcode: str | None = Field(default=None, max_length=255)
+    location: str | None = Field(default=None, max_length=200)
+    unit_name: str = Field(default="each", min_length=1, max_length=30)
+    package_name: str | None = Field(default=None, max_length=30)
+    units_per_package: int = Field(default=1, ge=1)
+    low_stock_threshold: int | None = Field(default=None, ge=1)
+    reorder_quantity: int | None = Field(default=None, ge=1)
+    tracks_expiry: bool = False
+    notes: str | None = None
+
+
+class SupplyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    category: str | None = Field(default=None, max_length=100)
+    vendor: str | None = Field(default=None, max_length=200)
+    catalog_number: str | None = Field(default=None, max_length=100)
+    barcode: str | None = Field(default=None, max_length=255)
+    location: str | None = Field(default=None, max_length=200)
+    unit_name: str | None = Field(default=None, min_length=1, max_length=30)
+    package_name: str | None = Field(default=None, max_length=30)
+    units_per_package: int | None = Field(default=None, ge=1)
+    low_stock_threshold: int | None = Field(default=None, ge=1)
+    reorder_quantity: int | None = Field(default=None, ge=1)
+    tracks_expiry: bool | None = None
+    notes: str | None = None
+
+
+class SupplyBatchOut(BaseModel):
+    id: UUID
+    lot_number: str | None
+    expiration_date: date | None
+    quantity: int
+    received_at: datetime | None
+    is_expired: bool = False
+
+    class Config:
+        from_attributes = True
+
+
+class SupplyOut(BaseModel):
+    id: UUID
+    name: str
+    category: str | None
+    vendor: str | None
+    catalog_number: str | None
+    barcode: str | None
+    location: str | None
+    unit_name: str
+    package_name: str | None
+    units_per_package: int
+    low_stock_threshold: int | None
+    reorder_quantity: int | None
+    tracks_expiry: bool
+    notes: str | None
+    is_active: bool
+    created_at: datetime | None
+    on_hand: int = 0
+    expired_quantity: int = 0
+    is_low: bool = False
+    last_counted_at: datetime | None = None
+    batches: list[SupplyBatchOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class SupplyReceive(BaseModel):
+    quantity: int = Field(gt=0)
+    in_packages: bool = False
+    lot_number: str | None = Field(default=None, max_length=100)
+    expiration_date: date | None = None
+    no_expiration_date: bool = False
+    note: str | None = None
+
+
+class SupplyUse(BaseModel):
+    quantity: int = Field(default=1, gt=0)
+    batch_id: UUID | None = None
+    note: str | None = None
+
+
+class SupplyDiscard(BaseModel):
+    batch_id: UUID
+    quantity: int | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=1)
+
+
+class SupplyCountEntry(BaseModel):
+    supply_id: UUID
+    batch_id: UUID | None = None
+    counted: int = Field(ge=0)
+
+
+class SupplyCount(BaseModel):
+    entries: list[SupplyCountEntry] = Field(min_length=1)
+    note: str | None = None
+
+
+class SupplyMovementOut(BaseModel):
+    id: UUID
+    kind: str
+    quantity: int
+    note: str | None
+    lot_number: str | None
+    user_name: str | None
+    created_at: datetime | None
 
 
 # Rebuild forward references now that all classes are defined

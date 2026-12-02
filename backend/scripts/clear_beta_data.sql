@@ -17,6 +17,11 @@ DELETE FROM cocktail_recipes;
 DELETE FROM reagent_order_receipts;
 DELETE FROM reagent_orders;
 
+-- Clear supplies (movements reference batches and users)
+DELETE FROM supply_movements;
+DELETE FROM supply_batches;
+DELETE FROM supplies;
+
 -- Clear lots and requests
 DELETE FROM lots;
 DELETE FROM lot_requests;

@@ -1,0 +1,191 @@
+"""HTTP endpoints for general lab supplies (gloves, tips, buffers).
+
+Every role can view supplies. Techs and up change stock (receive, use, count,
+discard); supervisors and up manage the catalog. All of it is refused when the
+lab has switched supplies off in Settings.
+"""
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.middleware.auth import get_current_user, require_role
+from app.models.models import Lab, User, UserRole
+from app.schemas.schemas import (
+    SupplyCount,
+    SupplyCreate,
+    SupplyDiscard,
+    SupplyMovementOut,
+    SupplyOut,
+    SupplyReceive,
+    SupplyUpdate,
+    SupplyUse,
+)
+from app.services import supply_service
+from app.services.pdf_renderer import render_supply_count_sheet_pdf
+
+router = APIRouter(prefix="/api/supplies", tags=["supplies"])
+
+_STOCK_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)
+_CATALOG_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
+
+
+def _lab(db: Session, user: User) -> Lab:
+    """The caller's lab, refusing super admins outside a lab and labs with supplies off."""
+    if not user.lab_id:
+        raise HTTPException(status_code=400, detail="Select a lab to manage its supplies")
+    lab = db.get(Lab, user.lab_id)
+    if not supply_service.supplies_enabled(lab):
+        raise HTTPException(status_code=403, detail="Supplies are turned off for this lab")
+    return lab
+
+
+def _respond(db: Session, supply) -> SupplyOut:
+    db.commit()
+    db.refresh(supply)
+    return supply_service.to_out(db, [supply])[0]
+
+
+@router.get("/", response_model=list[SupplyOut])
+def list_supplies(
+    include_inactive: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    lab = _lab(db, current_user)
+    return supply_service.to_out(db, supply_service.list_supplies(db, lab.id, include_inactive))
+
+
+@router.get("/count-sheet.pdf")
+def count_sheet(
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    lab = _lab(db, current_user)
+    pdf = render_supply_count_sheet_pdf(
+        supply_service.count_sheet_rows(db, lab.id), lab.name,
+        pulled_by=current_user.full_name, tz=tz,
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="SupplyCountSheet.pdf"'},
+    )
+
+
+@router.post("/count", response_model=list[SupplyOut])
+def record_count(
+    body: SupplyCount,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_STOCK_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supplies = supply_service.record_counts(db, current_user, lab.id, body.entries, body.note)
+    db.commit()
+    for s in supplies:
+        db.refresh(s)
+    return supply_service.to_out(db, supplies)
+
+
+@router.post("/", response_model=SupplyOut)
+def create_supply(
+    body: SupplyCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    _lab(db, current_user)
+    return _respond(db, supply_service.create_supply(db, current_user, body))
+
+
+@router.get("/{supply_id}", response_model=SupplyOut)
+def get_supply(
+    supply_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    lab = _lab(db, current_user)
+    return supply_service.to_out(db, [supply_service.get_supply(db, lab.id, supply_id)])[0]
+
+
+@router.get("/{supply_id}/movements", response_model=list[SupplyMovementOut])
+def list_movements(
+    supply_id: UUID,
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    lab = _lab(db, current_user)
+    return supply_service.list_movements(db, supply_service.get_supply(db, lab.id, supply_id), limit)
+
+
+@router.patch("/{supply_id}", response_model=SupplyOut)
+def update_supply(
+    supply_id: UUID,
+    body: SupplyUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
+    return _respond(db, supply_service.update_supply(db, current_user, supply, body))
+
+
+@router.post("/{supply_id}/archive", response_model=SupplyOut)
+def archive_supply(
+    supply_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id)
+    return _respond(db, supply_service.set_active(db, current_user, supply, False))
+
+
+@router.post("/{supply_id}/restore", response_model=SupplyOut)
+def restore_supply(
+    supply_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id)
+    return _respond(db, supply_service.set_active(db, current_user, supply, True))
+
+
+@router.post("/{supply_id}/receive", response_model=SupplyOut)
+def receive_supply(
+    supply_id: UUID,
+    body: SupplyReceive,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_STOCK_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
+    return _respond(db, supply_service.receive(db, current_user, supply, body))
+
+
+@router.post("/{supply_id}/use", response_model=SupplyOut)
+def use_supply(
+    supply_id: UUID,
+    body: SupplyUse,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_STOCK_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
+    return _respond(db, supply_service.use(db, current_user, supply, body))
+
+
+@router.post("/{supply_id}/discard", response_model=SupplyOut)
+def discard_supply(
+    supply_id: UUID,
+    body: SupplyDiscard,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_STOCK_ROLES)),
+):
+    lab = _lab(db, current_user)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
+    return _respond(db, supply_service.discard(db, current_user, supply, body))
