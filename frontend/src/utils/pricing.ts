@@ -13,6 +13,15 @@ export const STANDARD_YEARLY = 2400;
 export const STANDARD_MONTHLY = 249;
 export const ENTERPRISE_YEARLY = 5400;
 
+/** What Enterprise adds over Standard, as shown on the checkout and billing screens. Keep pricing.html in step. */
+export const ENTERPRISE_FEATURES = [
+  "Everything in Standard",
+  "Single sign-on with Microsoft Entra ID or Google Workspace",
+  "Done-for-you setup: we import your antibodies, lots and storage layout",
+  "Priority support, with a reply within one business day",
+  "Help with purchasing paperwork: vendor registration, W-9 and security questionnaires",
+];
+
 /** What a lab saves in a year by paying Standard yearly instead of monthly. */
 export const STANDARD_YEARLY_SAVINGS = STANDARD_MONTHLY * 12 - STANDARD_YEARLY;
 

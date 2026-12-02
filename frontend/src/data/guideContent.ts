@@ -877,7 +877,7 @@ A pricing card shows the plan details, included features, and a "Subscribe Now" 
 Active subscription:
 The page shows your plan name and status badge, annual price, a "Manage Billing" button (opens the Stripe customer portal), renewal date, and detail cards for Current Period, Next Payment, Payment Method, Billing Email, and Customer Since. A "What's included" section lists all plan features.
 
-Enterprise plans show SSO/SAML authentication, dedicated onboarding, priority support, and custom integrations. Standard plans can upgrade to Enterprise using the "Upgrade to Enterprise" button that appears at the bottom.
+Enterprise plans show single sign-on (Microsoft Entra ID or Google Workspace), done-for-you setup, priority support, and help with purchasing paperwork. Standard plans can upgrade to Enterprise using the "Upgrade to Enterprise" button that appears at the bottom.
 
 If your payment method is "Card (auto-charge)," a "Switch to invoice" link appears next to it.
 
