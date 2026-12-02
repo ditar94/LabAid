@@ -874,6 +874,29 @@ class ReagentOrderReceive(BaseModel):
     quantity: int = Field(gt=0)
 
 
+class ReagentOrderDelivery(BaseModel):
+    """Vials that arrived for an order, received into inventory in one step.
+
+    Give ``lot_id`` for a lot already in inventory, or ``lot_number`` (with an
+    expiration date, or ``no_expiration_date``) for a new one. ``antibody_id``
+    is needed only for an older order that names an item but no antibody.
+    """
+    quantity: int = Field(gt=0, le=100)
+    lot_id: UUID | None = None
+    lot_number: str | None = None
+    vendor_barcode: str | None = None
+    expiration_date: date | None = None
+    no_expiration_date: bool = False
+    antibody_id: UUID | None = None
+    storage_unit_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def require_lot(self):
+        if not self.lot_id and not (self.lot_number and self.lot_number.strip()):
+            raise ValueError("Choose a lot or enter the new lot number")
+        return self
+
+
 class ReagentOrderReceiptOut(BaseModel):
     id: UUID
     lot_id: UUID

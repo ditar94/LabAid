@@ -12,6 +12,7 @@ from app.schemas.schemas import (
     ReagentOrderBackorder,
     ReagentOrderCancel,
     ReagentOrderCreate,
+    ReagentOrderDelivery,
     ReagentOrderOut,
     ReagentOrderPlace,
     ReagentOrderReceive,
@@ -199,6 +200,21 @@ def receive_order(
     order = order_service.get_order(db, _lab_id(current_user), order_id)
     prev_status = order.status
     order_service.receive_against_order(db, current_user, order, body.lot_id, body.quantity)
+    return _respond(db, order, current_user, background_tasks, prev_status)
+
+
+@router.post("/{order_id}/deliveries", response_model=ReagentOrderOut)
+def receive_delivery(
+    order_id: UUID,
+    body: ReagentOrderDelivery,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_WRITERS)),
+):
+    """Receive vials for this order into inventory (new or existing lot) and count them toward it."""
+    order = order_service.get_order(db, _lab_id(current_user), order_id)
+    prev_status = order.status
+    order_service.receive_delivery(db, current_user, order, body)
     return _respond(db, order, current_user, background_tasks, prev_status)
 
 

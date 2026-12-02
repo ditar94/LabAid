@@ -21,12 +21,13 @@ from app.models.models import (
 )
 from app.schemas.schemas import (
     ReagentOrderCreate,
+    ReagentOrderDelivery,
     ReagentOrderOut,
     ReagentOrderPlace,
     ReagentOrderReceiptOut,
     ReagentOrderUpdate,
 )
-from app.services.audit import is_support, log_audit, snapshot_reagent_order
+from app.services.audit import is_support, log_audit, snapshot_lot, snapshot_reagent_order
 from app.services.order_email import (
     OrderEmail,
     order_low_stock_email,
@@ -34,6 +35,7 @@ from app.services.order_email import (
     order_requested_email,
     order_status_email,
 )
+from app.services.vial_service import NO_EXPIRATION_NOTE, receive_vials, require_expiration_date
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -358,6 +360,90 @@ def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: 
     _audit(
         db, user, order, "reagent_order.received", before,
         f"{quantity} received into lot {lot.lot_number} ({order.quantity_received}/{order.quantity})",
+    )
+    return order
+
+
+def _delivery_lot(db: Session, user: User, antibody_id: UUID, body: ReagentOrderDelivery) -> Lot:
+    """The lot a delivery goes into: the one chosen, or a lot with the typed number, created if new.
+
+    Typing a lot number the antibody already has reuses that lot, because a
+    second delivery of the same lot is common and two lots with one number
+    would split its stock and QC.
+    """
+    if body.lot_id:
+        lot = db.query(Lot).filter(Lot.id == body.lot_id, Lot.lab_id == user.lab_id).first()
+        if not lot:
+            raise HTTPException(status_code=404, detail="Lot not found")
+        if lot.antibody_id != antibody_id:
+            raise HTTPException(status_code=400, detail="This lot is for a different antibody than the order")
+        return lot
+
+    lot_number = body.lot_number.strip()
+    lot = (
+        db.query(Lot)
+        .filter(Lot.lab_id == user.lab_id, Lot.antibody_id == antibody_id, Lot.lot_number == lot_number)
+        .first()
+    )
+    if lot:
+        return lot
+    require_expiration_date(body.expiration_date, body.no_expiration_date)
+    lot = Lot(
+        lab_id=user.lab_id,
+        antibody_id=antibody_id,
+        lot_number=lot_number,
+        vendor_barcode=(body.vendor_barcode or "").strip() or None,
+        expiration_date=body.expiration_date,
+    )
+    db.add(lot)
+    db.flush()
+    log_audit(
+        db,
+        lab_id=user.lab_id,
+        user_id=user.id,
+        action="lot.created",
+        entity_type="lot",
+        entity_id=lot.id,
+        after_state=snapshot_lot(lot),
+        note=NO_EXPIRATION_NOTE if not body.expiration_date else "Received against an order",
+        is_support_action=is_support(user),
+    )
+    return lot
+
+
+def receive_delivery(db: Session, user: User, order: ReagentOrder, body: ReagentOrderDelivery) -> ReagentOrder:
+    """Receive an order's vials into inventory and count them toward the order, in one step.
+
+    Creates the lot when it is new (expiry rules as on Scan / Search),
+    adds the sealed vials to storage, and records the receipt, so the
+    stock shows up in inventory the moment the order is received. All of
+    it saves together or not at all. The caller commits.
+    """
+    db.refresh(order, with_for_update=True)
+    _require_status(order, *RECEIVABLE_STATUSES)
+    remaining = order.quantity - order.quantity_received
+    if body.quantity > remaining:
+        raise HTTPException(status_code=400, detail=f"Only {remaining} more vials are expected on this order")
+
+    antibody_id = order.antibody_id or body.antibody_id
+    if not antibody_id:
+        raise HTTPException(status_code=400, detail="Choose which antibody these vials are")
+    _get_antibody(db, user.lab_id, antibody_id)
+    lot = _delivery_lot(db, user, antibody_id, body)
+    receive_vials(
+        db, lot_id=lot.id, quantity=body.quantity, storage_unit_id=body.storage_unit_id, user=user, commit=False,
+    )
+
+    before = snapshot_reagent_order(order)
+    order.antibody_id = antibody_id
+    db.add(ReagentOrderReceipt(order_id=order.id, lot_id=lot.id, quantity=body.quantity, received_by=user.id))
+    order.quantity_received += body.quantity
+    if order.quantity_received >= order.quantity:
+        order.status = ReagentOrderStatus.RECEIVED
+        order.received_at = _now()
+    _audit(
+        db, user, order, "reagent_order.received", before,
+        f"{body.quantity} received into lot {lot.lot_number} ({order.quantity_received}/{order.quantity})",
     )
     return order
 

@@ -22,7 +22,10 @@ from app.models.models import (
     ReagentOrderStatus,
     User,
     UserRole,
+    Vial,
+    VialStatus,
 )
+from app.services.order_service import sealed_stock
 
 
 def _headers(user):
@@ -891,3 +894,136 @@ class TestLabDeletion:
         self._assert_orders_deleted_first(db, executed, other_lab_order)
         users_deleted = next(i for i, sql in enumerate(executed) if sql.startswith("DELETE FROM users"))
         assert executed.index(next(sql for sql in executed if sql.startswith("DELETE FROM reagent_orders"))) < users_deleted
+
+
+def _deliver(client, headers, order, **body):
+    return client.post(f"/api/orders/{order.id}/deliveries", json=body, headers=headers)
+
+
+class TestReceiveDelivery:
+    """Receiving an order's vials straight into inventory from the order itself."""
+
+    @pytest.fixture()
+    def ordered(self, db, lab, admin_user, antibody):
+        return _make_order(
+            db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=3,
+            ordered_at=datetime.now(timezone.utc),
+        )
+
+    def _sealed_vials(self, db, lot_id):
+        return db.query(Vial).filter(Vial.lot_id == lot_id, Vial.status == VialStatus.SEALED).all()
+
+    def test_received_vials_land_in_inventory(self, client, db, lab, antibody, ordered, tech_headers):
+        res = _deliver(client, tech_headers, ordered, quantity=3, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["status"] == "received"
+        assert data["quantity_received"] == 3
+        assert data["receipts"][0]["lot_number"] == "NEW-1"
+
+        lot = db.query(Lot).filter(Lot.lab_id == lab.id, Lot.lot_number == "NEW-1").one()
+        assert lot.antibody_id == antibody.id
+        assert str(lot.expiration_date) == "2027-06-30"
+        vials = self._sealed_vials(db, lot.id)
+        assert len(vials) == 3 and all(v.lab_id == lab.id for v in vials)
+        assert sealed_stock(db, antibody) == 3
+
+        actions = {a.action for a in db.query(AuditLog).filter(AuditLog.lab_id == lab.id).all()}
+        assert {"lot.created", "vial.received", "reagent_order.received"} <= actions
+
+    def test_partial_delivery_keeps_order_open(self, client, db, lab, antibody, ordered, tech_headers):
+        res = _deliver(client, tech_headers, ordered, quantity=1, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.json()["status"] == "ordered"
+        assert res.json()["quantity_received"] == 1
+
+    def test_same_lot_number_reuses_the_lot(self, client, db, lab, antibody, ordered, tech_headers):
+        existing = _make_lot(db, lab, antibody, "LOT-001")
+        res = _deliver(client, tech_headers, ordered, quantity=2, lot_number=" LOT-001 ")
+        assert res.status_code == 200, res.text
+        assert db.query(Lot).filter(Lot.lab_id == lab.id, Lot.lot_number == "LOT-001").count() == 1
+        assert len(self._sealed_vials(db, existing.id)) == 2
+
+    def test_existing_lot_by_id(self, client, db, lab, antibody, ordered, tech_headers):
+        lot = _make_lot(db, lab, antibody)
+        res = _deliver(client, tech_headers, ordered, quantity=2, lot_id=str(lot.id))
+        assert res.status_code == 200, res.text
+        assert len(self._sealed_vials(db, lot.id)) == 2
+
+    def test_new_lot_needs_expiry_or_no_expiry_flag(self, client, db, lab, antibody, ordered, tech_headers):
+        res = _deliver(client, tech_headers, ordered, quantity=1, lot_number="NEW-1")
+        assert res.status_code == 400
+        assert db.query(Lot).filter(Lot.lot_number == "NEW-1").count() == 0
+        res = _deliver(client, tech_headers, ordered, quantity=1, lot_number="NEW-1", no_expiration_date=True)
+        assert res.status_code == 200, res.text
+
+    def test_needs_a_lot(self, client, ordered, tech_headers):
+        assert _deliver(client, tech_headers, ordered, quantity=1).status_code == 422
+
+    def test_capped_at_outstanding(self, client, db, lab, antibody, ordered, tech_headers):
+        res = _deliver(client, tech_headers, ordered, quantity=4, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.status_code == 400
+        assert db.query(Lot).filter(Lot.lot_number == "NEW-1").count() == 0
+
+    def test_failure_after_lot_creation_saves_nothing(self, client, db, lab, antibody, ordered, tech_headers):
+        res = _deliver(
+            client, tech_headers, ordered, quantity=1, lot_number="NEW-1", expiration_date="2027-06-30",
+            storage_unit_id=str(uuid.uuid4()),
+        )
+        assert res.status_code == 404
+        db.rollback()  # the real session is closed after the request, which rolls back
+        assert db.query(Lot).filter(Lot.lot_number == "NEW-1").count() == 0
+        db.refresh(ordered)
+        assert ordered.quantity_received == 0
+
+    def test_cannot_receive_unapproved_request(self, client, db, lab, tech, antibody, tech_headers):
+        order = _make_order(db, lab, tech, ReagentOrderStatus.REQUESTED, antibody_id=antibody.id)
+        res = _deliver(client, tech_headers, order, quantity=1, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.status_code == 400
+        assert db.query(Vial).count() == 0
+
+    def test_read_only_cannot_receive(self, client, db, lab, ordered):
+        viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        res = _deliver(client, _headers(viewer), ordered, quantity=1, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.status_code == 403
+        assert db.query(Vial).count() == 0
+
+    def test_other_labs_order_not_found(self, client, db, ordered, other_tech):
+        res = _deliver(client, _headers(other_tech), ordered, quantity=1, lot_number="NEW-1", expiration_date="2027-06-30")
+        assert res.status_code == 404
+        assert db.query(Vial).count() == 0
+
+    def test_other_labs_lot_refused(self, client, db, ordered, tech_headers, other_lab):
+        foreign_ab = Antibody(id=uuid.uuid4(), lab_id=other_lab.id, target="CD3", designation=Designation.RUO)
+        db.add(foreign_ab)
+        db.commit()
+        foreign_lot = _make_lot(db, other_lab, foreign_ab)
+        res = _deliver(client, tech_headers, ordered, quantity=1, lot_id=str(foreign_lot.id))
+        assert res.status_code == 404
+        assert db.query(Vial).count() == 0
+
+    def test_lot_of_another_antibody_refused(self, client, db, lab, ordered, tech_headers):
+        other_ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD8", designation=Designation.RUO)
+        db.add(other_ab)
+        db.commit()
+        res = _deliver(client, tech_headers, ordered, quantity=1, lot_id=str(_make_lot(db, lab, other_ab).id))
+        assert res.status_code == 400
+
+    def test_free_text_order_needs_and_links_an_antibody(self, client, db, lab, admin_user, antibody, tech_headers):
+        order = _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, quantity=1)
+        body = {"quantity": 1, "lot_number": "NEW-1", "expiration_date": "2027-06-30"}
+        assert _deliver(client, tech_headers, order, **body).status_code == 400
+        res = _deliver(client, tech_headers, order, antibody_id=str(antibody.id), **body)
+        assert res.status_code == 200, res.text
+        assert res.json()["antibody_id"] == str(antibody.id)
+
+    def test_free_text_order_refuses_other_labs_antibody(self, client, db, lab, admin_user, tech_headers, other_lab):
+        foreign_ab = Antibody(id=uuid.uuid4(), lab_id=other_lab.id, target="CD3", designation=Designation.RUO)
+        db.add(foreign_ab)
+        db.commit()
+        order = _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, quantity=1)
+        res = _deliver(
+            client, tech_headers, order, antibody_id=str(foreign_ab.id),
+            quantity=1, lot_number="NEW-1", expiration_date="2027-06-30",
+        )
+        assert res.status_code == 404
+        assert db.query(Lot).filter(Lot.lot_number == "NEW-1").count() == 0
