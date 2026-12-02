@@ -1022,6 +1022,10 @@ input.input-error {
   color: var(--warning-500);
 }
 
+.hint-danger {
+  color: var(--danger-500);
+}
+
 /* ── Setup Page ────────────────────────────────────────────────────── */
 
 .setup-step-context {

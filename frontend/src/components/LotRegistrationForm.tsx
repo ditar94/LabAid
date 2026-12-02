@@ -6,8 +6,39 @@
 
 import type { ReactNode } from "react";
 import type { StorageUnit } from "../api/types";
+import { useAuth } from "../context/AuthContext";
+import { todayISO } from "../utils/format";
 import BarcodeScannerButton from "./BarcodeScannerButton";
 import DatePicker from "./DatePicker";
+
+const DEFAULT_EXPIRY_WARN_DAYS = 30;
+
+/** Whole days from today to a YYYY-MM-DD date (negative once it has passed). */
+function daysFromToday(dateISO: string): number {
+  const ms = Date.parse(`${dateISO}T00:00:00Z`) - Date.parse(`${todayISO()}T00:00:00Z`);
+  return Math.round(ms / 86_400_000);
+}
+
+/**
+ * A warning for a lot that arrives already expired or inside the lab's
+ * expiry window, so it can be refused or queried with the vendor at the
+ * bench instead of being found on the dashboard later.
+ */
+function receivingExpiryWarning(expirationDate: string, warnDays: number): { text: string; className: string } | null {
+  if (!expirationDate) return null;
+  const days = daysFromToday(expirationDate);
+  if (days < 0) {
+    return {
+      text: "This lot has already expired. It won't count as stock, and opening it will need a confirmation.",
+      className: "hint-danger",
+    };
+  }
+  if (days <= warnDays) {
+    const when = days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`;
+    return { text: `Short-dated: this lot expires ${when}.`, className: "hint-warn" };
+  }
+  return null;
+}
 
 // ── Exported constants ───────────────────────────────────────────────────────
 
@@ -63,6 +94,10 @@ export default function LotRegistrationForm({
   onStorageChange,
 }: LotRegistrationFormProps) {
   const isInline = layout === "inline";
+  const { labSettings } = useAuth();
+  const expiryWarning = values.no_expiration_date
+    ? null
+    : receivingExpiryWarning(values.expiration_date, labSettings.expiry_warn_days ?? DEFAULT_EXPIRY_WARN_DAYS);
 
   // Helper: update a single field
   const set = (key: keyof LotFormValues, value: string) => {
@@ -94,6 +129,9 @@ export default function LotRegistrationForm({
         />
         No expiry printed
       </label>
+      {expiryWarning && (
+        <span className={`field-hint ${expiryWarning.className}`} role="status">{expiryWarning.text}</span>
+      )}
     </div>
   );
 

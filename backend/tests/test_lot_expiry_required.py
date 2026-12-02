@@ -65,6 +65,15 @@ class TestCreateLot:
         assert _created_note(db, uuid.UUID(res.json()["id"])) is None
 
 
+    def test_already_expired_lot_is_noted(self, client, db, tech, antibody):
+        expired = date.today() - timedelta(days=5)
+
+        res = _create_lot(client, tech, antibody, expiration_date=expired.isoformat())
+
+        assert res.status_code == 200, res.text
+        assert _created_note(db, uuid.UUID(res.json()["id"])) == f"Received already expired (expired {expired.isoformat()})"
+
+
 class TestLotRequest:
     def _submit(self, client, user, **fields):
         return client.post(
