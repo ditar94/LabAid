@@ -41,7 +41,8 @@ On mobile, the sidebar collapses behind a menu button. Tap the menu icon in the 
 Main sections available to all users:
 • Dashboard — Stats, alerts, and pending items at a glance
 • Scan / Search — Scan barcodes or search to perform actions on lots
-• Inventory — Browse all antibodies and lots
+• Reagents — Browse all antibodies, IVD kits and their lots
+• Supplies — Gloves, tips, tubes, buffers and other consumables (if enabled by an Admin)
 • Storage — Manage physical storage racks and vial locations (if enabled by an Admin)
 • Cocktails — Manage cocktail recipes and prepared lots (if enabled by an Admin)
 • Audit Log — Review every action taken in your lab
@@ -152,8 +153,8 @@ Shortcut options:
 • "Deplete All (N)" — Depletes every opened vial in the lot at once.
 • "Deplete Entire Lot (N)" — (Admin only) Depletes all vials, including sealed ones. Useful for discarding an entire shipment.
 
-You can also deplete vials from the Inventory page:
-1. Go to Inventory and expand the antibody.
+You can also deplete vials from the Reagents page:
+1. Go to Reagents and expand the antibody.
 2. Find the lot and click the Deplete button in the actions column.
 3. Choose "Deplete Opened" or "Deplete All."
 
@@ -219,12 +220,12 @@ This is a quick way to rearrange vials without leaving the Scan page. For bulk m
   },
   {
     id: "inventory-storage",
-    title: "Inventory & Storage",
+    title: "Reagents & Storage",
     articles: [
       {
         id: "browse-inventory",
-        title: "How to Browse and Search Inventory",
-        body: `Go to the Inventory page to see all antibodies and their lots.
+        title: "How to Browse and Search Reagents",
+        body: `Go to the Reagents page to see all antibodies and their lots.
 
 Browsing:
 • Toggle between Card view and List view using the buttons in the top right.
@@ -249,7 +250,7 @@ Viewing lots:
         title: "How to Create an Antibody",
         body: `You can create antibodies from two places.
 
-From the Inventory page:
+From the Reagents page:
 1. Click "+ New Antibody."
 2. Fill in the form:
    • Designation — RUO (Research Use Only), ASR (Analyte Specific Reagent), or IVD (In Vitro Diagnostic)
@@ -269,9 +270,9 @@ During lot registration:
       {
         id: "create-lot",
         title: "How to Create a Lot Manually",
-        body: `Besides scanning a barcode, you can create lots directly from the Inventory page.
+        body: `Besides scanning a barcode, you can create lots directly from the Reagents page.
 
-1. Go to Inventory and click on an antibody to expand it.
+1. Go to Reagents and click on an antibody to expand it.
 2. Click "+ New Lot" above the lot table.
 3. Fill in:
    • Lot Number
@@ -289,7 +290,7 @@ The lot is created and the specified number of sealed vials are immediately rece
         role: "supervisor",
         body: `New lots start with a "Pending" QC status. Supervisors and Admins can approve or fail QC.
 
-From the Inventory page:
+From the Reagents page:
 1. Expand the antibody and find the lot.
 2. Click the green checkmark (Approve) button in the lot's actions column.
 3. The lot's QC status changes to "Approved."
@@ -307,14 +308,14 @@ From the Scan page:
 • After looking up a lot, if it has a QC warning, an inline "Approve" button appears right next to the warning. Tap it to approve instantly.
 
 From the Dashboard:
-• The "Pending QC" card shows all lots awaiting approval. Click a lot to go to its antibody in Inventory.`,
+• The "Pending QC" card shows all lots awaiting approval. Click a lot to go to its antibody on the Reagents page.`,
       },
       {
         id: "upload-documents",
         title: "How to Upload Documents to a Lot",
         body: `You can attach documents (QC certificates, COAs, etc.) to any lot.
 
-1. Go to Inventory and expand the antibody.
+1. Go to Reagents and expand the antibody.
 2. Click the Documents button on the lot row.
 3. In the document modal, click "Choose File" and select your file.
 4. Enter an optional description.
@@ -331,7 +332,7 @@ QC documents are marked with a special badge and are used to satisfy the "QC Doc
         role: "supervisor",
         body: `Archiving hides fully used lots to keep your inventory clean.
 
-1. Go to Inventory and expand the antibody.
+1. Go to Reagents and expand the antibody.
 2. Find the lot and click the Archive button in the actions column.
 3. If the lot still has sealed vials, a warning appears. You can still proceed.
 4. Optionally enter an archive note explaining why.
@@ -346,7 +347,7 @@ To unarchive a lot, find it with "Show inactive" enabled and click the Unarchive
         title: "How to Edit Lot Details",
         body: `You can correct a lot's information after creation.
 
-1. Go to Inventory and expand the antibody.
+1. Go to Reagents and expand the antibody.
 2. Find the lot and click the Edit button in the actions column.
 3. You can change the lot number, vendor barcode, and expiration date.
 4. Save your changes.
@@ -365,7 +366,7 @@ From the Fluorochromes page:
 4. Choose the new color. The change is saved immediately and applies everywhere that fluorochrome appears.
 5. You can also add new fluorochromes from this page by clicking "+ New Fluorochrome."
 
-From the Inventory page (Card view):
+From the Reagents page (Card view):
 1. Find the antibody card whose fluorochrome color you want to change.
 2. Hover over the colored circle in the top-left corner of the card — a small pencil icon appears.
 3. Click the circle to open a color picker.
@@ -512,7 +513,7 @@ From the Orders page:
 
 Supervisors and lab admins can record an order as placed right away. Techs can too when the lab doesn't require approval; otherwise a tech's order waits for a supervisor or lab admin.
 
-Once an antibody has an open order, the Dashboard and Inventory show where it stands instead of asking you to reorder it again:
+Once an antibody has an open order, the Dashboard and Reagents page show where it stands instead of asking you to reorder it again:
 • Awaiting approval: a tech asked for it and a supervisor or lab admin still has to approve it. Nothing has been bought yet. (In labs that don't require approval this reads "Not ordered yet".)
 • Approved, not ordered yet: approved, but nobody has placed it with the vendor yet.
 • Ordered: placed with the vendor and on its way, with the expected arrival date when one was entered.
@@ -844,14 +845,14 @@ The log loads 100 entries at a time. Click "Load more" at the bottom to see olde
 
 Available reports:
 
-On-Hand Inventory — Every lot with vials left right now: expiration date, days left, QC status, whether it counts as usable stock, and where the sealed vials are stored. Filter by antibody.
+On-Hand Reagents — Every lot with vials left right now: expiration date, days left, QC status, whether it counts as usable stock, and where the sealed vials are stored. Filter by antibody.
 Lot Activity — Per-lot milestones: received date, QC approval, opened dates. Filter by antibody, lot, and date range.
 
 Usage by Lot — Consumption analytics per lot: vials received vs consumed, average usage rate per week, and lot status.
 
 Usage by Month — Monthly consumption trend: vials opened, active lots, and average usage rate per week for each month.
 
-Orders — Every reagent order with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by antibody, vendor, status (or all open orders) and requested date.
+Orders — Every order, reagents and supplies, with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by antibody, vendor, status (or all open orders) and requested date.
 
 Cocktail Lots — Cocktail lot traceability: recipe, source lots, preparation and expiration dates, QC status, and renewals. Filter by cocktail recipe.
 

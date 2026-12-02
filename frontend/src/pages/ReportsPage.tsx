@@ -57,7 +57,7 @@ const REPORT_CARDS: {
 }[] = [
   {
     type: "on-hand",
-    title: "On-Hand Inventory",
+    title: "On-Hand Reagents",
     description:
       "What's on the shelf now: every lot with vials left, its expiration date, QC status and storage location.",
     icon: Package,
@@ -104,7 +104,7 @@ const REPORT_CARDS: {
     type: "orders",
     title: "Orders",
     description:
-      "Every reagent order: who requested and placed it, PO and vendor order numbers, cost, delivery time, lots received and attached documents.",
+      "Every order, reagents and supplies: who requested and placed it, PO and vendor order numbers, cost, delivery time, lots received and attached documents.",
     icon: ShoppingCart,
     formats: ["csv", "pdf"],
     needsAntibody: true,

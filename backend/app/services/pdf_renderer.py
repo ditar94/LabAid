@@ -338,7 +338,7 @@ def render_on_hand_pdf(data: list[dict], lab_name: str,
         ("Status", 20), ("Sealed", 13), ("Opened", 13), ("Location", 65),
     ]
     return _render_grouped_table(
-        "On-Hand Inventory", lab_name, pulled_by, columns, data,
+        "On-Hand Reagents", lab_name, pulled_by, columns, data,
         lambda r: [
             r["lot_number"], r["expiration"], str(r["days_to_expiry"]), r["qc_status"],
             r["status"], str(r["sealed"]), str(r["opened"]), r["location"],
@@ -386,7 +386,7 @@ def render_antibody_count_sheet_pdf(data: list[dict], lab_name: str,
         ("Cells", 44), ("In LabAid", 16), ("Counted", 28),
     ]
     return _render_grouped_table(
-        "Antibody Count Sheet", lab_name, pulled_by, columns, data,
+        "Reagent Count Sheet", lab_name, pulled_by, columns, data,
         lambda r: [
             r["antibody"], r["lot_number"], r["expiration"], r["status"],
             r["cells"], str(r["in_labaid"]), "",

@@ -1,4 +1,4 @@
-/** Adding an antibody and a lot from the Inventory page. */
+/** Adding an antibody and a lot from the Reagents page. */
 import { test, expect, uniqueId } from "./fixtures";
 
 test("an antibody and a lot can be added and appear in inventory", async ({ labPage: page }) => {

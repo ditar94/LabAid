@@ -17,5 +17,5 @@ export async function downloadFile(path: string, fallbackName: string) {
 /** Download the printable antibody count sheet, with times in the browser's time zone. */
 export function downloadCountSheet() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return downloadFile(`/stock-count/sheet.pdf?tz=${encodeURIComponent(tz)}`, "AntibodyCountSheet.pdf");
+  return downloadFile(`/stock-count/sheet.pdf?tz=${encodeURIComponent(tz)}`, "ReagentCountSheet.pdf");
 }

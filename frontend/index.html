@@ -4,22 +4,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>LabAid — Flow Cytometry Inventory Management</title>
-  <meta name="description" content="Track reagents from receiving to depletion. Barcode scanning, expiration tracking, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta name="description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
   <link rel="canonical" href="https://labaid.io/" />
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="LabAid" />
   <meta property="og:title" content="LabAid — Flow Cytometry Inventory Management" />
-  <meta property="og:description" content="Track reagents from receiving to depletion. Barcode scanning, expiration tracking, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta property="og:description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
   <meta property="og:url" content="https://labaid.io/" />
-  <meta property="og:image" content="https://labaid.io/screenshots/inventory-overview.png" />
+  <meta property="og:image" content="https://labaid.io/screenshots/reagents.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="800" />
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="LabAid — Flow Cytometry Inventory Management" />
-  <meta name="twitter:description" content="Track reagents from receiving to depletion. Barcode scanning, expiration tracking, storage mapping, and complete audit trails — built for flow cytometry labs." />
-  <meta name="twitter:image" content="https://labaid.io/screenshots/inventory-overview.png" />
+  <meta name="twitter:description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta name="twitter:image" content="https://labaid.io/screenshots/reagents.png" />
   <!-- Structured Data -->
   <script type="application/ld+json">
   {
@@ -29,7 +29,7 @@
     "applicationCategory": "BusinessApplication",
     "operatingSystem": "Web",
     "url": "https://labaid.io",
-    "description": "Flow cytometry inventory management software. Track reagents from receiving to depletion with barcode scanning, expiration tracking, storage mapping, and complete audit trails.",
+    "description": "Flow cytometry inventory management software. Track reagents and lab supplies from receiving to depletion with barcode scanning, ordering, expiration tracking, storage mapping, and complete audit trails.",
     "offers": {
       "@type": "Offer",
       "price": "350",
@@ -497,6 +497,9 @@
     .feature-icon-cocktail { background: rgba(168, 85, 247, 0.08); color: #a855f7; }
     .feature-icon-qc { background: rgba(236, 72, 153, 0.08); color: #ec4899; }
     .feature-icon-audit { background: rgba(245, 158, 11, 0.08); color: #f59e0b; }
+    .feature-icon-supplies { background: rgba(20, 184, 166, 0.08); color: #14b8a6; }
+    .feature-icon-orders { background: rgba(239, 68, 68, 0.08); color: #ef4444; }
+    .feature-icon-count { background: rgba(14, 165, 233, 0.08); color: #0ea5e9; }
     .feature-card h3 {
       font-size: 1.15rem;
       font-weight: 700;
@@ -954,7 +957,7 @@
 
     <div class="hero-content">
       <h1>Inventory Management,<br><span>Simplified</span></h1>
-      <p class="hero-sub">Track reagents from receiving to depletion. Barcode scanning, lot &amp; QC tracking, storage mapping, and complete audit trails — built for flow cytometry labs.</p>
+      <p class="hero-sub">Track reagents and lab supplies from receiving to depletion. Barcode scanning, lot &amp; QC tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs.</p>
       <div class="hero-actions">
         <a href="/signup" class="btn-outline">Start Free Trial</a>
         <a href="/pricing" class="btn-outline">View Pricing</a>
@@ -968,8 +971,8 @@
     <div class="hero-preview">
       <div class="hero-preview-inner">
         <picture>
-          <source srcset="/screenshots/inventory-overview-640.webp 640w, /screenshots/inventory-overview-1280.webp 1280w, /screenshots/inventory-overview.webp 2560w" sizes="(max-width: 768px) 100vw, (max-width: 1300px) 100vw, 1200px" type="image/webp" />
-          <img src="/screenshots/inventory-overview.png" alt="LabAid inventory dashboard showing antibody cards with stock levels and status" width="2560" height="1800" fetchpriority="high" />
+          <source srcset="/screenshots/reagents-640.webp 640w, /screenshots/reagents-1280.webp 1280w, /screenshots/reagents.webp 2880w" sizes="(max-width: 768px) 100vw, (max-width: 1300px) 100vw, 1200px" type="image/webp" />
+          <img src="/screenshots/reagents.png" alt="LabAid Reagents page showing antibody and IVD kit cards with vials in stock, reorder levels and order status" width="2880" height="1800" fetchpriority="high" />
         </picture>
       </div>
     </div>
@@ -1005,7 +1008,7 @@
           <p>Scan to receive, open, or deplete vials instantly. Camera-based scanning works on any device — no dedicated hardware needed.</p>
         </div>
 
-        <!-- Inventory Tracking -->
+        <!-- Reagent Tracking -->
         <div class="feature-card reveal reveal-d2">
           <div class="feature-icon feature-icon-inventory">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1013,8 +1016,8 @@
               <path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
             </svg>
           </div>
-          <h3>Inventory Tracking</h3>
-          <p>Real-time lot and vial tracking with automatic expiration alerts. Oldest-first usage recommendations ensure nothing expires unused.</p>
+          <h3>Reagent Tracking</h3>
+          <p>Antibodies and IVD kits tracked by lot and vial, with expiration alerts and oldest-first usage suggestions so nothing expires unused.</p>
         </div>
 
         <!-- Storage Management -->
@@ -1062,6 +1065,43 @@
           <h3>Audit, Compliance, &amp; Analytics</h3>
           <p>Every action is logged in an immutable audit trail. View usage analytics reports, generate compliance exports, and maintain full traceability for inspections.</p>
         </div>
+
+        <!-- Supplies -->
+        <div class="feature-card reveal reveal-d1">
+          <div class="feature-icon feature-icon-supplies">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/>
+              <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/><path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/>
+              <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/>
+            </svg>
+          </div>
+          <h3>Lab Supplies</h3>
+          <p>Gloves, tips, tubes, buffers and QC beads in one list. Buy by the case, count by the box, track lots where it matters, and see what's running low.</p>
+        </div>
+
+        <!-- Ordering -->
+        <div class="feature-card reveal reveal-d2">
+          <div class="feature-icon feature-icon-orders">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/>
+              <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+            </svg>
+          </div>
+          <h3>Ordering &amp; Receiving</h3>
+          <p>Reagents and supplies that run low are flagged for ordering. Follow each order from approval to delivery, then receive it straight into stock.</p>
+        </div>
+
+        <!-- Shelf Counts -->
+        <div class="feature-card reveal reveal-d3">
+          <div class="feature-icon feature-icon-count">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>
+            </svg>
+          </div>
+          <h3>Shelf Counts</h3>
+          <p>Print a count sheet, walk the shelves, and enter what you found. Stock is corrected in one step, and every change is logged.</p>
+        </div>
       </div>
     </div>
   </section>
@@ -1076,21 +1116,34 @@
       <div class="slideshow-viewport" id="slideshow">
         <div class="slide active" data-slide="0">
           <picture>
-            <source srcset="/screenshots/inventory-overview-640.webp 640w, /screenshots/inventory-overview-1280.webp 1280w, /screenshots/inventory-overview.webp 2560w" sizes="(max-width: 768px) 100vw, (max-width: 1300px) 100vw, 1200px" type="image/webp" />
-            <img src="/screenshots/inventory-overview.png" alt="Inventory dashboard showing antibody cards with status badges, stock levels, and reorder alerts" width="2560" height="1800" loading="lazy" />
+            <source srcset="/screenshots/supplies.webp?v=2" type="image/webp" />
+            <img src="/screenshots/supplies.png?v=2" alt="Supplies page listing pipette tips, tubes, QC beads and buffers with stock in boxes, racks and bags and their reorder levels" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-              <path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
+              <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 13.5V8"/>
+              <path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/>
             </svg>
-            <span>Inventory Overview</span>
+            <span>Lab Supplies</span>
           </div>
         </div>
         <div class="slide" data-slide="1">
           <picture>
-            <source srcset="/screenshots/inventory.webp" type="image/webp" />
-            <img src="/screenshots/inventory.png" alt="Expanded antibody card showing per-lot tracking with QC status, expiration dates, and storage locations" width="2880" height="1800" loading="lazy" />
+            <source srcset="/screenshots/orders.webp?v=2" type="image/webp" />
+            <img src="/screenshots/orders.png?v=2" alt="Orders page with reagent and supply orders awaiting approval, ordered and backordered, each flagged when stock ran low" width="2880" height="1800" loading="lazy" />
+          </picture>
+          <div class="slide-caption">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/>
+              <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+            </svg>
+            <span>Ordering &amp; Receiving</span>
+          </div>
+        </div>
+        <div class="slide" data-slide="2">
+          <picture>
+            <source srcset="/screenshots/reagent-lots.webp?v=2" type="image/webp" />
+            <img src="/screenshots/reagent-lots.png?v=2" alt="Expanded antibody card showing each lot with QC status, received and expiration dates, and storage location" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1101,10 +1154,10 @@
             <span>Lot Tracking &amp; QC</span>
           </div>
         </div>
-        <div class="slide" data-slide="2">
+        <div class="slide" data-slide="3">
           <picture>
-            <source srcset="/screenshots/scan-search.webp" type="image/webp" />
-            <img src="/screenshots/scan-search.png" alt="Barcode scan result showing lot details and storage location on a visual grid" width="2880" height="2400" loading="lazy" />
+            <source srcset="/screenshots/scan-search.webp?v=2" type="image/webp" />
+            <img src="/screenshots/scan-search.png?v=2" alt="Barcode scan result showing the lot, its QC status, and where its vials sit in the fridge grid" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1115,10 +1168,10 @@
             <span>Barcode Scanning</span>
           </div>
         </div>
-        <div class="slide" data-slide="3">
+        <div class="slide" data-slide="4">
           <picture>
-            <source srcset="/screenshots/storage.webp" type="image/webp" />
-            <img src="/screenshots/storage.png" alt="Storage transfer mode with source and destination grids, selected vials highlighted" width="2880" height="1800" loading="lazy" />
+            <source srcset="/screenshots/storage.webp?v=2" type="image/webp" />
+            <img src="/screenshots/storage.png?v=2" alt="Moving vials between two fridges on their visual storage grids" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1127,10 +1180,10 @@
             <span>Storage Management</span>
           </div>
         </div>
-        <div class="slide" data-slide="4">
+        <div class="slide" data-slide="5">
           <picture>
-            <source srcset="/screenshots/reports.webp" type="image/webp" />
-            <img src="/screenshots/reports.png" alt="Compliance reports with lot activity preview showing per-lot milestones and QC dates" width="2880" height="1800" loading="lazy" />
+            <source srcset="/screenshots/reports.webp?v=2" type="image/webp" />
+            <img src="/screenshots/reports.png?v=2" alt="Compliance reports with a preview of the orders report" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1139,10 +1192,10 @@
             <span>Compliance Reports</span>
           </div>
         </div>
-        <div class="slide" data-slide="5">
+        <div class="slide" data-slide="6">
           <picture>
-            <source srcset="/screenshots/audit.webp" type="image/webp" />
-            <img src="/screenshots/audit.png" alt="Audit log showing timestamped entries with user actions and detailed notes" width="2880" height="1800" loading="lazy" />
+            <source srcset="/screenshots/audit.webp?v=2" type="image/webp" />
+            <img src="/screenshots/audit.png?v=2" alt="Audit log showing timestamped entries with user actions and detailed notes" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1151,10 +1204,10 @@
             <span>Audit Trail</span>
           </div>
         </div>
-        <div class="slide" data-slide="6">
+        <div class="slide" data-slide="7">
           <picture>
-            <source srcset="/screenshots/cocktail-tracking.webp" type="image/webp" />
-            <img src="/screenshots/cocktail-tracking.png" alt="Cocktail tracking page showing expanded T-Cell Panel recipe with active prepared lot" width="2264" height="1174" loading="lazy" />
+            <source srcset="/screenshots/cocktails.webp?v=2" type="image/webp" />
+            <img src="/screenshots/cocktails.png?v=2" alt="Cocktail tracking page showing a T-Cell Panel recipe with its active prepared lot" width="2880" height="1800" loading="lazy" />
           </picture>
           <div class="slide-caption">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1172,6 +1225,7 @@
         <button class="dot" data-dot="4" aria-label="Slide 5"></button>
         <button class="dot" data-dot="5" aria-label="Slide 6"></button>
         <button class="dot" data-dot="6" aria-label="Slide 7"></button>
+        <button class="dot" data-dot="7" aria-label="Slide 8"></button>
       </div>
     </div>
   </section>

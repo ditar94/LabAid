@@ -597,7 +597,7 @@ def audit_trail_pdf(
     )
 
 
-# ── On-Hand Inventory ────────────────────────────────────────────────────
+# ── On-Hand Reagents ────────────────────────────────────────────────────
 # A snapshot of what is on the shelf right now, so there is no date range.
 
 
@@ -625,7 +625,7 @@ def on_hand_csv(
 ):
     data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     csv_bytes = render_on_hand_csv(data, include_antibody=not antibody_id)
-    csv_bytes = _csv_with_metadata(csv_bytes, "On-Hand Inventory", _lab_name(db, current_user.lab_id), current_user.full_name, tz)
+    csv_bytes = _csv_with_metadata(csv_bytes, "On-Hand Reagents", _lab_name(db, current_user.lab_id), current_user.full_name, tz)
     return _file_response(csv_bytes, "text/csv", _on_hand_filename(_antibody_display(db, current_user.lab_id, antibody_id), "csv"))
 
 
