@@ -10,6 +10,7 @@ import EmptyState from "../components/EmptyState";
 import OrderActionModal, { type OrderActionKind } from "../components/OrderActionModal";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
+import { downloadFile } from "../utils/download";
 import { formatDate } from "../utils/format";
 import {
   ORDER_STATUS_BADGE,
@@ -77,17 +78,7 @@ export default function OrdersPage() {
 
   const downloadCsv = async (path: string, fallbackName: string) => {
     try {
-      const res = await api.get(path, { responseType: "blob" });
-      const match = (res.headers["content-disposition"] || "").match(/filename="?([^"]+)"?/);
-      const filename = match ? match[1] : fallbackName;
-      const url = URL.createObjectURL(res.data as Blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadFile(path, fallbackName);
     } catch {
       addToast("Download failed", "danger");
     }

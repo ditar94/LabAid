@@ -229,7 +229,8 @@ This is a quick way to rearrange vials without leaving the Scan page. For bulk m
 Browsing:
 • Toggle between Card view and List view using the buttons in the top right.
 • Each antibody shows its target, fluorochrome, designation, vendor, and catalog number.
-• Badges appear for No Stock / Reorder (red), Needs QC (yellow), Low Stock (red), Expiring Soon (yellow), or Expired (red).
+• Each card shows its usable sealed vials in large type, with "Reorder at" and the antibody's Low Stock Amount underneath, and an OK, Low or Out tag. Usable means approved or awaiting QC, and not expired or failed.
+• Badges appear for Reorder (red), Requested or On Order (blue), Needs QC (yellow), Expiring (yellow), or Expired Lot (red).
 
 Searching antibodies:
 • Use the Scan / Search page to search by target, fluorochrome, clone, vendor, or catalog number. Matching antibodies are shown as expandable cards.
