@@ -181,13 +181,15 @@ def receive_vials(
     return vials
 
 
-def _lot_override_notes(lot: Lot, *, force: bool, today: date) -> list[str]:
+def _lot_override_notes(lot: Lot, *, force: bool, qc_override_reason: str | None, today: date) -> list[str]:
     """Check that vials from ``lot`` may be opened and return the audit notes.
 
     A lot that failed QC is never usable, so it is refused with 409 even when
     ``force`` is set. A lot still pending QC, or one past its expiration
-    date, is refused with 409 unless the user confirmed (``force``). Each
-    confirmed exception is returned as a note for the vial's audit entry.
+    date, is refused with 409 unless the user confirmed (``force``). Opening
+    a pending lot also needs a typed reason (400 without one), since it
+    bypasses QC. Each confirmed exception is returned as a note for the
+    vial's audit entry.
     """
     if lot.qc_status == QCStatus.FAILED:
         raise HTTPException(
@@ -208,7 +210,13 @@ def _lot_override_notes(lot: Lot, *, force: bool, today: date) -> list[str]:
             )
     notes: list[str] = []
     if lot.qc_status != QCStatus.APPROVED:
-        notes.append(f"QC override: lot status was '{lot.qc_status.value}'")
+        reason = (qc_override_reason or "").strip()
+        if not reason:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Give a reason for opening lot {lot.lot_number} before it has passed QC.",
+            )
+        notes.append(f"QC override: lot status was '{lot.qc_status.value}'; reason: {reason}")
     if expired:
         notes.append(f"Expired lot override: lot expired {lot.expiration_date.isoformat()}")
     return notes
@@ -221,6 +229,7 @@ def open_vial(
     cell_id: UUID,
     user: User,
     force: bool = False,
+    qc_override_reason: str | None = None,
     skip_older_lot_note: str | None = None,
 ) -> Vial:
     """Open a sealed vial and take it out of storage.
@@ -228,7 +237,8 @@ def open_vial(
     ``cell_id`` must be the cell the vial is in. The user selects it on the
     grid, which guards against pulling the wrong tube. A lot that failed QC
     is always refused. A lot pending QC or past its expiration date is
-    refused with 409 unless ``force`` is set, and the override is recorded
+    refused with 409 unless ``force`` is set (a pending lot also needs
+    ``qc_override_reason``), and the override is recorded
     in the audit note, along with ``skip_older_lot_note`` when the user
     chose this lot over an older one. The open vial's expiry is the
     earlier of the antibody's open stability and the lot's expiration date,
@@ -253,7 +263,9 @@ def open_vial(
         )
 
     lot = db.query(Lot).filter(Lot.id == vial.lot_id).first()
-    override_notes = _lot_override_notes(lot, force=force, today=date.today())
+    override_notes = _lot_override_notes(
+        lot, force=force, qc_override_reason=qc_override_reason, today=date.today()
+    )
 
     before = snapshot_vial(vial, db=db)
 
@@ -486,6 +498,7 @@ def open_vials_bulk(
     cell_ids: list[UUID],
     user: User,
     force: bool = False,
+    qc_override_reason: str | None = None,
     skip_older_lot_note: str | None = None,
 ) -> list[Vial]:
     """Open multiple sealed vials by their cell IDs in a single transaction."""
@@ -524,7 +537,10 @@ def open_vials_bulk(
     lot_ids = {v.lot_id for v in vials}
     lots = {lot.id: lot for lot in db.query(Lot).filter(Lot.id.in_(lot_ids)).all()}
     today = date.today()
-    override_notes = {lot.id: _lot_override_notes(lot, force=force, today=today) for lot in lots.values()}
+    override_notes = {
+        lot.id: _lot_override_notes(lot, force=force, qc_override_reason=qc_override_reason, today=today)
+        for lot in lots.values()
+    }
 
     # Check lab setting
     lab = db.query(Lab).filter(Lab.id == user.lab_id).first()

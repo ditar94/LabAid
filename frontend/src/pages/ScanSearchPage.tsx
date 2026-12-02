@@ -1122,7 +1122,7 @@ export default function ScanSearchPage() {
                 This lot expired on {formatDate(`${result.lot.expiration_date}T00:00:00`)}. Opening a vial needs confirmation.
               </div>
             )}
-            {result.qc_warning && !canEdit && result.lot?.qc_status !== "failed" && <p className="qc-info-note">You can still open vials — you'll be asked to confirm the QC override.</p>}
+            {result.qc_warning && !canEdit && result.lot?.qc_status !== "failed" && <p className="qc-info-note">You can still open vials — you'll be asked for a reason for the QC override.</p>}
           </div>
 
           {/* Intent Menu */}

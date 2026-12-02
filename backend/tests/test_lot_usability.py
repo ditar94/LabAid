@@ -77,19 +77,19 @@ def _sealed_vial(db, lab, *, qc_status=QCStatus.APPROVED, expiration_date=None):
     return vial, cell, lot
 
 
-def _open(client, user, vial, cell, force=False):
+def _open(client, user, vial, cell, force=False, reason=None):
     return client.post(
         f"/api/vials/{vial.id}/open?force={str(force).lower()}",
         headers=_headers(user),
-        json={"cell_id": str(cell.id)},
+        json={"cell_id": str(cell.id), "qc_override_reason": reason},
     )
 
 
-def _bulk_open(client, user, cell, force=False):
+def _bulk_open(client, user, cell, force=False, reason=None):
     return client.post(
         "/api/vials/bulk-open",
         headers=_headers(user),
-        json={"cell_ids": [str(cell.id)], "force": force},
+        json={"cell_ids": [str(cell.id)], "force": force, "qc_override_reason": reason},
     )
 
 
@@ -120,14 +120,27 @@ class TestOpeningFailedLots:
 
 
 class TestOpeningPendingLots:
-    def test_pending_lot_needs_confirmation(self, client, db, lab, tech):
+    def test_pending_lot_needs_confirmation_and_reason(self, client, db, lab, tech):
         vial, cell, _ = _sealed_vial(db, lab, qc_status=QCStatus.PENDING)
 
         assert _open(client, tech, vial, cell).status_code == 409
+        assert _open(client, tech, vial, cell, force=True).status_code == 400
+        assert _open(client, tech, vial, cell, force=True, reason="   ").status_code == 400
+        db.expire_all()
+        assert db.get(Vial, vial.id).status == VialStatus.SEALED
 
-        res = _open(client, tech, vial, cell, force=True)
+        res = _open(client, tech, vial, cell, force=True, reason=" Lot-to-lot comparison run ")
         assert res.status_code == 200, res.text
-        assert "QC override" in _open_note(db, vial)
+        assert "QC override: lot status was 'pending'; reason: Lot-to-lot comparison run" in _open_note(db, vial)
+
+    def test_pending_lot_needs_reason_in_bulk_open(self, client, db, lab, tech):
+        vial, cell, _ = _sealed_vial(db, lab, qc_status=QCStatus.PENDING)
+
+        assert _bulk_open(client, tech, cell, force=True).status_code == 400
+
+        res = _bulk_open(client, tech, cell, force=True, reason="Titration")
+        assert res.status_code == 200, res.text
+        assert "reason: Titration" in _open_note(db, vial)
 
 
 class TestOpeningExpiredLots:
