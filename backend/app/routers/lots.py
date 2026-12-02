@@ -19,7 +19,12 @@ from app.services.audit import log_audit, snapshot_lot
 from app.services import order_service
 from app.services.object_storage import object_storage
 from app.services.order_email import send_order_emails
-from app.services.vial_service import deplete_all_opened, deplete_all_lot
+from app.services.vial_service import (
+    NO_EXPIRATION_NOTE,
+    deplete_all_opened,
+    deplete_all_lot,
+    require_expiration_date,
+)
 from app.services.vendor_catalog_service import (
     update_shared_catalog_from_catalog_number,
     update_shared_catalog_from_gtin,
@@ -194,9 +199,12 @@ def create_lot(
     )
     if not ab:
         raise HTTPException(status_code=404, detail="Antibody not found")
+    require_expiration_date(body.expiration_date, body.no_expiration_date)
 
     # Create the lot (exclude barcode metadata fields from model_dump)
-    lot_data = body.model_dump(exclude={"barcode_format", "barcode_gtin", "barcode_vendor", "barcode_catalog_number"})
+    lot_data = body.model_dump(exclude={
+        "no_expiration_date", "barcode_format", "barcode_gtin", "barcode_vendor", "barcode_catalog_number",
+    })
     lot = Lot(lab_id=target_lab_id, **lot_data)
     db.add(lot)
     db.flush()
@@ -230,6 +238,7 @@ def create_lot(
         entity_type="lot",
         entity_id=lot.id,
         after_state=snapshot_lot(lot),
+        note=NO_EXPIRATION_NOTE if body.no_expiration_date and not body.expiration_date else None,
     )
 
     db.commit()

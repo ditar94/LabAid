@@ -88,6 +88,7 @@ export default function ScanSearchPage() {
     lot_number: "",
     vendor_barcode: "",
     expiration_date: "",
+    no_expiration_date: false,
     quantity: "1",
     storage_unit_id: "",
   });
@@ -615,6 +616,7 @@ export default function ScanSearchPage() {
           barcode: scannedBarcode,
           lot_number: regForm.lot_number || null,
           expiration_date: regForm.expiration_date || null,
+          no_expiration_date: regForm.no_expiration_date,
           quantity,
           storage_unit_id: regForm.storage_unit_id || null,
           gs1_ai: enrichResult?.all_ais || null,
@@ -727,6 +729,7 @@ export default function ScanSearchPage() {
         lot_number: regForm.lot_number,
         vendor_barcode: regForm.vendor_barcode.trim() || scannedBarcode,
         expiration_date: regForm.expiration_date || null,
+        no_expiration_date: regForm.no_expiration_date,
         gs1_ai: enrichResult?.all_ais || null,
         // Barcode metadata for shared catalog updates
         barcode_format: enrichResult?.format || null,
@@ -1017,6 +1020,7 @@ export default function ScanSearchPage() {
                 lot_number: regForm.lot_number,
                 vendor_barcode: regForm.vendor_barcode,
                 expiration_date: regForm.expiration_date,
+                no_expiration_date: regForm.no_expiration_date,
                 quantity: regForm.quantity,
                 storage_unit_id: regForm.storage_unit_id,
               }}

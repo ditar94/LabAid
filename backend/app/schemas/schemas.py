@@ -317,6 +317,8 @@ class LotCreate(BaseModel):
     lot_number: str
     vendor_barcode: str | None = None
     expiration_date: date | None = None
+    # Set when the vial has no expiration date printed; otherwise expiration_date is required.
+    no_expiration_date: bool = False
     gs1_ai: dict | None = None
     # Barcode enrichment metadata for shared catalog updates
     barcode_format: str | None = None  # "gs1" or "sysmex"
@@ -769,6 +771,7 @@ class LotRequestCreate(BaseModel):
     barcode: str
     lot_number: str | None = None
     expiration_date: date | None = None
+    no_expiration_date: bool = False
     quantity: int
     storage_unit_id: UUID | None = None
     gs1_ai: dict | None = None

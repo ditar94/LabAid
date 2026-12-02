@@ -1,0 +1,90 @@
+"""A new lot needs an expiration date unless the user says none is printed.
+
+A lot with no date never expires in LabAid, so it would keep counting as
+usable stock forever. Leaving the date blank must be a deliberate choice,
+and the audit entry records it.
+"""
+
+import uuid
+from datetime import date, timedelta
+
+import pytest
+
+from app.models.models import Antibody, AuditLog, Lot, LotRequest, UserRole
+from tests.test_orders import _headers, _make_user
+
+
+@pytest.fixture()
+def tech(db, lab):
+    return _make_user(db, lab, UserRole.TECH, "tech@test.com")
+
+
+@pytest.fixture()
+def antibody(db, lab):
+    ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD19", fluorochrome="PE")
+    db.add(ab)
+    db.commit()
+    return ab
+
+
+def _create_lot(client, user, antibody, **fields):
+    return client.post(
+        "/api/lots/",
+        headers=_headers(user),
+        json={"antibody_id": str(antibody.id), "lot_number": "L-100", **fields},
+    )
+
+
+def _created_note(db, lot_id):
+    entry = db.query(AuditLog).filter(AuditLog.action == "lot.created", AuditLog.entity_id == lot_id).one()
+    return entry.note
+
+
+class TestCreateLot:
+    def test_blank_expiry_refused(self, client, db, tech, antibody):
+        res = _create_lot(client, tech, antibody)
+
+        assert res.status_code == 400
+        assert "No expiry printed" in res.json()["detail"]
+        assert db.query(Lot).filter(Lot.antibody_id == antibody.id).count() == 0
+
+    def test_no_expiry_printed_allowed_and_audited(self, client, db, tech, antibody):
+        res = _create_lot(client, tech, antibody, no_expiration_date=True)
+
+        assert res.status_code == 200, res.text
+        assert res.json()["expiration_date"] is None
+        assert _created_note(db, uuid.UUID(res.json()["id"])) == "No expiration date printed on the vial"
+
+    def test_dated_lot_has_no_note(self, client, db, tech, antibody):
+        expires = date.today() + timedelta(days=200)
+
+        res = _create_lot(client, tech, antibody, expiration_date=expires.isoformat())
+
+        assert res.status_code == 200, res.text
+        assert res.json()["expiration_date"] == expires.isoformat()
+        assert _created_note(db, uuid.UUID(res.json()["id"])) is None
+
+
+class TestLotRequest:
+    def _submit(self, client, user, **fields):
+        return client.post(
+            "/api/lot-requests/",
+            headers=_headers(user),
+            json={
+                "barcode": "0101234567890128",
+                "lot_number": "L-200",
+                "quantity": 2,
+                "proposed_antibody": {"target": "CD20", "fluorochrome": "FITC"},
+                **fields,
+            },
+        )
+
+    def test_blank_expiry_refused(self, client, db, lab, tech):
+        assert self._submit(client, tech).status_code == 400
+        assert db.query(LotRequest).filter(LotRequest.lab_id == lab.id).count() == 0
+
+    def test_no_expiry_printed_allowed(self, client, db, lab, tech):
+        res = self._submit(client, tech, no_expiration_date=True)
+
+        assert res.status_code == 200, res.text
+        assert db.query(LotRequest).filter(LotRequest.lab_id == lab.id).count() == 1
