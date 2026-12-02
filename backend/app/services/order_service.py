@@ -1,9 +1,9 @@
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import (
@@ -472,8 +472,23 @@ def antibody_ids_for_lots(db: Session, lab_id: UUID, lot_ids) -> set[UUID]:
     return {r.antibody_id for r in rows}
 
 
+def usable_lot_filters(today: date) -> tuple:
+    """Filters for lots whose sealed vials count as usable stock.
+
+    A lot counts while it is not archived, has not failed QC (pending lots
+    count, since they are normally approved), and has not passed its
+    expiration date. The low-stock endpoint, the inventory and dashboard
+    badges and the reorder flag all use this rule, so they agree.
+    """
+    return (
+        Lot.is_archived.is_(False),
+        Lot.qc_status.in_((QCStatus.PENDING, QCStatus.APPROVED)),
+        or_(Lot.expiration_date.is_(None), Lot.expiration_date >= today),
+    )
+
+
 def _sealed_stock(db: Session, ab: Antibody) -> int:
-    """Sealed vials in active lots that are approved or still in QC.
+    """Usable sealed vials of an antibody (see ``usable_lot_filters``).
 
     This is the count the dashboard's red "Reorder" badge compares with the
     reorder point (low_stock_threshold), so a request is flagged exactly
@@ -485,15 +500,14 @@ def _sealed_stock(db: Session, ab: Antibody) -> int:
         .filter(
             Lot.lab_id == ab.lab_id,
             Lot.antibody_id == ab.id,
-            Lot.is_archived.is_(False),
-            Lot.qc_status.in_((QCStatus.PENDING, QCStatus.APPROVED)),
+            *usable_lot_filters(date.today()),
             Vial.status == VialStatus.SEALED,
         )
         .scalar()
     )
 
 
-def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
+def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = None) -> list[OrderEmail]:
     """Add an order request for each antibody whose sealed stock fell below its reorder point.
 
     Nothing goes to a vendor: the request shows on the Orders page as
@@ -511,7 +525,8 @@ def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
     reorder point. Approvers can edit it before approving. It follows the
     lab's approval setting like any other request, is recorded in the audit
     log as reagent_order.flagged_low_stock under the user whose action triggered
-    it, and commits. Returns the emails for approvers, for the caller to send
+    it (``source`` is added to the note when something other than that user's
+    action did), and commits. Returns the emails for approvers, for the caller to send
     after the response.
 
     The user's own action has already been saved by then, so a failure here
@@ -519,14 +534,14 @@ def flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
     flag work is rolled back, and no emails are returned.
     """
     try:
-        return _flag_low_stock(db, user, antibody_ids)
+        return _flag_low_stock(db, user, antibody_ids, source)
     except Exception:
         db.rollback()
         logger.exception("Low stock flagging failed for lab %s", user.lab_id)
         return []
 
 
-def _flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
+def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -> list[OrderEmail]:
     ids = set(antibody_ids)
     if not ids:
         return []
@@ -574,7 +589,8 @@ def _flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
         db.flush()
         _audit(
             db, user, order, "reagent_order.flagged_low_stock", None,
-            f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}",
+            f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}"
+            + (f" ({source})" if source else ""),
         )
         if not approval_required:
             _approve(db, user, order, note="Auto-approved")
@@ -596,6 +612,62 @@ def _flag_low_stock(db: Session, user: User, antibody_ids) -> list[OrderEmail]:
         for order, ab, in_stock in created
         for u in approvers
     ]
+
+
+def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
+    """Run the reorder flag for antibodies whose stock just dropped through expiry.
+
+    Stock also drops without anyone acting: a lot passing its expiration
+    date stops counting overnight. The scheduled job calls this so those
+    drops still create order requests. Only antibodies with a lot that
+    expired in the last two days are checked (two, so one missed run is
+    caught), and an antibody with any order created since the start of
+    yesterday is skipped. Without those limits a request a supervisor
+    rejected, or an antibody deliberately left low, would be re-requested
+    and re-emailed every hour.
+
+    Each request is recorded under the lab's longest-serving active admin,
+    marked as coming from the scheduled check. Suspended labs, labs whose
+    trial has ended (both read-only) and labs with no active admin are
+    skipped. Returns the approver emails for the caller to send.
+    """
+    emails: list[OrderEmail] = []
+    now = datetime.now(timezone.utc)
+    today = date.today()
+    recent_orders_since = datetime.combine(today - timedelta(days=1), time.min, tzinfo=timezone.utc)
+    labs = db.query(Lab).filter(Lab.is_active.is_(True), Lab.is_demo.is_(False), Lab.deleted_at.is_(None)).all()
+    for lab in labs:
+        trial_end = lab.trial_ends_at
+        if trial_end and trial_end.tzinfo is None:
+            trial_end = trial_end.replace(tzinfo=timezone.utc)  # SQLite drops the timezone
+        if lab.billing_status == "trial" and trial_end and trial_end < now:
+            continue
+        admin = (
+            db.query(User)
+            .filter(User.lab_id == lab.id, User.is_active.is_(True), User.role == UserRole.LAB_ADMIN)
+            .order_by(User.created_at, User.id)
+            .first()
+        )
+        if not admin:
+            continue
+        recently_ordered = select(ReagentOrder.antibody_id).where(
+            ReagentOrder.lab_id == lab.id,
+            ReagentOrder.antibody_id.isnot(None),
+            ReagentOrder.created_at >= recent_orders_since,
+        )
+        antibody_ids = [
+            ab_id for (ab_id,) in db.query(Antibody.id).distinct().join(Lot, Lot.antibody_id == Antibody.id).filter(
+                Antibody.lab_id == lab.id,
+                Antibody.is_active.is_(True),
+                Antibody.low_stock_threshold.isnot(None),
+                Lot.lab_id == lab.id,
+                Lot.expiration_date >= today - timedelta(days=2),
+                Lot.expiration_date < today,
+                Antibody.id.not_in(recently_ordered),
+            )
+        ]
+        emails += flag_low_stock(db, admin, antibody_ids, source="scheduled stock check")
+    return emails
 
 
 def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:

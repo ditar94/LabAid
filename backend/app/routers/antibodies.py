@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +22,7 @@ from app.schemas.schemas import (
 from app.services.audit import log_audit, snapshot_antibody
 from app.services.barcode_parser import normalize_for_matching, normalize_target
 from app.services.fluorochrome_catalog import normalize_fluorochrome
+from app.services.order_service import usable_lot_filters
 from app.services.vendor_catalog_names import normalize_vendor
 
 router = APIRouter(prefix="/api/antibodies", tags=["antibodies"])
@@ -414,7 +416,8 @@ def get_low_stock_antibodies(
 
     from app.models.models import QCStatus as QCS
 
-    # Total sealed vials from non-archived, non-failed lots (pending QC + approved)
+    # Usable sealed vials: non-archived, non-failed, unexpired lots (pending QC + approved)
+    usable = usable_lot_filters(date.today())
     total_vials_subquery = (
         db.query(
             Lot.antibody_id,
@@ -423,15 +426,14 @@ def get_low_stock_antibodies(
         .join(Vial, Lot.id == Vial.lot_id)
         .filter(
             Lot.lab_id == target_lab_id,
-            Lot.is_archived.is_(False),
-            Lot.qc_status.in_([QCS.PENDING, QCS.APPROVED]),
+            *usable,
             Vial.status == VialStatus.SEALED,
         )
         .group_by(Lot.antibody_id)
         .subquery()
     )
 
-    # Approved lots' sealed vials only
+    # Approved lots' usable sealed vials only
     approved_vials_subquery = (
         db.query(
             Lot.antibody_id,
@@ -440,7 +442,7 @@ def get_low_stock_antibodies(
         .join(Vial, Lot.id == Vial.lot_id)
         .filter(
             Lot.lab_id == target_lab_id,
-            Lot.is_archived.is_(False),
+            *usable,
             Lot.qc_status == QCS.APPROVED,
             Vial.status == VialStatus.SEALED,
         )

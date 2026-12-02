@@ -1,6 +1,15 @@
 import type { Lot } from "../api/types";
 import type { ActionMenuItem } from "../components/ActionMenu";
 
+/**
+ * Whether a lot's sealed vials count as usable stock: not archived, not
+ * failed QC and not expired. Mirrors the backend's usable_lot_filters, which
+ * decides when an order request is flagged. `today` is YYYY-MM-DD.
+ */
+export function isUsableStockLot(lot: Lot, today: string): boolean {
+  return !lot.is_archived && lot.qc_status !== "failed" && !(lot.expiration_date && lot.expiration_date < today);
+}
+
 export function isLotInactive(lot: Lot): boolean {
   return lot.is_archived || ((lot.vial_counts?.sealed ?? 0) + (lot.vial_counts?.opened ?? 0) === 0);
 }

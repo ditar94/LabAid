@@ -397,7 +397,7 @@ export default function AntibodyForm({
               />,
               {
                 optional: true,
-                info: "When the amount of sealed vials (approved and not approved) goes below this amount, an alert for reorder is triggered.",
+                info: "When usable sealed vials (approved or awaiting QC, not expired) drop below this amount, LabAid flags the antibody for reorder and creates an order request.",
               }
             ),
             field("Min Approved Stock",
@@ -410,7 +410,7 @@ export default function AntibodyForm({
               />,
               {
                 optional: true,
-                info: "When the amount of QC-approved sealed vials goes below this amount, an alert is triggered.",
+                info: "When QC-approved, unexpired sealed vials drop below this amount, an alert is triggered.",
               }
             )
           )}
