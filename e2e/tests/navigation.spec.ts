@@ -21,12 +21,19 @@ test("a sidebar click registers at once while the page's code is still downloadi
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
+  // On phones the sidebar sits behind the menu button and closes after a tap.
+  const menuButton = page.getByRole("button", { name: "Open menu" });
+  const isPhone = await menuButton.isVisible();
+  if (isPhone) await menuButton.click();
+
   const reagents = page.getByRole("link", { name: "Reagents" });
   await reagents.click();
   await expect(page).toHaveURL(/\/inventory$/, { timeout: 2_000 });
   await expect(reagents).toHaveClass(/active/, { timeout: 2_000 });
   await expect(page.getByRole("status").filter({ hasText: "Loading" })).toBeVisible({ timeout: 2_000 });
+
   // The sidebar stays usable while the page loads.
+  if (isPhone) await menuButton.click();
   await expect(page.getByRole("link", { name: "Orders" })).toBeVisible();
 
   release();
