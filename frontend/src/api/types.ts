@@ -42,6 +42,7 @@ export interface LabSettings {
   deletion_requested_at?: string | null;
   order_approval_required?: boolean;
   flag_low_stock?: boolean;
+  daily_alert_email?: boolean;
   supplies_enabled?: boolean;
 }
 

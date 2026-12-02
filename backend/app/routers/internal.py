@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.models import StripeEvent
 from app.routers.demo import _run_expire_stale
+from app.services.alert_digest_service import build_alert_digests
 from app.services.order_email import send_order_emails
 from app.services.order_service import flag_low_stock_all_labs
 
@@ -67,6 +68,29 @@ def flag_low_stock_job(request: Request, db: Session = Depends(get_db)):
     emails = flag_low_stock_all_labs(db)
     send_order_emails(emails)
     logger.info("Low stock sweep: %d approver emails", len(emails))
+    return {"emails": len(emails)}
+
+
+# The hourly cron calls alert-digest every hour; only this hour's run sends,
+# so the digest lands in the US morning (6 AM Eastern) without its own billed cron.
+ALERT_DIGEST_HOUR_UTC = 11
+
+
+@router.post("/alert-digest", status_code=200)
+def alert_digest(request: Request, db: Session = Depends(get_db)):
+    """Email each lab's supervisors the lots that are expiring soon or waiting for QC.
+
+    Sends only during ALERT_DIGEST_HOUR_UTC. Lots are stamped as reported
+    before the emails go out, so a rerun sends nothing new, and a missed day
+    is caught up by the next one.
+    """
+    _verify_internal_caller(request)
+    if datetime.now(timezone.utc).hour != ALERT_DIGEST_HOUR_UTC:
+        return {"emails": 0, "skipped": "not the digest hour"}
+    emails = build_alert_digests(db)
+    db.commit()
+    send_order_emails(emails)
+    logger.info("Alert digest: %d emails", len(emails))
     return {"emails": len(emails)}
 
 

@@ -279,6 +279,9 @@ class Lot(Base):
     is_archived = Column(Boolean, default=False, nullable=False, server_default="false")
     archive_note = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # When the daily alert digest last reported this lot, so each lot is listed once.
+    expiry_alert_sent_at = Column(DateTime(timezone=True), nullable=True)
+    qc_alert_sent_at = Column(DateTime(timezone=True), nullable=True)
 
     antibody = relationship("Antibody", back_populates="lots")
     vials = relationship("Vial", back_populates="lot")

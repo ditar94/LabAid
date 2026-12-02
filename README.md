@@ -191,8 +191,8 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 > Scheduled alerts via a Render cron job + daily digest endpoint. Uses existing Resend integration.
 
 - [x] Low stock alerts — an order request is created and supervisors are emailed when usable stock drops below the reorder point (also checked hourly for expiry)
-- [ ] Expiring reagent alerts — daily digest of lots expiring within configurable window
-- [ ] QC pending alerts — notify supervisors of lots awaiting QC approval
+- [x] Expiring reagent alerts — daily digest of lots expiring within configurable window
+- [x] QC pending alerts — notify supervisors of lots awaiting QC approval
 
 ### Pending: Demo Environment
 

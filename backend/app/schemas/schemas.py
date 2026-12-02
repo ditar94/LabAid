@@ -184,6 +184,7 @@ class LabSettingsUpdate(BaseModel):
     billing_url: str | None = None
     order_approval_required: bool | None = None
     flag_low_stock: bool | None = None
+    daily_alert_email: bool | None = None
     supplies_enabled: bool | None = None
 
 

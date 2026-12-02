@@ -935,6 +935,14 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
     ]
 
 
+def trial_has_ended(lab: Lab, now: datetime) -> bool:
+    """Whether the lab is on a trial that has run out, which leaves it read-only."""
+    trial_end = lab.trial_ends_at
+    if trial_end and trial_end.tzinfo is None:
+        trial_end = trial_end.replace(tzinfo=timezone.utc)  # SQLite drops the timezone
+    return lab.billing_status == "trial" and bool(trial_end) and trial_end < now
+
+
 def flag_low_supplies(db: Session, user: User, supply_ids, source: str | None = None) -> list[OrderEmail]:
     """Add an order request for each supply whose usable stock fell below its reorder level.
 
@@ -1059,10 +1067,7 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
     recent_orders_since = datetime.combine(today - timedelta(days=1), time.min, tzinfo=timezone.utc)
     labs = db.query(Lab).filter(Lab.is_active.is_(True), Lab.deleted_at.is_(None)).all()
     for lab in labs:
-        trial_end = lab.trial_ends_at
-        if trial_end and trial_end.tzinfo is None:
-            trial_end = trial_end.replace(tzinfo=timezone.utc)  # SQLite drops the timezone
-        if lab.billing_status == "trial" and trial_end and trial_end < now:
+        if trial_has_ended(lab, now):
             continue
         admin = (
             db.query(User)

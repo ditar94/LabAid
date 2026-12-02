@@ -130,6 +130,19 @@ export default function SettingsPage() {
 
       <div className="setting-row">
         <div className="setting-label">
+          <div className="setting-title">Daily alert email</div>
+          <div className="setting-desc">Each morning, email supervisors and admins the lots that entered the expiry warning window or are waiting for QC. Each lot is listed once.</div>
+        </div>
+        <ToggleSwitch
+          checked={labSettings.daily_alert_email ?? true}
+          onChange={() => updateSetting({
+            daily_alert_email: !(labSettings.daily_alert_email ?? true),
+          })}
+        />
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
           <div className="setting-title">Storage tracking</div>
           <div className="setting-desc">Track physical storage locations with grids and containers</div>
         </div>
