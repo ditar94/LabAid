@@ -459,16 +459,16 @@ You can also start an order yourself, in two ways.
 
 From the Dashboard:
 1. Open the Low Stock list.
-2. Click "Reorder" next to the antibody. The vendor, catalog number and a suggested quantity (enough to reach the reorder point) are filled in for you.
-3. Adjust the quantity if needed and click "Request Order."
+2. Click "Reorder" next to the antibody. The vendor, catalog number and quantity (its Order Quantity, or enough to reach the reorder point) are filled in for you.
+3. Adjust the quantity if needed. If you've placed it with the vendor, add the PO and expected date and click "Save Order"; otherwise choose "Not yet" and click "Request Order."
 
 From the Orders page:
 1. Click "+ New Order."
-2. Choose an antibody, or tick "Item is not in inventory yet" and type a name to order something new, such as tubes or beads.
+2. Choose a reagent. For one your lab doesn't stock yet, click "+ New reagent" and fill in its details: it's added to inventory along with the order, with its own low-stock settings, so it can be scanned and received like any other.
 3. Enter the quantity, and optionally the unit price, cost center and a note.
-4. Click "Request Order."
+4. If you already placed the order with the vendor, choose "Yes, I placed it" and add the PO number and expected delivery date, then click "Save Order." Otherwise choose "Not yet" and click "Request Order."
 
-If your lab requires order approval, the order waits for a supervisor or lab admin. Orders placed by supervisors and lab admins are approved right away.
+Supervisors and lab admins can record an order as placed right away. Techs can too when the lab doesn't require approval; otherwise a tech's order waits for a supervisor or lab admin.
 
 Once an antibody has an open order, the Dashboard and Inventory show "Requested" or "On Order" instead of asking you to reorder it again.`,
       },
@@ -479,8 +479,8 @@ Once an antibody has an open order, the Dashboard and Inventory show "Requested"
         body: `The Orders link in the sidebar shows a count of requests waiting for approval.
 
 1. Go to the Orders page. The Open tab lists every order that isn't finished.
-2. For a new request, click "Approve" or "Reject." Rejecting asks for a short reason, which the requester can see.
-3. After you place the order with the vendor, click "Mark ordered." You can add the PO number, the vendor's order number and the expected delivery date.
+2. For a new request, click "Approve" or "Reject." Rejecting asks for a short reason, which the requester can see. If you're placing it yourself, skip "Approve" and click "Mark ordered": that approves and records it in one step.
+3. "Mark ordered" takes the PO number, the vendor's order number and the expected delivery date. You can also click it from the low-stock list on the Dashboard.
 4. If the vendor reports a delay, click "Backordered" and enter the new expected date. Click "Back in stock" when the vendor ships it.`,
       },
       {
