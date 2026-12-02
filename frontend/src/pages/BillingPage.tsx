@@ -5,7 +5,7 @@ import { CreditCard, Calendar, Mail, Clock, Check, ShieldCheck, ExternalLink, Al
 import api from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
-import { ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
+import { ENTERPRISE_FEATURES, ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
 
 const PaymentChoiceModal = lazy(() => import("../components/PaymentChoiceModal"));
 const EnterpriseUpgradeModal = lazy(() => import("../components/EnterpriseUpgradeModal"));
@@ -174,13 +174,7 @@ export default function BillingPage() {
     "Email support",
   ];
 
-  const enterpriseFeatures = [
-    "Everything in Standard",
-    "SSO / SAML authentication",
-    "Dedicated onboarding",
-    "Priority support",
-    "Custom integrations",
-  ];
+  const enterpriseFeatures = ENTERPRISE_FEATURES;
 
   const features = isEnterprise ? enterpriseFeatures : standardFeatures;
 

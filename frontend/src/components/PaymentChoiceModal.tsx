@@ -3,7 +3,7 @@ import { CreditCard, FileText, ArrowLeft, Check } from "lucide-react";
 import { Modal } from "./Modal";
 import { useAuth } from "../context/AuthContext";
 import api from "../api/client";
-import { type BillingInterval, ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
+import { type BillingInterval, ENTERPRISE_FEATURES, ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
 
 type PlanTier = "standard" | "enterprise";
 type ModalStep = "tier" | "choice" | "invoice-details";
@@ -32,13 +32,7 @@ const PLAN_INFO: Record<PlanTier, { name: string; yearly: number; features: stri
   enterprise: {
     name: "LabAid Enterprise",
     yearly: ENTERPRISE_YEARLY,
-    features: [
-      "Everything in Standard",
-      "SSO / SAML authentication",
-      "Dedicated onboarding",
-      "Priority support",
-      "Custom integrations",
-    ],
+    features: ENTERPRISE_FEATURES,
   },
 };
 
