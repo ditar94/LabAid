@@ -126,7 +126,7 @@ export default function InventoryPage() {
   const [drilldownStockLoading, setDrilldownStockLoading] = useState(false);
   const [lotFormAvailableSlots, setLotFormAvailableSlots] = useState<number | null>(null);
   const [editLot, setEditLot] = useState<Lot | null>(null);
-  const [editLotForm, setEditLotForm] = useState({ lot_number: "", vendor_barcode: "", expiration_date: "" });
+  const [editLotForm, setEditLotForm] = useState({ lot_number: "", vendor_barcode: "", expiration_date: "", reason: "" });
   const [editLotLoading, setEditLotLoading] = useState(false);
 
   const [abForm, setAbForm] = useState(EMPTY_AB_FORM);
@@ -629,9 +629,19 @@ export default function InventoryPage() {
       lot_number: lot.lot_number,
       vendor_barcode: lot.vendor_barcode || "",
       expiration_date: lot.expiration_date || "",
+      reason: "",
     });
     setEditLot(lot);
   };
+
+  // After QC approval the lot number and expiry are locked for techs, and a
+  // supervisor changing them must say why (the server enforces both).
+  const editLotApproved = editLot?.qc_status === "approved";
+  const editLotIdentityLocked = editLotApproved && !canEdit;
+  const editLotNeedsReason = editLotApproved && canEdit && !!editLot && (
+    editLotForm.lot_number !== editLot.lot_number ||
+    editLotForm.expiration_date !== (editLot.expiration_date || "")
+  );
 
   const handleEditLot = async (e: FormEvent) => {
     e.preventDefault();
@@ -643,6 +653,7 @@ export default function InventoryPage() {
         lot_number: editLotForm.lot_number,
         vendor_barcode: editLotForm.vendor_barcode || null,
         expiration_date: editLotForm.expiration_date || null,
+        reason: editLotNeedsReason ? editLotForm.reason.trim() : null,
       });
       setMessage("Lot updated.");
       setEditLot(null);
@@ -1453,6 +1464,7 @@ export default function InventoryPage() {
                   value={editLotForm.lot_number}
                   onChange={(e) => setEditLotForm({ ...editLotForm, lot_number: e.target.value })}
                   required
+                  disabled={editLotIdentityLocked}
                 />
               </div>
               <div className="form-group">
@@ -1468,8 +1480,26 @@ export default function InventoryPage() {
                   type="date"
                   value={editLotForm.expiration_date}
                   onChange={(e) => setEditLotForm({ ...editLotForm, expiration_date: e.target.value })}
+                  disabled={editLotIdentityLocked}
                 />
               </div>
+              {editLotIdentityLocked && (
+                <p className="field-hint">
+                  This lot has passed QC, so only a supervisor can change its lot number or expiration date.
+                </p>
+              )}
+              {editLotNeedsReason && (
+                <div className="form-group">
+                  <label>Reason for change</label>
+                  <input
+                    value={editLotForm.reason}
+                    onChange={(e) => setEditLotForm({ ...editLotForm, reason: e.target.value })}
+                    placeholder="e.g., Label misread at receiving"
+                    maxLength={500}
+                    required
+                  />
+                </div>
+              )}
               <div className="action-btns" style={{ marginTop: "0.5rem" }}>
                 <button type="submit" disabled={editLotLoading}>
                   {editLotLoading ? "Saving..." : "Save Changes"}

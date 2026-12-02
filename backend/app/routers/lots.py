@@ -241,9 +241,17 @@ def create_lot(
 def update_lot(
     lot_id: UUID,
     body: LotUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Edit a lot's number, vendor barcode or expiration date.
+
+    Once a lot has passed QC, its lot number and expiration date are what
+    the approval was for, so only a supervisor or admin may change them, and
+    must give a reason, which goes in the audit note. Before approval anyone
+    who can receive may correct them.
+    """
     q = db.query(Lot).filter(Lot.id == lot_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Lot.lab_id == current_user.lab_id)
@@ -251,7 +259,25 @@ def update_lot(
     if not lot:
         raise HTTPException(status_code=404, detail="Lot not found")
 
+    changes_approved_identity = lot.qc_status == QCStatus.APPROVED and (
+        (body.lot_number is not None and body.lot_number != lot.lot_number)
+        or (body.expiration_date is not None and body.expiration_date != lot.expiration_date)
+    )
+    reason = (body.reason or "").strip() or None
+    if changes_approved_identity:
+        if current_user.role == UserRole.TECH:
+            raise HTTPException(
+                status_code=403,
+                detail="This lot has passed QC. Ask a supervisor to change its lot number or expiration date.",
+            )
+        if not reason:
+            raise HTTPException(
+                status_code=400,
+                detail="Give a reason for changing the lot number or expiration date of a lot that has passed QC.",
+            )
+
     before = snapshot_lot(lot)
+    old_expiration = lot.expiration_date
 
     if body.lot_number is not None:
         lot.lot_number = body.lot_number
@@ -269,10 +295,14 @@ def update_lot(
         entity_id=lot.id,
         before_state=before,
         after_state=snapshot_lot(lot),
+        note=reason,
     )
 
     db.commit()
     db.refresh(lot)
+    # An earlier expiration date can put the lot out of date today, which lowers usable stock.
+    if lot.expiration_date != old_expiration:
+        _flag_low_stock(db, current_user, lot, background_tasks)
     return lot
 
 
