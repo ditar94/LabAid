@@ -39,7 +39,7 @@ from app.services.order_email import (
     order_status_email,
 )
 from app.services.object_storage import object_storage
-from app.services.vial_service import NO_EXPIRATION_NOTE, receive_vials, require_expiration_date
+from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 OPEN_STATUSES = (
     ReagentOrderStatus.REQUESTED,
@@ -542,7 +542,7 @@ def _delivery_lot(db: Session, user: User, antibody_id: UUID, body: ReagentOrder
         entity_type="lot",
         entity_id=lot.id,
         after_state=snapshot_lot(lot),
-        note=NO_EXPIRATION_NOTE if not body.expiration_date else "Received against an order",
+        note=received_expiry_note(body.expiration_date, body.no_expiration_date) or "Received against an order",
         is_support_action=is_support(user),
     )
     return lot

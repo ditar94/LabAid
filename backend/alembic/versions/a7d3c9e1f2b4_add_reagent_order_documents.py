@@ -4,7 +4,7 @@ Files kept with a reagent order: packing slips, invoices, certificates of
 analysis, quotes. Soft-deleted like lot documents.
 
 Revision ID: a7d3c9e1f2b4
-Revises: y9c0d1e2f3a4
+Revises: b2e4f6a8c0d1
 Create Date: 2026-12-02 04:00:00.000000
 """
 from typing import Sequence, Union
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'a7d3c9e1f2b4'
-down_revision: Union[str, None] = 'y9c0d1e2f3a4'
+down_revision: Union[str, None] = 'b2e4f6a8c0d1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
