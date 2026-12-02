@@ -136,6 +136,29 @@ def _get_item_period(sub) -> tuple[int | None, int | None]:
     return getattr(sub, "current_period_start", None), getattr(sub, "current_period_end", None)
 
 
+_BASE_FOOTER = "LabAid is a product of LabWorx LLC. https://labaid.io"
+
+# Invoice labs can pay on the hosted invoice page by card or by ACH bank
+# debit, which universities' accounts-payable offices often prefer. Listing
+# the types on the subscription keeps card-only Checkout unaffected.
+INVOICE_PAYMENT_SETTINGS = {"payment_method_types": ["card", "us_bank_account"]}
+
+
+def invoice_footer() -> str:
+    """Footer for invoice-billed labs.
+
+    Check instructions appear only once ``STRIPE_CHECK_ADDRESS`` is set, so
+    an invoice never asks for a check without saying where to mail it.
+    """
+    footer = _BASE_FOOTER
+    if settings.STRIPE_CHECK_ADDRESS:
+        footer += (
+            "\n\nIf paying by check, please mail this invoice with your check."
+            f"\nMail to: {settings.STRIPE_CHECK_ADDRESS}"
+        )
+    return footer
+
+
 def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> None:
     """Add the payment footer to a draft invoice, then finalize and email it.
 
@@ -153,11 +176,7 @@ def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> No
             return
         invoice_id = latest_invoice.id
     try:
-        footer = "LabAid is a product of LabWorx LLC. https://labaid.io"
-        footer += "\n\nIf paying by check, please mail this invoice with your check."
-        if settings.STRIPE_CHECK_ADDRESS:
-            footer += f"\nMail to: {settings.STRIPE_CHECK_ADDRESS}"
-        client.invoices.update(invoice_id, params={"footer": footer})
+        client.invoices.update(invoice_id, params={"footer": invoice_footer()})
     except Exception:
         logger.warning("Could not set invoice footer for %s (lab %s)", invoice_id, lab_id)
     try:
@@ -186,7 +205,7 @@ def get_or_create_customer(db: Session, lab: Lab) -> str:
             "email": lab.billing_email,
             "metadata": {"lab_id": str(lab.id), "lab_name": lab.name},
             "invoice_settings": {
-                "footer": "LabAid is a product of LabWorx LLC. https://labaid.io",
+                "footer": _BASE_FOOTER,
             },
         },
         options={"idempotency_key": f"cust_{lab.id}"},
@@ -257,6 +276,7 @@ def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = No
             "customer": customer_id,
             "collection_method": "send_invoice",
             "days_until_due": 30,
+            "payment_settings": INVOICE_PAYMENT_SETTINGS,
             "items": [{"price": price_id or settings.STRIPE_PRICE_ID}],
             "description": description,
             "metadata": {"lab_id": str(lab.id), "lab_name": lab.name},
@@ -364,6 +384,7 @@ def convert_trial_to_invoice(db: Session, lab: Lab) -> str:
         params={
             "collection_method": "send_invoice",
             "days_until_due": 30,
+            "payment_settings": INVOICE_PAYMENT_SETTINGS,
             "trial_end": "now",
             "description": description,
             "default_payment_method": "",
@@ -393,6 +414,7 @@ def switch_to_invoice(lab: Lab) -> None:
         params={
             "collection_method": "send_invoice",
             "days_until_due": 30,
+            "payment_settings": INVOICE_PAYMENT_SETTINGS,
             "default_payment_method": "",
             "description": description,
         },

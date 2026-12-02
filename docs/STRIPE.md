@@ -31,7 +31,7 @@ The endpoint must send every event `backend/app/routers/stripe_webhook.py` handl
 Handled today:
 
 - `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`
-- `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.overdue`, `invoice.marked_uncollectible`, `invoice.sent`, `invoice.upcoming`
+- `invoice.created`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.overdue`, `invoice.marked_uncollectible`, `invoice.sent`, `invoice.upcoming`
 - `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`
 - `customer.updated`, `charge.dispute.created`
 
@@ -76,6 +76,8 @@ Verified end to end on December 2, 2026 with Stripe test clocks (real Stripe eve
 | Invoice past its 30-day due date | `past_due` (reminders don't change it) | Yes |
 | Invoice never paid (Stripe cancels) | `cancelled`, reason `invoice_uncollectible`; invoice billing then needs a super admin to clear the block | No |
 | Enterprise upgrade | Card is charged the prorated difference at once (refused if the card declines); invoice labs get the invoice by email | Yes |
+
+Invoice labs pay on Stripe's hosted invoice page by card or ACH bank debit (set per subscription, so card Checkout is unchanged). Invoices only mention paying by check when `STRIPE_CHECK_ADDRESS` is set; the `invoice.created` handler copies the current footer onto each renewal draft, so setting the address later reaches the next renewal without touching existing subscriptions.
 
 To repeat the time-based checks, create the customer on a test clock (`test_clock=` on customer create) before the lab's trial subscription, then advance the clock. Test clocks can't be attached to an existing customer.
 
