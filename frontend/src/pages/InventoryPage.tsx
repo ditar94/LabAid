@@ -18,6 +18,7 @@ import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
 import DocumentModal from "../components/DocumentModal";
 import { todayISO } from "../utils/format";
+import { downloadCountSheet } from "../utils/download";
 import { isUsableStockLot } from "../utils/lotActions";
 
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm
@@ -1126,6 +1127,18 @@ export default function InventoryPage() {
           >
             Needs reorder
           </button>
+          <button
+            type="button"
+            className="btn-chip btn-chip-secondary"
+            onClick={() => downloadCountSheet().catch(() => setError("Couldn't download the count sheet"))}
+          >
+            Print count sheet
+          </button>
+          {canReceive && (
+            <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/inventory/count")}>
+              Enter counts
+            </button>
+          )}
           {canEdit && (
             <button className="btn-chip btn-chip-primary" onClick={() => setShowAbForm(!showAbForm)}>
               {showAbForm ? "Cancel" : "+ New Antibody"}

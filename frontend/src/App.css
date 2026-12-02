@@ -2434,6 +2434,56 @@ td.action-btns > * {
   letter-spacing: 0.04em;
 }
 
+/* Antibody stock count (StockCountPage) */
+.stock-count-intro {
+  margin-bottom: var(--space-md);
+}
+
+.stock-count-group h3 {
+  margin: var(--space-lg) 0 var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.stock-count-input {
+  width: 5rem;
+}
+
+.stock-count-short {
+  color: var(--danger-500);
+  font-weight: 600;
+}
+
+.stock-count-extra {
+  color: var(--warning-500);
+  font-weight: 600;
+}
+
+.stock-count-review {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-sm) 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.stock-count-review li {
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.stock-count-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+
+.stock-count-actions input {
+  flex: 1 1 16rem;
+}
+
 /* Expiration date with its "No expiry printed" checkbox (LotRegistrationForm) */
 .expiry-input {
   display: flex;
