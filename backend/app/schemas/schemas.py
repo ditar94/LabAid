@@ -1484,6 +1484,26 @@ class SupplyCountEntry(BaseModel):
     counted: int = Field(ge=0)
 
 
+class SupplyImportRow(BaseModel):
+    """One spreadsheet row as the import would apply it."""
+    row: int
+    name: str | None
+    action: Literal["create", "update", "unchanged"]
+    changes: list[str] = []
+    in_stock: int | None = None
+    errors: list[str] = []
+
+
+class SupplyImportResult(BaseModel):
+    rows: list[SupplyImportRow]
+    created: int
+    updated: int
+    counted: int
+    errors: int
+    ignored_columns: list[str] = []
+    applied: bool
+
+
 class SupplyCount(BaseModel):
     entries: list[SupplyCountEntry] = Field(min_length=1)
     note: str | None = None

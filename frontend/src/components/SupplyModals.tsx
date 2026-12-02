@@ -20,9 +20,11 @@ const textOrNull = (v: string) => v.trim() || null;
 
 // ── Create / edit ───────────────────────────────────────────────────────────
 
-export function SupplyFormModal({ supply, categories, onClose }: {
+export function SupplyFormModal({ supply, categories, locations, onClose }: {
   supply?: Supply;
+  /** Existing categories and locations, suggested as the user types. */
   categories: string[];
+  locations: string[];
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -99,7 +101,10 @@ export function SupplyFormModal({ supply, categories, onClose }: {
             </div>
             <div className="form-group">
               <label htmlFor="supply-location">Location</label>
-              <input id="supply-location" value={v.location} onChange={(e) => set("location", e.target.value)} placeholder="e.g. Room 210, shelf B" />
+              <input id="supply-location" list="supply-locations" value={v.location} onChange={(e) => set("location", e.target.value)} placeholder="e.g. Room 210, shelf B" />
+              <datalist id="supply-locations">
+                {locations.map((l) => <option key={l} value={l} />)}
+              </datalist>
             </div>
           </div>
           <div className="form-row">

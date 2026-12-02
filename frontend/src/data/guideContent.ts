@@ -464,7 +464,9 @@ If the unit still has vials in it, the delete will be rejected. Move all vials o
 5. Set "Reorder at" to the stock level that should trigger an order, and optionally an order quantity in packs.
 6. Turn on "Track lot and expiry" only for items with an expiration date, such as buffers.
 
-Click Edit on a supply's details to change any of this later.`,
+Click Edit on a supply's details to change any of this later.
+
+To set up or change many supplies at once, click "Import from spreadsheet." Download the sheet (your current supplies, or two examples), edit it in Excel or Google Sheets, save it as CSV and upload it. LabAid shows what each row will do and saves nothing until every row is valid. Rows with the same name as an existing supply update it, blank cells leave fields unchanged, and "In stock now" records a count.`,
       },
       {
         id: "use-receive-supply",

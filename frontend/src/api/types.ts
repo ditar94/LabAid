@@ -732,6 +732,26 @@ export interface Supply {
   open_order: ReagentOrderStatus | null;
 }
 
+export interface SupplyImportRow {
+  row: number;
+  name: string | null;
+  action: "create" | "update" | "unchanged";
+  /** Column headings this row changes on an existing supply. */
+  changes: string[];
+  in_stock: number | null;
+  errors: string[];
+}
+
+export interface SupplyImportResult {
+  rows: SupplyImportRow[];
+  created: number;
+  updated: number;
+  counted: number;
+  errors: number;
+  ignored_columns: string[];
+  applied: boolean;
+}
+
 export type SupplyMovementKind = "received" | "used" | "counted" | "discarded";
 
 export interface SupplyMovement {

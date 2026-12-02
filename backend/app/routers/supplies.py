@@ -6,7 +6,7 @@ lab has switched supplies off in Settings.
 """
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -17,13 +17,14 @@ from app.schemas.schemas import (
     SupplyCount,
     SupplyCreate,
     SupplyDiscard,
+    SupplyImportResult,
     SupplyMovementOut,
     SupplyOut,
     SupplyReceive,
     SupplyUpdate,
     SupplyUse,
 )
-from app.services import order_service, supply_service
+from app.services import order_service, supply_import, supply_service
 from app.services.order_email import send_order_emails
 from app.services.pdf_renderer import render_supply_count_sheet_pdf
 
@@ -85,6 +86,36 @@ def count_sheet(
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="SupplyCountSheet.pdf"'},
     )
+
+
+@router.get("/export.csv")
+def export_supplies(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    """The supply list as a spreadsheet to edit and upload to /import."""
+    lab = _lab(db, current_user)
+    return Response(
+        content=supply_import.export_csv(db, lab.id),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="Supplies.csv"'},
+    )
+
+
+@router.post("/import", response_model=SupplyImportResult)
+def import_supplies(
+    file: UploadFile = File(...),
+    apply: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_CATALOG_ROLES)),
+):
+    """Preview a supply spreadsheet, or save it with ``apply=true`` once the preview is clean."""
+    lab = _lab(db, current_user)
+    raw = file.file.read(supply_import.MAX_BYTES + 1)
+    result = supply_import.import_supplies(db, current_user, lab.id, raw, apply)
+    if apply:
+        db.commit()
+    return result
 
 
 @router.post("/count", response_model=list[SupplyOut])

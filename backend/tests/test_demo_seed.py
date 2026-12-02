@@ -57,7 +57,7 @@ def test_every_low_stock_antibody_has_an_open_order(db, seeded):
     low = {ab.id for ab in antibodies if sealed_stock(db, ab) < ab.low_stock_threshold}
     assert low, "the demo should show at least one low-stock antibody"
 
-    open_orders = _orders(db, seeded, *OPEN_STATUSES)
+    open_orders = [o for o in _orders(db, seeded, *OPEN_STATUSES) if o.antibody_id]
 
     assert {o.antibody_id for o in open_orders} == low
     assert len(open_orders) == len(low)
@@ -122,3 +122,15 @@ def test_demo_has_cytometer_supplies_and_more_than_one_low(db, seeded):
     names = {r.name for r in rows}
     assert {"FACSFlow sheath fluid, 20 L", "Trucount absolute counting tubes"} <= names
     assert sum(r.is_low for r in rows) >= 2
+
+
+def test_every_low_demo_supply_has_one_open_order(db, seeded):
+    rows = supply_service.to_out(db, supply_service.list_supplies(db, seeded.id))
+    low = {r.id for r in rows if r.is_low}
+    supply_orders = [o for o in _orders(db, seeded, *OPEN_STATUSES) if o.supply_id]
+    assert {o.supply_id for o in supply_orders} == low
+    assert len(supply_orders) == len(low)
+    assert {o.status for o in supply_orders} == {ReagentOrderStatus.REQUESTED, ReagentOrderStatus.ORDERED}
+    for o in supply_orders:
+        assert o.quantity >= 1
+        assert db.query(AuditLog).filter(AuditLog.entity_id == o.id).count() >= 1
