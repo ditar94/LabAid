@@ -42,6 +42,7 @@ export interface LabSettings {
   deletion_requested_at?: string | null;
   order_approval_required?: boolean;
   flag_low_stock?: boolean;
+  supplies_enabled?: boolean;
 }
 
 export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "invoice_pending";
@@ -665,4 +666,53 @@ export interface OlderCocktailLotSummary {
 export interface CocktailRecipeWithLots extends CocktailRecipe {
   lots: CocktailLot[];
   active_lot_count: number;
+}
+
+// ── Supplies ────────────────────────────────────────────────────────────────
+
+/** Units of a supply on the shelf; expiry-tracked supplies have one per lot. */
+export interface SupplyBatch {
+  id: string;
+  lot_number: string | null;
+  expiration_date: string | null;
+  quantity: number;
+  received_at: string | null;
+  is_expired: boolean;
+}
+
+/** A non-antibody item the lab stocks, counted in `unit_name` and bought by `package_name`. */
+export interface Supply {
+  id: string;
+  name: string;
+  category: string | null;
+  vendor: string | null;
+  catalog_number: string | null;
+  barcode: string | null;
+  location: string | null;
+  unit_name: string;
+  package_name: string | null;
+  units_per_package: number;
+  low_stock_threshold: number | null;
+  reorder_quantity: number | null;
+  tracks_expiry: boolean;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string | null;
+  on_hand: number;
+  expired_quantity: number;
+  is_low: boolean;
+  last_counted_at: string | null;
+  batches: SupplyBatch[];
+}
+
+export type SupplyMovementKind = "received" | "used" | "counted" | "discarded";
+
+export interface SupplyMovement {
+  id: string;
+  kind: SupplyMovementKind;
+  quantity: number;
+  note: string | null;
+  lot_number: string | null;
+  user_name: string | null;
+  created_at: string | null;
 }

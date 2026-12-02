@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ScanLine,
   Package,
+  Boxes,
   Warehouse,
   FlaskConical,
   ClipboardList,
@@ -114,6 +115,7 @@ export default function Layout() {
   const hasLabContext = !isSuperAdmin || isImpersonating;
   const storageEnabled = labSettings.storage_enabled !== false;
   const cocktailsEnabled = labSettings.cocktails_enabled === true;
+  const suppliesEnabled = labSettings.supplies_enabled !== false;
 
   const accountBanner = useMemo(() => {
     if (!hasLabContext) return null;
@@ -288,6 +290,12 @@ export default function Layout() {
                 <Package className="nav-icon" />
                 Inventory
               </NavLink>
+              {suppliesEnabled && (
+                <NavLink to="/supplies" onClick={handleNavClick}>
+                  <Boxes className="nav-icon" />
+                  Supplies
+                </NavLink>
+              )}
               {storageEnabled && (
                 <NavLink to="/storage" onClick={handleNavClick}>
                   <Warehouse className="nav-icon" />

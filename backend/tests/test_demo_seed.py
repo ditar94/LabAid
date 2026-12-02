@@ -17,11 +17,13 @@ from app.models.models import (
     ReagentOrder,
     ReagentOrderReceipt,
     ReagentOrderStatus,
+    SupplyMovement,
     User,
     UserRole,
     Vial,
 )
 from app.services.demo_service import seed_demo_lab
+from app.services import supply_service
 from app.services.order_service import OPEN_STATUSES, sealed_stock
 
 
@@ -77,3 +79,14 @@ def test_received_orders_match_their_lots(db, seeded):
         assert lot.lab_id == seeded.id and lot.antibody_id == order.antibody_id
         assert receipt.quantity == order.quantity == order.quantity_received
         assert db.query(Vial).filter(Vial.lot_id == lot.id).count() == order.quantity
+
+
+def test_demo_supplies_have_counts_history_and_a_low_item(db, seeded):
+    supplies = supply_service.list_supplies(db, seeded.id)
+    assert len(supplies) >= 5
+    rows = supply_service.to_out(db, supplies)
+    assert any(r.is_low for r in rows), "a visitor should see a supply running low"
+    assert any(r.expired_quantity > 0 for r in rows), "and an expired lot to discard"
+    used = db.query(SupplyMovement).filter(SupplyMovement.lab_id == seeded.id, SupplyMovement.kind == "used").count()
+    assert used > 0
+
