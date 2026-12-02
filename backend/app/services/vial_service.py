@@ -35,6 +35,22 @@ from app.services.storage import (
 )
 
 
+NO_EXPIRATION_NOTE = "No expiration date printed on the vial"
+
+
+def require_expiration_date(expiration_date: date | None, no_expiration_date: bool) -> None:
+    """Refuse a new lot with no expiration date unless the user said none is printed.
+
+    Without a date, expiry can't lower usable stock or warn before a reagent
+    goes out of date, so a blank must be a deliberate choice, not a skipped field.
+    """
+    if expiration_date is None and not no_expiration_date:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the expiration date, or tick \"No expiry printed\" if the vial has none.",
+        )
+
+
 def receive_vials(
     db: Session,
     *,

@@ -2430,6 +2430,24 @@ td.action-btns > * {
   letter-spacing: 0.04em;
 }
 
+/* Expiration date with its "No expiry printed" checkbox (LotRegistrationForm) */
+.expiry-input {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.expiry-input .expiry-input-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 /* Label with info button */
 .form-group .label-with-info {
   display: flex;

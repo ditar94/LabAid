@@ -15,6 +15,8 @@ export interface LotFormValues {
   lot_number: string;
   vendor_barcode: string;
   expiration_date: string;
+  /** The vial has no expiration date printed, so the date may stay blank. */
+  no_expiration_date: boolean;
   quantity: string;
   storage_unit_id: string;
 }
@@ -24,6 +26,7 @@ export const EMPTY_LOT_FORM: LotFormValues = {
   lot_number: "",
   vendor_barcode: "",
   expiration_date: "",
+  no_expiration_date: false,
   quantity: "1",
   storage_unit_id: "",
 };
@@ -65,6 +68,34 @@ export default function LotRegistrationForm({
   const set = (key: keyof LotFormValues, value: string) => {
     onChange({ ...values, [key]: value });
   };
+
+  // ── Expiration date: required unless the vial has none printed ───────────
+  // A lot without a date never expires in LabAid, so leaving it blank has to
+  // be a deliberate choice.
+
+  const expiryInput = (
+    <div className="expiry-input">
+      <DatePicker
+        value={values.expiration_date}
+        onChange={(v) => set("expiration_date", v)}
+        placeholderText="Expiration date"
+        required={!values.no_expiration_date}
+        disabled={values.no_expiration_date}
+      />
+      <label className="expiry-input-toggle">
+        <input
+          type="checkbox"
+          checked={values.no_expiration_date}
+          onChange={(e) => onChange({
+            ...values,
+            no_expiration_date: e.target.checked,
+            expiration_date: e.target.checked ? "" : values.expiration_date,
+          })}
+        />
+        No expiry printed
+      </label>
+    </div>
+  );
 
   // ── Layout wrappers ──────────────────────────────────────────────────────
   // In "inline" mode these are identity wrappers; in "stacked" mode they add
@@ -153,11 +184,7 @@ export default function LotRegistrationForm({
           onChange={(e) => set("lot_number", e.target.value)}
           required
         />
-        <DatePicker
-          value={values.expiration_date}
-          onChange={(v) => set("expiration_date", v)}
-          placeholderText="Expiration date"
-        />
+        {expiryInput}
         <input
           type="number"
           min={1}
@@ -195,13 +222,7 @@ export default function LotRegistrationForm({
             required
           />
         ),
-        field("Expiration Date",
-          <DatePicker
-            value={values.expiration_date}
-            onChange={(v) => set("expiration_date", v)}
-            placeholderText="Expiration date"
-          />
-        )
+        field("Expiration Date", expiryInput)
       )}
 
       {storageEnabled && field("Store in", storageContent)}
