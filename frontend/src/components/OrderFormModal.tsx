@@ -11,6 +11,7 @@ import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import AntibodyForm, { EMPTY_AB_FORM, NEW_FLUORO_VALUE, type AntibodyFormValues } from "./AntibodyForm";
+import { kitMarkersPayload } from "../utils/kitMarkers";
 import DatePicker from "./DatePicker";
 import { Modal } from "./Modal";
 import SearchableSelect from "./SearchableSelect";
@@ -44,6 +45,7 @@ function newReagentPayload(v: AntibodyFormValues): { payload?: Record<string, un
       catalog_number: v.catalog_number.trim() || null,
       name: v.name.trim() || null,
       short_code: isIVD ? v.short_code.trim() || null : null,
+      components: kitMarkersPayload(v),
       color: v.color || null,
       stability_days: intOrNull(v.stability_days),
       low_stock_threshold: intOrNull(v.low_stock_threshold),

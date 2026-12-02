@@ -61,7 +61,8 @@ class Settings(BaseSettings):
     # Stripe billing
     STRIPE_SECRET_KEY: str | None = None
     STRIPE_WEBHOOK_SECRET: str | None = None
-    STRIPE_PRICE_ID: str | None = None
+    STRIPE_PRICE_ID: str | None = None  # Standard, billed yearly
+    STRIPE_MONTHLY_PRICE_ID: str | None = None  # Standard, billed monthly (card only)
     STRIPE_ENTERPRISE_PRICE_ID: str | None = None
     STRIPE_CHECK_ADDRESS: str | None = None
 

@@ -22,6 +22,8 @@ const DEFAULT_FLUORO_COLOR = "#9ca3af";
 /** Props for a single inventory badge (Reorder, Needs QC, Expiring, etc.). */
 export interface AntibodyBadge {
   label: string;
+  /** Tooltip explaining the badge. */
+  title?: string;
   color: "red" | "yellow" | string;
 }
 
@@ -193,6 +195,12 @@ export default memo(function AntibodyCard({
         )}
       </div>
 
+      {/* ── Kit markers (IVD multi-color kits) ── */}
+      {antibody.components?.length > 0 && (
+        <div className="inventory-vendor kit-marker-summary">
+          <span>{antibody.components.map((c) => `${c.target} ${c.fluorochrome}`).join(" · ")}</span>
+        </div>
+      )}
       {/* ── Clone ── */}
       {antibody.clone && (
         <div className="inventory-vendor" style={{ marginBottom: -2 }}>
@@ -221,6 +229,7 @@ export default memo(function AntibodyCard({
               key={i}
               className={`badge badge-${b.color}`}
               style={{ fontSize: "0.75em" }}
+              title={b.title}
             >
               {b.label}
             </span>

@@ -32,6 +32,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { lotSummaryToLot } from "../utils/lotAdapters";
 import { findMatchingAntibody } from "../utils/normalize";
 import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/AntibodyForm";
+import { kitMarkersPayload } from "../utils/kitMarkers";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrationForm";
 import IncomingOrders, { ExpectedOrderNotice } from "../components/IncomingOrders";
@@ -647,6 +648,7 @@ export default function ScanSearchPage() {
             catalog_number: newAbForm.catalog_number.trim() || null,
             name: newAbForm.name.trim() || null,
             short_code: isIVD ? (newAbForm.short_code.trim() || null) : null,
+            components: kitMarkersPayload(newAbForm),
             color: newAbForm.color || null,
             stability_days: newAbForm.stability_days.trim()
               ? parseInt(newAbForm.stability_days, 10)
@@ -723,6 +725,7 @@ export default function ScanSearchPage() {
           designation: newAbForm.designation,
           name: newAbForm.name.trim() || null,
           short_code: isIVD ? (newAbForm.short_code.trim() || null) : null,
+          components: kitMarkersPayload(newAbForm),
           color: newAbForm.color || null,
           stability_days: newAbForm.stability_days.trim()
             ? parseInt(newAbForm.stability_days, 10)

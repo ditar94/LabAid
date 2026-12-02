@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Modal } from "./Modal";
 import api from "../api/client";
+import { ENTERPRISE_YEARLY, usd } from "../utils/pricing";
 
 interface UpgradePreview {
   amount_due: number;
@@ -88,7 +89,7 @@ export default function EnterpriseUpgradeModal({ onClose, onSuccess }: Enterpris
             </div>
 
             <p className="text-muted" style={{ fontSize: "0.85em", marginTop: 12 }}>
-              At your next renewal, you'll be billed $5,400/year for LabAid Enterprise.
+              At your next renewal, you'll be billed {usd(ENTERPRISE_YEARLY)}/year for LabAid Enterprise.
             </p>
 
             {error && <div className="form-error" style={{ marginTop: 12 }}>{error}</div>}

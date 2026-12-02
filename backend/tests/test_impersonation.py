@@ -39,3 +39,50 @@ def test_super_admin_impersonation_scopes_to_target_lab(client, super_admin, oth
     res = client.get("/api/antibodies/", headers=headers)
     assert res.status_code == 200, res.text
     assert str(other_lab_antibody.id) in res.text
+
+
+def _update_audit(db, antibody_id):
+    from app.models.models import AuditLog
+    db.expire_all()
+    return db.query(AuditLog).filter(
+        AuditLog.entity_id == antibody_id, AuditLog.action == "antibody.updated",
+    ).one()
+
+
+def test_support_change_is_marked_even_when_caller_omits_flag(client, db, super_admin, other_lab_antibody):
+    """The antibody update route doesn't pass is_support_action; log_audit marks it anyway."""
+    headers = _impersonation_headers(super_admin, other_lab_antibody.lab_id)
+    res = client.patch(f"/api/antibodies/{other_lab_antibody.id}", headers=headers, json={"clone": "HI30"})
+    assert res.status_code == 200, res.text
+    assert _update_audit(db, other_lab_antibody.id).is_support_action is True
+
+
+def test_lab_users_own_change_is_not_support(client, db, lab, auth_headers):
+    antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE")
+    db.add(antibody)
+    db.commit()
+    res = client.patch(f"/api/antibodies/{antibody.id}", headers=auth_headers, json={"clone": "SK7"})
+    assert res.status_code == 200, res.text
+    assert _update_audit(db, antibody.id).is_support_action is False
+
+
+def test_super_admin_in_own_lab_is_not_support(db, lab, super_admin):
+    from app.services.audit import log_audit
+    super_admin.lab_id = lab.id
+    db.commit()
+    entry = log_audit(
+        db, lab_id=lab.id, user_id=super_admin.id, action="lab.updated",
+        entity_type="lab", entity_id=lab.id,
+    )
+    assert entry.is_support_action is False
+
+
+def test_only_super_admins_are_marked(db, admin_user):
+    """A lab user's entry is never support activity, whichever lab it names."""
+    from app.services.audit import log_audit
+    other_lab_id = uuid.uuid4()
+    entry = log_audit(
+        db, lab_id=other_lab_id, user_id=admin_user.id, action="lab.updated",
+        entity_type="lab", entity_id=other_lab_id,
+    )
+    assert entry.is_support_action is False
