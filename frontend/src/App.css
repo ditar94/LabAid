@@ -6909,6 +6909,83 @@ tr.lot-separator-row td {
   gap: var(--space-sm);
 }
 
+/* Orders the lab is waiting on (dashboard and Scan / Search) */
+.incoming-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.incoming-order {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--card-bg);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.incoming-order.overdue {
+  border-color: var(--danger-500);
+}
+
+.incoming-order-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.incoming-order-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.incoming-order-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.incoming-order-meta {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.expected-order-notice {
+  display: flex;
+  gap: var(--space-md);
+  align-items: flex-start;
+  padding: var(--space-md);
+  margin: var(--space-md) 0;
+  background: var(--surface-primary);
+  border: 1px solid var(--primary-200);
+  border-radius: var(--radius-md);
+}
+
+.expected-order-notice-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.expected-order-notice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.scan-incoming {
+  margin-top: var(--space-xl);
+}
+
 /* Previously received lots offered as one-tap choices when receiving an order */
 .receive-known-lots {
   display: flex;

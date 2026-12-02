@@ -27,11 +27,13 @@ import {
   Users,
   FlaskConical,
   ArrowRight,
+  Truck,
 } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import PullToRefresh from "../components/PullToRefresh";
 import LotRequestReviewModal from "../components/LotRequestReviewModal";
+import IncomingOrders from "../components/IncomingOrders";
 import OrderActionModal from "../components/OrderActionModal";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
@@ -40,7 +42,7 @@ import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
-import { ORDER_STATUS_LABEL, formatDay, isReceivableOrder, suggestedOrderQuantity } from "../utils/orders";
+import { ORDER_STATUS_LABEL, formatDay, incomingOrders, isReceivableOrder, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
 const OPEN_ORDER_BADGE: Partial<Record<ReagentOrder["status"], string>> = {
@@ -59,7 +61,7 @@ export default function DashboardPage() {
   const { labs, fluorochromes, selectedLab, setSelectedLab } = useSharedData();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selectedCard, setSelectedCard] = useState<"requests" | "pending" | "low" | "expiring" | "temp" | null>(null);
+  const [selectedCard, setSelectedCard] = useState<"requests" | "pending" | "low" | "incoming" | "expiring" | "temp" | null>(null);
   const [adminCard, setAdminCard] = useState<"rerequested" | "trials" | "expiring" | "unconverted" | "subscribers" | "renewals" | null>(null);
   const [reviewingRequest, setReviewingRequest] = useState<LotRequest | null>(null);
   const [reorderAntibody, setReorderAntibody] = useState<Antibody | null>(null);
@@ -423,13 +425,14 @@ export default function DashboardPage() {
       ? [{ key: "temp" as const, label: "Temp Storage", count: tempSummary?.total_vials ?? 0, className: "warn", icon: Thermometer }]
       : []),
     { key: "low" as const, label: "Low Stock", count: lowStock.length, className: "danger", icon: AlertTriangle },
+    { key: "incoming" as const, label: "Incoming Orders", count: incomingOrders(openOrders).length, className: "info", icon: Truck },
     { key: "expiring" as const, label: "Expiring Lots", count: expiringLots.length, className: "warn", icon: CalendarClock },
   ];
 
   // Open the most urgent non-empty list once each lab's data is in, so the dashboard never lands
   // blank. Runs once per lab (a super admin can switch labs) and never overrides a card the user opened.
   const autoOpenedLabRef = useRef<string | null>(null);
-  const mostUrgentCard = (["requests", "low", "expiring", "pending", "temp"] as const)
+  const mostUrgentCard = (["requests", "low", "expiring", "incoming", "pending", "temp"] as const)
     .find((key) => cards.some((c) => c.key === key && c.count > 0));
   useEffect(() => {
     const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded
@@ -1202,6 +1205,15 @@ export default function DashboardPage() {
               </tbody>
             </table>
           )}
+        </div>
+        </div>
+      </div>
+
+      <div className={`dashboard-section-wrapper${selectedCard === "incoming" ? " open" : ""}`}>
+        <div className="dashboard-section-inner">
+        <div className="dashboard-section" id="dashboard-section-incoming">
+          <h2>Incoming Orders</h2>
+          <IncomingOrders orders={openOrders} onReceive={canOrder ? setReceivingOrder : undefined} />
         </div>
         </div>
       </div>

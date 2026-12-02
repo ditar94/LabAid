@@ -486,7 +486,9 @@ Once an antibody has an open order, the Dashboard and Inventory show "Requested"
       {
         id: "receive-order",
         title: "How to Receive an Order",
-        body: `When the box arrives, go to the Orders page and click "Receive" on the order. Enter the lot number and expiration date from the vial (or tap a lot you've received before), how many vials arrived, and where they're stored. Click "Receive into inventory": the vials are added to inventory and counted toward the order in one step.
+        body: `Everyone can see what the lab is waiting on: the Dashboard's "Incoming Orders" card and the Scan / Search page list every order placed with a vendor, soonest first, with overdue ones flagged in red. Scanning a vial of a reagent that's on order shows "The lab is expecting this reagent" with how many vials are still expected.
+
+When the box arrives, click "Receive" on the order (on the Dashboard, Scan / Search or the Orders page), or "Receive against this order" after scanning a vial. Enter the lot number and expiration date from the vial (or tap a lot you've received before), how many vials arrived, and where they're stored. Click "Receive into inventory": the vials are added to inventory and counted toward the order in one step.
 
 You can also receive the usual way on the Scan / Search page (see "How to Receive Vials into Inventory"). Afterwards, LabAid checks for an open order for that antibody. If there is exactly one, the vials are counted toward it right away and a banner confirms it. If they weren't for that order, click "Undo" on the banner. If the antibody has more than one open order, the banner asks which one the vials are for.
 
