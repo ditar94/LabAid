@@ -236,6 +236,9 @@ export default function LotRequestReviewModal({ request, onClose, onSuccess }: P
           <div className="form-group">
             <label>Expiration Date</label>
             <DatePicker value={expirationDate} onChange={setExpirationDate} placeholderText="Expiration date" />
+            {request.no_expiration_date && !expirationDate && (
+              <span className="field-hint">The submitter marked this vial as having no expiry printed.</span>
+            )}
           </div>
           <div className="form-group">
             <label>Store in</label>

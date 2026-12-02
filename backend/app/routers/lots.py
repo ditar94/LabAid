@@ -4,7 +4,7 @@ A lot is one vendor lot of an antibody. Its vials are handled in
 ``routers/vials.py`` and ``services/vial_service.py``.
 """
 
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -20,9 +20,9 @@ from app.services import order_service
 from app.services.object_storage import object_storage
 from app.services.order_email import send_order_emails
 from app.services.vial_service import (
-    NO_EXPIRATION_NOTE,
     deplete_all_opened,
     deplete_all_lot,
+    received_expiry_note,
     require_expiration_date,
 )
 from app.services.vendor_catalog_service import (
@@ -181,15 +181,6 @@ def list_lots(
     return results
 
 
-def _received_expiry_note(body: LotCreate) -> str | None:
-    """Audit note for a lot received with no printed expiry, or already past it."""
-    if body.expiration_date is None:
-        return NO_EXPIRATION_NOTE if body.no_expiration_date else None
-    if body.expiration_date < date.today():
-        return f"Received already expired (expired {body.expiration_date.isoformat()})"
-    return None
-
-
 @router.post("/", response_model=LotOut)
 def create_lot(
     body: LotCreate,
@@ -247,7 +238,7 @@ def create_lot(
         entity_type="lot",
         entity_id=lot.id,
         after_state=snapshot_lot(lot),
-        note=_received_expiry_note(body),
+        note=received_expiry_note(body.expiration_date, body.no_expiration_date),
     )
 
     db.commit()
