@@ -548,6 +548,20 @@ export interface ReagentOrderReceipt {
   received_at: string | null;
 }
 
+export type OrderDocType = "packing_slip" | "invoice" | "coa" | "quote" | "other";
+
+export interface ReagentOrderDocument {
+  id: string;
+  order_id: string;
+  doc_type: OrderDocType;
+  file_name: string;
+  file_size: number | null;
+  content_type: string | null;
+  user_id: string;
+  uploaded_by_name: string | null;
+  created_at: string | null;
+}
+
 export interface ReagentOrder {
   id: string;
   lab_id: string;
@@ -579,6 +593,7 @@ export interface ReagentOrder {
   cancel_note: string | null;
   created_at: string | null;
   receipts: ReagentOrderReceipt[];
+  document_count: number;
 }
 
 // ── Cocktail Tracking ─────────────────────────────────────────────────────

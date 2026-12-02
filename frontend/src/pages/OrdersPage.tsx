@@ -8,6 +8,7 @@ import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import EmptyState from "../components/EmptyState";
 import OrderActionModal, { type OrderActionKind } from "../components/OrderActionModal";
+import OrderDocumentsModal from "../components/OrderDocumentsModal";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import { downloadFile } from "../utils/download";
@@ -52,6 +53,7 @@ export default function OrdersPage() {
   const [editing, setEditing] = useState<ReagentOrder | null>(null);
   const [action, setAction] = useState<{ order: ReagentOrder; kind: OrderActionKind } | null>(null);
   const [receiving, setReceiving] = useState<ReagentOrder | null>(null);
+  const [documentsFor, setDocumentsFor] = useState<ReagentOrder | null>(null);
 
   const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canWrite = isApprover || user?.role === "tech";
@@ -178,39 +180,45 @@ export default function OrdersPage() {
             {o.notes && <p className="order-card-note">{o.notes}</p>}
             {o.rejection_note && <p className="order-card-note">Rejected: {o.rejection_note}</p>}
             {o.cancel_note && <p className="order-card-note">Cancelled: {o.cancel_note}</p>}
-            {isOpenOrder(o) && canWrite && (
-              <div className="action-btns order-card-actions">
-                {isApprover && o.status === "requested" && (
-                  <>
-                    <button className="btn-chip btn-chip-success" onClick={() => approve(o)}>Approve</button>
-                    <button className="btn-chip btn-chip-danger" onClick={() => setAction({ order: o, kind: "reject" })}>Reject</button>
-                  </>
-                )}
-                {((isApprover && o.status === "requested") || (canPlace && (o.status === "approved" || o.status === "backordered"))) && (
-                  <button className="btn-chip btn-chip-primary" onClick={() => setAction({ order: o, kind: "order" })}>
-                    {o.status === "backordered" ? "Back in stock" : "Mark ordered"}
-                  </button>
-                )}
-                {isApprover && o.status === "ordered" && (
-                  <button className="btn-chip btn-chip-secondary" onClick={() => setAction({ order: o, kind: "backorder" })}>Backordered</button>
-                )}
-                {isReceivableOrder(o) && (
-                  <button className="btn-chip btn-chip-primary" onClick={() => setReceiving(o)}>Receive</button>
-                )}
-                {canEditOrder(o) && (
-                  <button className="btn-chip btn-chip-secondary" onClick={() => setEditing(o)}>Edit</button>
-                )}
-                {canEditOrder(o) && (
-                  <button className="btn-chip btn-chip-secondary" onClick={() => setAction({ order: o, kind: "cancel" })}>Cancel order</button>
-                )}
-              </div>
-            )}
+            <div className="action-btns order-card-actions">
+              {isOpenOrder(o) && canWrite && (
+                <>
+                  {isApprover && o.status === "requested" && (
+                    <>
+                      <button className="btn-chip btn-chip-success" onClick={() => approve(o)}>Approve</button>
+                      <button className="btn-chip btn-chip-danger" onClick={() => setAction({ order: o, kind: "reject" })}>Reject</button>
+                    </>
+                  )}
+                  {((isApprover && o.status === "requested") || (canPlace && (o.status === "approved" || o.status === "backordered"))) && (
+                    <button className="btn-chip btn-chip-primary" onClick={() => setAction({ order: o, kind: "order" })}>
+                      {o.status === "backordered" ? "Back in stock" : "Mark ordered"}
+                    </button>
+                  )}
+                  {isApprover && o.status === "ordered" && (
+                    <button className="btn-chip btn-chip-secondary" onClick={() => setAction({ order: o, kind: "backorder" })}>Backordered</button>
+                  )}
+                  {isReceivableOrder(o) && (
+                    <button className="btn-chip btn-chip-primary" onClick={() => setReceiving(o)}>Receive</button>
+                  )}
+                  {canEditOrder(o) && (
+                    <button className="btn-chip btn-chip-secondary" onClick={() => setEditing(o)}>Edit</button>
+                  )}
+                  {canEditOrder(o) && (
+                    <button className="btn-chip btn-chip-secondary" onClick={() => setAction({ order: o, kind: "cancel" })}>Cancel order</button>
+                  )}
+                </>
+              )}
+              <button className="btn-chip btn-chip-secondary" onClick={() => setDocumentsFor(o)}>
+                Documents{o.document_count > 0 ? ` (${o.document_count})` : ""}
+              </button>
+            </div>
           </div>
         ))}
       </div>
 
       {showForm && <OrderFormModal onClose={() => setShowForm(false)} />}
       {editing && <OrderFormModal order={editing} onClose={() => setEditing(null)} />}
+      {documentsFor && <OrderDocumentsModal order={documentsFor} onClose={() => setDocumentsFor(null)} />}
       {receiving && <ReceiveOrderModal order={receiving} onClose={() => setReceiving(null)} />}
       {action && <OrderActionModal order={action.order} kind={action.kind} onClose={() => setAction(null)} />}
     </div>

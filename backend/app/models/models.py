@@ -519,6 +519,29 @@ class ReagentOrderReceipt(Base):
     order = relationship("ReagentOrder", back_populates="receipts")
 
 
+class ReagentOrderDocument(Base):
+    """A file kept with an order: packing slip, invoice, certificate of analysis, quote or other.
+
+    Deleting only flags the row, like lot documents, so the record stays for audits.
+    """
+    __tablename__ = "reagent_order_documents"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    order_id = Column(UUID(as_uuid=True), ForeignKey("reagent_orders.id"), nullable=False, index=True)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    doc_type = Column(String(30), nullable=False, server_default="other")
+    file_path = Column(String(500), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    file_size = Column(BigInteger, nullable=True)
+    content_type = Column(String(100), nullable=True)
+    checksum_sha256 = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    is_deleted = Column(Boolean, default=False, nullable=False, server_default="false")
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+
 # ── Cocktail Tracking ─────────────────────────────────────────────────────
 
 

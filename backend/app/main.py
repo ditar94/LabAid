@@ -16,7 +16,7 @@ from app.middleware.auth import COOKIE_NAME
 from app.models.models import Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies
 
-from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, orders, reports, scan, search, sso, storage, stripe_webhook, supplies, vials, labs, documents, fluorochromes, tickets
+from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, order_documents, orders, reports, scan, search, sso, storage, stripe_webhook, supplies, vials, labs, documents, fluorochromes, tickets
 from app.routers import stock_count
 
 # ── Structured JSON logging ──────────────────────────────────────────────
@@ -361,6 +361,7 @@ app.include_router(supplies.router)
 app.include_router(reports.router)
 app.include_router(cocktails.router)
 app.include_router(cocktail_documents.router)
+app.include_router(order_documents.router)
 app.include_router(sso.router)
 app.include_router(admin.router)
 app.include_router(stripe_webhook.router)
