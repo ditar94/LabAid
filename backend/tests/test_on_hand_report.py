@@ -138,3 +138,22 @@ def test_pdf_downloads(client, db, lab, viewer):
     assert res.status_code == 200
     assert res.headers["content-type"] == "application/pdf"
     assert res.content.startswith(b"%PDF")
+
+
+def test_other_labs_names_stay_out_of_filenames(client, db, lab, viewer):
+    other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
+    db.add(other)
+    db.commit()
+    theirs = _Shelf(db, other)
+    their_ab = theirs.antibody("SECRETCD")
+    their_lot = theirs.lot(their_ab, "SECRETLOT", expires=TODAY + timedelta(days=30), sealed=1)
+
+    on_hand = client.get("/api/reports/on-hand/csv", headers=_headers(viewer), params={"antibody_id": str(their_ab.id)})
+    activity = client.get(
+        "/api/reports/lot-activity/csv", headers=_headers(viewer),
+        params={"antibody_id": str(their_ab.id), "lot_id": str(their_lot.id)},
+    )
+
+    for res in (on_hand, activity):
+        assert res.status_code == 200
+        assert "SECRET" not in res.headers["content-disposition"]
