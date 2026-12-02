@@ -2411,6 +2411,19 @@ td.action-btns > * {
   border: 1px solid var(--border-light);
 }
 
+.inline-form-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.inline-form-field input {
+  width: 5rem;
+}
+
 .inline-form-full {
   flex: 1 1 100%;
   display: flex;
@@ -7909,8 +7922,7 @@ textarea:focus-visible {
   }
 
   /* ── Sticky form submit buttons ────────────────────────────────── */
-  form > .action-btns:last-child,
-  form > button[type="submit"]:last-child:not(.login-submit) {
+  form > .action-btns:last-child {
     position: sticky;
     bottom: 0;
     z-index: 10;
@@ -7918,6 +7930,15 @@ textarea:focus-visible {
     padding: var(--space-sm) 0;
     margin-top: var(--space-sm);
     border-top: 1px solid var(--border);
+  }
+
+  /* A lone submit button keeps its own colors; the bar styling above turned
+     it white on white (the Storage page's Create button was invisible). */
+  form > button[type="submit"]:last-child:not(.login-submit) {
+    position: sticky;
+    bottom: var(--space-sm);
+    z-index: 10;
+    margin-top: var(--space-sm);
   }
 
   .modal-content .action-btns:last-child {
@@ -8057,6 +8078,21 @@ textarea:focus-visible {
 
   .inline-form {
     flex-direction: column;
+  }
+
+  .inline-form-field {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr;
+  }
+
+  /* A quantity and its unit ("1 case") stay on one line. */
+  .form-row:has(> .supply-form-unit) {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+
+  .form-row > .supply-form-unit {
+    flex: 0 0 auto;
   }
 
   .inline-form input,

@@ -240,7 +240,8 @@ export default function StorageGrid({
       style={{
         display: "grid",
         gridTemplateColumns: isMobile
-          ? `18px repeat(${cols}, minmax(0, 1fr))`
+          // Capped so a small unit (temporary storage starts at one cell) isn't one giant tile.
+          ? `18px repeat(${cols}, minmax(0, 72px))`
           : `24px repeat(${cols}, var(--grid-cell-size, 42px))`,
         gap: "2px",
       }}
