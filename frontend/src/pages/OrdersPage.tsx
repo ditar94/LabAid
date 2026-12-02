@@ -19,6 +19,7 @@ import {
   isOpenOrder,
   isReceivableOrder,
   orderItemLabel,
+  orderQuantityText,
   orderStatusHint,
   orderStatusLabel,
 } from "../utils/orders";
@@ -28,13 +29,16 @@ function whoAndWhen(name: string | null | undefined, date: string | null | undef
   return [name, date ? formatDate(date) : null].filter(Boolean).join(", ") || "\u2014";
 }
 
-/** "SX25-12456 (3), SX25-13001 (1)": vials per lot, adding up partial deliveries into the same lot. */
+/** "SX25-12456 (3), SX25-13001 (1)": amount per lot, adding up partial deliveries into the same lot.
+ *  Supplies that don't track lots have none to list, so their receipts are skipped. */
 function receiptsByLot(receipts: ReagentOrderReceipt[]): string {
   const totals = new Map<string, { label: string; quantity: number }>();
   for (const r of receipts) {
-    const entry = totals.get(r.lot_id) ?? { label: r.lot_number ?? "?", quantity: 0 };
+    const key = r.lot_id ?? r.lot_number;
+    if (!key) continue;
+    const entry = totals.get(key) ?? { label: r.lot_number ?? "?", quantity: 0 };
     entry.quantity += r.quantity;
-    totals.set(r.lot_id, entry);
+    totals.set(key, entry);
   }
   return [...totals.values()].map((t) => `${t.label} (${t.quantity})`).join(", ");
 }
@@ -159,7 +163,7 @@ export default function OrdersPage() {
               </span>
             </div>
             <div className="order-card-grid">
-              <div className="dash-card-row"><span>Quantity</span><span>{o.quantity_received > 0 ? `${o.quantity_received} of ${o.quantity} received` : o.antibody_id ? `${o.quantity} vial${o.quantity === 1 ? "" : "s"}` : o.quantity}</span></div>
+              <div className="dash-card-row"><span>Quantity</span><span>{o.quantity_received > 0 ? `${o.quantity_received} of ${orderQuantityText(o, o.quantity)} received` : orderQuantityText(o, o.quantity)}</span></div>
               <div className="dash-card-row"><span>Vendor</span><span>{[o.vendor, o.catalog_number].filter(Boolean).join(" · ") || "—"}</span></div>
               <div className="dash-card-row"><span>Requested</span><span>{whoAndWhen(o.requested_by_name, o.created_at)}</span></div>
               {o.approved_by_name && o.status !== "rejected" && (
@@ -177,7 +181,7 @@ export default function OrdersPage() {
                 <div className="dash-card-row"><span>Total</span><span>${(parseFloat(o.unit_price) * o.quantity).toFixed(2)}</span></div>
               )}
               {o.cost_center && <div className="dash-card-row"><span>Cost center</span><span>{o.cost_center}</span></div>}
-              {o.receipts.length > 0 && (
+              {o.receipts.some((r) => r.lot_number) && (
                 <div className="dash-card-row"><span>Lots</span><span>{receiptsByLot(o.receipts)}</span></div>
               )}
             </div>

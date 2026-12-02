@@ -847,9 +847,11 @@ class ReagentOrderCreate(BaseModel):
     """A new order. ``new_antibody`` adds a reagent the lab doesn't stock yet to
     inventory along with the order. ``mark_ordered`` records that it was
     already placed with the vendor (PO, vendor order #, expected date), for
-    whoever is allowed to place orders."""
+    whoever is allowed to place orders. ``supply_id`` orders a supply instead,
+    with ``quantity`` in its purchase packs (cases)."""
     antibody_id: UUID | None = None
     new_antibody: AntibodyCreate | None = None
+    supply_id: UUID | None = None
     item_name: str | None = None
     vendor: str | None = None
     catalog_number: str | None = None
@@ -866,7 +868,9 @@ class ReagentOrderCreate(BaseModel):
     def require_item(self):
         if self.antibody_id and self.new_antibody:
             raise ValueError("Choose an existing reagent or add a new one, not both")
-        if not self.antibody_id and not self.new_antibody and not (self.item_name and self.item_name.strip()):
+        if self.supply_id and (self.antibody_id or self.new_antibody):
+            raise ValueError("An order is for one reagent or one supply, not both")
+        if not (self.antibody_id or self.new_antibody or self.supply_id or (self.item_name and self.item_name.strip())):
             raise ValueError("Choose a reagent or add a new one")
         return self
 
@@ -914,6 +918,8 @@ class ReagentOrderDelivery(BaseModel):
     Give ``lot_id`` for a lot already in inventory, or ``lot_number`` (with an
     expiration date, or ``no_expiration_date``) for a new one. ``antibody_id``
     is needed only for an older order that names an item but no antibody.
+    For a supply order, ``quantity`` is in purchase packs and a lot is needed
+    only when the supply tracks lots and expiry (the service checks this).
     """
     quantity: int = Field(gt=0, le=100)
     lot_id: UUID | None = None
@@ -923,12 +929,6 @@ class ReagentOrderDelivery(BaseModel):
     no_expiration_date: bool = False
     antibody_id: UUID | None = None
     storage_unit_id: UUID | None = None
-
-    @model_validator(mode="after")
-    def require_lot(self):
-        if not self.lot_id and not (self.lot_number and self.lot_number.strip()):
-            raise ValueError("Choose a lot or enter the new lot number")
-        return self
 
 
 class ReagentOrderDocumentOut(BaseModel):
@@ -945,7 +945,7 @@ class ReagentOrderDocumentOut(BaseModel):
 
 class ReagentOrderReceiptOut(BaseModel):
     id: UUID
-    lot_id: UUID
+    lot_id: UUID | None
     lot_number: str | None = None
     quantity: int
     received_by: UUID
@@ -958,6 +958,12 @@ class ReagentOrderOut(BaseModel):
     lab_id: UUID
     antibody_id: UUID | None
     antibody_label: str | None = None
+    supply_id: UUID | None = None
+    supply_label: str | None = None
+    # For supply orders: quantity counts packages of units_per_package units.
+    supply_unit_name: str | None = None
+    supply_package_name: str | None = None
+    units_per_package: int | None = None
     item_name: str | None
     vendor: str | None
     catalog_number: str | None
@@ -1444,6 +1450,8 @@ class SupplyOut(BaseModel):
     expired_quantity: int = 0
     is_low: bool = False
     last_counted_at: datetime | None = None
+    # Status of the furthest-along open order for this supply, else None.
+    open_order: ReagentOrderStatus | None = None
     batches: list[SupplyBatchOut] = []
 
     class Config:

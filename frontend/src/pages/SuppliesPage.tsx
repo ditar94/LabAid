@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes } from "lucide-react";
 import api from "../api/client";
-import type { Supply, SupplyBatch } from "../api/types";
+import type { ReagentOrder, Supply, SupplyBatch } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import EmptyState from "../components/EmptyState";
+import OrderFormModal from "../components/OrderFormModal";
+import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import StockSummary from "../components/StockSummary";
 import {
   SupplyDetailModal,
@@ -18,9 +20,10 @@ import {
 import { downloadFile } from "../utils/download";
 import { errorDetail } from "../utils/supplies";
 import { pluralize } from "../utils/stock";
+import { ORDER_STATUS_BADGE, isReceivableOrder, isReceivableStatus, orderStatusHint, orderStatusLabel } from "../utils/orders";
 
 export default function SuppliesPage() {
-  const { user } = useAuth();
+  const { user, labSettings } = useAuth();
   const { selectedLab } = useSharedData();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
@@ -32,9 +35,12 @@ export default function SuppliesPage() {
   const [form, setForm] = useState<{ supply?: Supply } | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [stockAction, setStockAction] = useState<{ supply: Supply; action: StockAction; batch?: SupplyBatch } | null>(null);
+  const [ordering, setOrdering] = useState<Supply | null>(null);
+  const [receivingOrder, setReceivingOrder] = useState<ReagentOrder | null>(null);
 
   const canManage = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canChangeStock = canManage || user?.role === "tech";
+  const approvalRequired = labSettings.order_approval_required !== false;
 
   const { data: supplies = [], isSuccess } = useQuery({
     queryKey: ["supplies", selectedLab, showArchived],
@@ -66,10 +72,29 @@ export default function SuppliesPage() {
     try {
       await api.post(`/supplies/${s.id}/use`, { quantity: 1 });
       addToast(`Used 1 ${s.unit_name} of ${s.name}`, "success");
-      queryClient.invalidateQueries({ queryKey: ["supplies"] });
+      // Dropping below the reorder level may have flagged it for ordering.
+      for (const key of ["supplies", "orders"]) queryClient.invalidateQueries({ queryKey: [key] });
     } catch (err) {
       addToast(errorDetail(err, "Could not record the use"), "danger");
     }
+  };
+
+  /** A delivery for an order on its way is received against that order, so the order closes
+   *  and its packing slip stays with it; anything else goes straight into stock. */
+  const receive = async (s: Supply) => {
+    if (s.open_order && isReceivableStatus(s.open_order)) {
+      try {
+        const { data } = await api.get<ReagentOrder[]>("/orders/", { params: { supply_id: s.id, open_only: true } });
+        const order = data.find(isReceivableOrder);
+        if (order) {
+          setReceivingOrder(order);
+          return;
+        }
+      } catch {
+        // Fall back to a plain receive; the stock still goes in.
+      }
+    }
+    setStockAction({ supply: s, action: "receive" });
   };
 
   const printCountSheet = async () => {
@@ -165,6 +190,14 @@ export default function SuppliesPage() {
             </div>
             {s.location && <div className="supply-card-meta">{s.location}</div>}
             <StockSummary count={s.on_hand} unit={s.unit_name} reorderAt={s.low_stock_threshold} />
+            {s.open_order && (
+              <span
+                className={`badge ${ORDER_STATUS_BADGE[s.open_order]} supply-card-order`}
+                title={orderStatusHint(s.open_order, approvalRequired)}
+              >
+                {orderStatusLabel(s.open_order, approvalRequired)}
+              </span>
+            )}
             {s.expired_quantity > 0 && (
               <div className="supply-card-warning">{s.expired_quantity} expired {pluralize(s.unit_name, s.expired_quantity)} to discard</div>
             )}
@@ -173,9 +206,14 @@ export default function SuppliesPage() {
                 <button type="button" className="btn-chip btn-chip-primary" disabled={s.on_hand === 0} onClick={() => takeOne(s)}>
                   Use 1
                 </button>
-                <button type="button" className="btn-chip btn-chip-secondary" onClick={() => setStockAction({ supply: s, action: "receive" })}>
+                <button type="button" className="btn-chip btn-chip-secondary" onClick={() => void receive(s)}>
                   Receive
                 </button>
+                {(s.is_low || s.on_hand === 0) && !s.open_order && (
+                  <button type="button" className="btn-chip btn-chip-secondary" onClick={() => setOrdering(s)}>
+                    Order
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -183,12 +221,13 @@ export default function SuppliesPage() {
       </div>
 
       {form && <SupplyFormModal supply={form.supply} categories={categories} onClose={() => setForm(null)} />}
-      {detail && !stockAction && !form && (
+      {detail && !stockAction && !form && !ordering && !receivingOrder && (
         <SupplyDetailModal
           supply={detail}
           canChangeStock={canChangeStock}
           canManage={canManage}
-          onAction={(action, batch) => setStockAction({ supply: detail, action, batch })}
+          onAction={(action, batch) => (action === "receive" ? void receive(detail) : setStockAction({ supply: detail, action, batch }))}
+          onOrder={() => setOrdering(detail)}
           onEdit={() => setForm({ supply: detail })}
           onClose={() => setDetailId(null)}
         />
@@ -201,6 +240,8 @@ export default function SuppliesPage() {
           onClose={() => setStockAction(null)}
         />
       )}
+      {ordering && <OrderFormModal supply={ordering} onClose={() => setOrdering(null)} />}
+      {receivingOrder && <ReceiveOrderModal order={receivingOrder} onClose={() => setReceivingOrder(null)} />}
     </div>
   );
 }

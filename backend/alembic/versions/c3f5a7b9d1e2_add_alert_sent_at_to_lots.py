@@ -4,7 +4,7 @@ The daily alert digest stamps a lot when it lists it as expiring soon or
 waiting for QC, so the same lot is not emailed again on the next run.
 
 Revision ID: c3f5a7b9d1e2
-Revises: a7d3c9e1f2b4
+Revises: z0d1e2f3a4b5
 Create Date: 2026-12-02 05:00:00.000000
 """
 from typing import Sequence, Union
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'c3f5a7b9d1e2'
-down_revision: Union[str, None] = 'a7d3c9e1f2b4'
+down_revision: Union[str, None] = 'z0d1e2f3a4b5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

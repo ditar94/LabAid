@@ -541,7 +541,8 @@ export type ReagentOrderStatus =
 
 export interface ReagentOrderReceipt {
   id: string;
-  lot_id: string;
+  /** Null for a supply delivery; lot_number then names the supply lot, if it tracks lots. */
+  lot_id: string | null;
   lot_number: string | null;
   quantity: number;
   received_by: string;
@@ -568,6 +569,13 @@ export interface ReagentOrder {
   lab_id: string;
   antibody_id: string | null;
   antibody_label: string | null;
+  /** Set on an order for a general supply (gloves, tips) instead of a reagent. */
+  supply_id: string | null;
+  supply_label: string | null;
+  supply_unit_name: string | null;
+  supply_package_name: string | null;
+  /** Units per pack when the supply is bought by the pack, fixed when the order was made. */
+  units_per_package: number | null;
   item_name: string | null;
   vendor: string | null;
   catalog_number: string | null;
@@ -721,6 +729,8 @@ export interface Supply {
   is_low: boolean;
   last_counted_at: string | null;
   batches: SupplyBatch[];
+  /** Status of the furthest-along open order for this supply, if any. */
+  open_order: ReagentOrderStatus | null;
 }
 
 export type SupplyMovementKind = "received" | "used" | "counted" | "discarded";
