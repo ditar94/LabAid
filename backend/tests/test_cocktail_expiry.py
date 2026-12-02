@@ -12,6 +12,7 @@ import pytest
 
 from app.models.models import (
     Antibody,
+    Lab,
     AuditLog,
     CocktailLot,
     CocktailLotSource,
@@ -157,3 +158,29 @@ class TestRenewing:
         assert renewed.renewal_count == 0
         assert renewed.expiration_date == TODAY
         assert db.query(AuditLog).filter(AuditLog.action == "cocktail_lot.renewed").count() == 0
+
+    def test_renewal_refused_after_source_failed_qc(self, client, db, lab, admin_user, recipe, headers):
+        lots = _source_lots(db, lab, recipe, [None, None])
+        lots[0][1].qc_status = QCStatus.FAILED
+        cocktail = self._cocktail(db, lab, admin_user, recipe, lots)
+
+        res = self._renew(client, headers, cocktail)
+
+        assert res.status_code == 409
+        assert "failed QC" in res.json()["detail"]
+
+    def test_other_labs_source_lot_ignored(self, client, db, lab, admin_user, recipe, headers):
+        lots = _source_lots(db, lab, recipe, [TODAY + timedelta(days=200), None])
+        other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
+        foreign = Lot(
+            id=uuid.uuid4(), lab_id=other.id, antibody_id=lots[1][0].antibody_id,
+            lot_number="FOREIGN", expiration_date=TODAY - timedelta(days=1),
+        )
+        db.add_all([other, foreign])
+        db.commit()
+        cocktail = self._cocktail(db, lab, admin_user, recipe, [lots[0], (lots[1][0], foreign)])
+
+        res = self._renew(client, headers, cocktail)
+
+        assert res.status_code == 200, res.text
+        assert res.json()["expiration_date"] == (TODAY + timedelta(days=30)).isoformat()

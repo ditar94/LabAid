@@ -172,7 +172,7 @@ def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Cockt
     Renewal resets QC to pending and clears the previous approval, so the
     renewed batch gets its own QC sign-off. Refused with 409 once the recipe's ``max_renewals`` is
     reached (a null limit means unlimited renewals), or when a source lot
-    has expired. The new expiry is capped at the earliest source lot expiry.
+    has since failed QC or expired. The new expiry is capped at the earliest source lot expiry.
     """
     recipe = db.get(CocktailRecipe, cocktail_lot.recipe_id)
     if not recipe:
@@ -187,9 +187,12 @@ def renew_cocktail_lot(db: Session, *, cocktail_lot: CocktailLot, user) -> Cockt
     source_lots = (
         db.query(Lot)
         .join(CocktailLotSource, CocktailLotSource.source_lot_id == Lot.id)
-        .filter(CocktailLotSource.cocktail_lot_id == cocktail_lot.id)
+        .filter(CocktailLotSource.cocktail_lot_id == cocktail_lot.id, Lot.lab_id == cocktail_lot.lab_id)
         .all()
     )
+    failed = next((lot for lot in source_lots if lot.qc_status == QCStatus.FAILED), None)
+    if failed:
+        raise HTTPException(status_code=409, detail=f"Can't renew: source lot {failed.lot_number} failed QC.")
     today = date.today()
     earliest = _earliest_expiring(source_lots)
     if earliest and earliest.expiration_date < today:
