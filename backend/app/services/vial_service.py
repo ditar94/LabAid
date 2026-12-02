@@ -201,6 +201,12 @@ def receive_vials(
     return vials
 
 
+# Header on the 409s below naming which check stopped the open, so the client
+# can react without parsing the message: "qc_failed" (never allowed),
+# "qc_pending" (confirm and give a reason) or "expired" (confirm).
+OPEN_CHECK_HEADER = "X-Open-Check"
+
+
 def _lot_override_notes(lot: Lot, *, force: bool, qc_override_reason: str | None, today: date) -> list[str]:
     """Check that vials from ``lot`` may be opened and return the audit notes.
 
@@ -215,6 +221,7 @@ def _lot_override_notes(lot: Lot, *, force: bool, qc_override_reason: str | None
         raise HTTPException(
             status_code=409,
             detail=f"Lot {lot.lot_number} failed QC and can't be used.",
+            headers={OPEN_CHECK_HEADER: "qc_failed"},
         )
     expired = lot.expiration_date is not None and lot.expiration_date < today
     if not force:
@@ -222,11 +229,13 @@ def _lot_override_notes(lot: Lot, *, force: bool, qc_override_reason: str | None
             raise HTTPException(
                 status_code=409,
                 detail=f"Lot {lot.lot_number} QC status is '{lot.qc_status.value}'. Lot must be approved before opening vials.",
+                headers={OPEN_CHECK_HEADER: "qc_pending"},
             )
         if expired:
             raise HTTPException(
                 status_code=409,
                 detail=f"Lot {lot.lot_number} expired on {lot.expiration_date.isoformat()}.",
+                headers={OPEN_CHECK_HEADER: "expired"},
             )
     notes: list[str] = []
     if lot.qc_status != QCStatus.APPROVED:

@@ -333,7 +333,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Open-Check"],
 )
 if settings.PROXY_HOPS:
     app.add_middleware(TrustedProxyMiddleware, hops=settings.PROXY_HOPS)
