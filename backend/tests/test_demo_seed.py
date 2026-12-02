@@ -12,15 +12,19 @@ from app.core.security import hash_password
 from app.models.models import (
     Antibody,
     AuditLog,
+    Designation,
     Lab,
     Lot,
     ReagentOrder,
     ReagentOrderReceipt,
     ReagentOrderStatus,
+    StorageCell,
+    StorageUnit,
     SupplyMovement,
     User,
     UserRole,
     Vial,
+    VialStatus,
 )
 from app.services.demo_service import seed_demo_lab
 from app.services import supply_service
@@ -90,3 +94,31 @@ def test_demo_supplies_have_counts_history_and_a_low_item(db, seeded):
     used = db.query(SupplyMovement).filter(SupplyMovement.lab_id == seeded.id, SupplyMovement.kind == "used").count()
     assert used > 0
 
+
+
+def test_demo_has_ivd_kits_with_their_markers(db, seeded):
+    kits = (
+        db.query(Antibody)
+        .filter(Antibody.lab_id == seeded.id, Antibody.designation == Designation.IVD)
+        .all()
+    )
+    assert len(kits) >= 2
+    tbnk = next(k for k in kits if k.short_code == "TBNK")
+    assert [(c.target, c.fluorochrome) for c in tbnk.components] == [
+        ("CD3", "FITC"), ("CD16+CD56", "PE"), ("CD45", "PerCP-Cy5.5"),
+        ("CD4", "PE-Cy7"), ("CD19", "APC"), ("CD8", "APC-Cy7"),
+    ]
+    kit_fridge = db.query(StorageUnit).filter(StorageUnit.lab_id == seeded.id, StorageUnit.name.like("IVD Kit%")).one()
+    sealed = (
+        db.query(Vial).join(Lot)
+        .filter(Lot.antibody_id.in_([k.id for k in kits]), Vial.status == VialStatus.SEALED)
+        .all()
+    )
+    assert sealed and all(db.get(StorageCell, v.location_cell_id).storage_unit_id == kit_fridge.id for v in sealed)
+
+
+def test_demo_has_cytometer_supplies_and_more_than_one_low(db, seeded):
+    rows = supply_service.to_out(db, supply_service.list_supplies(db, seeded.id))
+    names = {r.name for r in rows}
+    assert {"FACSFlow sheath fluid, 20 L", "Trucount absolute counting tubes"} <= names
+    assert sum(r.is_low for r in rows) >= 2
