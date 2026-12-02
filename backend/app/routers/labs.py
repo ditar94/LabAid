@@ -338,7 +338,7 @@ def billing_checkout(
     if lab.billing_status in ("active", "past_due"):
         raise HTTPException(status_code=409, detail="Please use the billing portal to manage your existing subscription")
     try:
-        price_id = _resolve_price_id(body.plan_tier) if body.plan_tier else None
+        price_id = _resolve_price_id(body.plan_tier, body.billing_interval)
         # For trial labs, pass old trial sub ID so webhook can cancel it after new sub activates
         old_trial_sub = None
         if lab.stripe_subscription_id and lab.billing_status == "trial":
@@ -419,6 +419,7 @@ def billing_status(
             result["collection_method"] = details["collection_method"]
             result["cancel_at_period_end"] = details.get("cancel_at_period_end", False)
             result["latest_invoice_status"] = details.get("latest_invoice_status")
+            result["billing_interval"] = details["billing_interval"]
             if details.get("plan_tier"):
                 result["plan_tier"] = details["plan_tier"]
                 result["plan_name"] = _PLAN_NAMES.get(details["plan_tier"], result["plan_name"])
@@ -556,7 +557,7 @@ def billing_invoice(
                     lab.stripe_customer_id, params=customer_params,
                 )
         if lab.stripe_subscription_id and lab.billing_status == "trial":
-            subscription_id = convert_trial_to_invoice(db, lab)
+            subscription_id = convert_trial_to_invoice(db, lab, price_id=price_id)
         else:
             subscription_id = create_invoice_subscription(db, lab, price_id=price_id)
 
@@ -650,6 +651,40 @@ def switch_payment_method(
         raise HTTPException(status_code=502, detail=str(getattr(e, "user_message", None) or "Payment service temporarily unavailable"))
     db.commit()
     return {"status": "ok", "message": "Switched to invoice billing. Future charges will be invoiced."}
+
+
+@router.post("/billing/switch-to-annual", response_model=schemas.UpgradeConfirmResponse)
+def switch_billing_to_annual(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_role(
+        models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
+    )),
+):
+    """Move a monthly Standard subscription to annual billing, charging the card now."""
+    if not app_settings.STRIPE_SECRET_KEY:
+        raise HTTPException(status_code=501, detail="Billing is not configured")
+    if not current_user.lab_id:
+        raise HTTPException(status_code=400, detail="User has no lab")
+    lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
+    if not lab:
+        raise HTTPException(status_code=404, detail="Lab not found")
+
+    from app.services.stripe_service import switch_to_annual
+    from stripe._error import StripeError
+    try:
+        switch_to_annual(lab)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except StripeError as e:
+        logger.error("Stripe error: %s", e)
+        raise HTTPException(status_code=502, detail=str(getattr(e, "user_message", None) or "Payment service temporarily unavailable"))
+    log_audit(
+        db, lab_id=lab.id, user_id=current_user.id,
+        action="lab.billing_updated", entity_type="lab", entity_id=lab.id,
+        note="Switched billing: monthly → annual",
+    )
+    db.commit()
+    return {"status": "ok", "message": "Switched to annual billing."}
 
 
 @router.post("/billing/upgrade/preview", response_model=schemas.UpgradePreviewResponse)

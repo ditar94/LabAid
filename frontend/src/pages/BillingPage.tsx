@@ -5,10 +5,12 @@ import { CreditCard, Calendar, Mail, Clock, Check, ShieldCheck, ExternalLink, Al
 import api from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
 
 const PaymentChoiceModal = lazy(() => import("../components/PaymentChoiceModal"));
 const EnterpriseUpgradeModal = lazy(() => import("../components/EnterpriseUpgradeModal"));
 const SwitchToInvoiceModal = lazy(() => import("../components/SwitchToInvoiceModal"));
+const SwitchToAnnualModal = lazy(() => import("../components/SwitchToAnnualModal"));
 
 interface BillingStatus {
   billing_status: string;
@@ -24,6 +26,7 @@ interface BillingStatus {
   latest_invoice_status: string | null;
   cancellation_reason?: string | null;
   plan_tier?: string;
+  billing_interval?: "year" | "month";
 }
 
 const CANCELLATION_MESSAGES: Record<string, string> = {
@@ -75,6 +78,7 @@ export default function BillingPage() {
   const [showModal, setShowModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showSwitchToInvoice, setShowSwitchToInvoice] = useState(false);
+  const [showSwitchToAnnual, setShowSwitchToAnnual] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(searchParams.get("billing") === "success");
 
   const { data: billing, isLoading } = useQuery<BillingStatus>({
@@ -144,7 +148,12 @@ export default function BillingPage() {
   const isPastDue = billing.billing_status === "past_due";
   const isCancelled = billing.billing_status === "cancelled";
   const isEnterprise = billing.plan_tier === "enterprise";
+  const isMonthly = billing.billing_interval === "month";
   const canUpgrade = isActive && !isEnterprise && !billing.cancel_at_period_end;
+  const canSwitchToAnnual = billing.billing_status === "active" && isMonthly && !billing.cancel_at_period_end;
+  const currentPrice = isEnterprise
+    ? `${usd(ENTERPRISE_YEARLY)}/year`
+    : isMonthly ? `${usd(STANDARD_MONTHLY)}/month` : `${usd(STANDARD_YEARLY)}/year`;
 
   const trialExpired = isTrial && billing.trial_ends_at && new Date(billing.trial_ends_at) < new Date();
   const trialDaysLeft = isTrial && billing.trial_ends_at
@@ -201,10 +210,12 @@ export default function BillingPage() {
                   </span>
                 </div>
                 <div className="billing-plan-price">
-                  <span className="billing-plan-amount">$150</span>
+                  <span className="billing-plan-amount">{perMonth(STANDARD_YEARLY)}</span>
                   <span className="billing-plan-period">/month</span>
                 </div>
-                <div className="billing-plan-billed">$1,800 billed annually &middot; Unlimited users</div>
+                <div className="billing-plan-billed">
+                  {usd(STANDARD_YEARLY)} billed yearly, or {usd(STANDARD_MONTHLY)} month to month &middot; Unlimited users
+                </div>
               </div>
             </div>
 
@@ -292,7 +303,14 @@ export default function BillingPage() {
                       {statusLabel(billing.billing_status)}
                     </span>
                   </div>
-                  <div className="billing-plan-billed">{isEnterprise ? "$5,400/year" : "$1,800/year"} &middot; Unlimited users</div>
+                  <div className="billing-plan-billed">
+                    {currentPrice} &middot; Unlimited users
+                    {canSwitchToAnnual && (
+                      <button className="btn-link" style={{ marginLeft: 8, fontSize: 13 }} onClick={() => setShowSwitchToAnnual(true)}>
+                        Switch to yearly and save {usd(STANDARD_YEARLY_SAVINGS)}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               <button className="btn-primary billing-portal-btn" onClick={handlePortal}>
@@ -336,7 +354,7 @@ export default function BillingPage() {
               <div className="billing-info-label">Payment Method</div>
               <div className="billing-info-value">
                 {paymentMethodLabel(billing.collection_method)}
-                {isActive && billing.collection_method === "charge_automatically" && !billing.cancel_at_period_end && (
+                {isActive && billing.collection_method === "charge_automatically" && !billing.cancel_at_period_end && !isMonthly && (
                   <button className="btn-link" style={{ marginLeft: 8, fontSize: 13 }} onClick={() => setShowSwitchToInvoice(true)}>
                     Switch to invoice
                   </button>
@@ -382,10 +400,10 @@ export default function BillingPage() {
                     Upgrade to Enterprise
                   </div>
                   <div className="billing-plan-price">
-                    <span className="billing-plan-amount">$450</span>
+                    <span className="billing-plan-amount">{perMonth(ENTERPRISE_YEARLY)}</span>
                     <span className="billing-plan-period">/month</span>
                   </div>
-                  <div className="billing-plan-billed">$5,400 billed annually &middot; Unlimited users</div>
+                  <div className="billing-plan-billed">{usd(ENTERPRISE_YEARLY)} billed yearly &middot; Unlimited users</div>
                 </div>
               </div>
               <ul className="billing-plan-features">
@@ -421,6 +439,19 @@ export default function BillingPage() {
               refreshUser();
               setShowUpgradeModal(false);
               addToast("Upgrade to Enterprise complete! Your plan has been updated.", "success");
+            }}
+          />
+        </Suspense>
+      )}
+
+      {showSwitchToAnnual && (
+        <Suspense fallback={null}>
+          <SwitchToAnnualModal
+            onClose={() => setShowSwitchToAnnual(false)}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: ["billing-status"] });
+              setShowSwitchToAnnual(false);
+              addToast("Switched to yearly billing.", "success");
             }}
           />
         </Suspense>

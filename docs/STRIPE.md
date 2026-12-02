@@ -17,10 +17,23 @@ Settings (entered in the Render dashboard, `sync: false` in `render.yaml`, never
 |----------|------------|
 | `STRIPE_SECRET_KEY` | API secret key (`sk_live_...` in production, `sk_test_...` on staging) |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint that points at this service |
-| `STRIPE_PRICE_ID` | Price for the Standard plan |
+| `STRIPE_PRICE_ID` | Price for the Standard plan, billed yearly |
+| `STRIPE_MONTHLY_PRICE_ID` | Price for the Standard plan, billed monthly (card only) |
 | `STRIPE_ENTERPRISE_PRICE_ID` | Price for the Enterprise plan |
 
 Stripe keeps test and live mode fully separate: products, prices, webhooks and customers don't carry over between them.
+
+## Plans and prices
+
+| Plan | Price | Lookup key | How it can be paid |
+|------|-------|------------|--------------------|
+| Standard, yearly | $2,400/yr | `standard_annual` | Card or invoice |
+| Standard, monthly | $249/mo | `standard_monthly` | Card only |
+| Enterprise | $5,400/yr | `enterprise_annual` | Card or invoice |
+
+Both Standard prices sit on the "LabAid Standard" product. Monthly is card only because a net-30 invoice every month would overlap the next one, so `switch_to_invoice` refuses a monthly subscription; the lab switches to yearly first (Billing page, "Switch to yearly"), which charges the yearly price at once less credit for the unused month. An Enterprise upgrade from monthly works the same way: the interval changes, so the period restarts and the full year is charged less the credit. Trials start on the yearly Standard price, and a trial converted to invoice billing is moved onto the price of the plan the lab chose.
+
+The app's displayed prices live in `frontend/src/utils/pricing.ts`; `frontend/pricing.html` has its own copy. Change them together with the Stripe prices. Prices can't be edited in Stripe, so a price change means a new price (move the lookup key with `transfer_lookup_key`), new `STRIPE_*_PRICE_ID` values on both Render services, and then archiving the old price. Existing subscriptions keep their old price until they are moved.
 
 ---
 
@@ -53,7 +66,7 @@ Handled today:
 
 ### Stripe on staging
 
-Staging uses its own test-mode objects, entered on the `labaid-staging` service: the products "LabAid Standard" ($1,800/yr) and "LabAid Enterprise" ($5,400/yr), a webhook at the staging address with the events above, and a default Customer Portal configuration matching production's (payment method, invoice history, email/address/tax ID updates, cancel at period end, no plan switching). If any of these is recreated, update the matching staging variable.
+Staging uses its own test-mode objects, entered on the `labaid-staging` service: the products "LabAid Standard" ($2,400/yr and $249/mo) and "LabAid Enterprise" ($5,400/yr), a webhook at the staging address with the events above, and a default Customer Portal configuration matching production's (payment method, invoice history, email/address/tax ID updates, cancel at period end, no plan switching). If any of these is recreated, update the matching staging variable.
 
 Checkout's card form sits behind a captcha, so automated checks stop at the `cs_test_` checkout page. To exercise the webhook end to end, create a subscription in test mode for a staging lab's Stripe customer (card `pm_card_visa`) and confirm its events show as delivered.
 
@@ -76,6 +89,8 @@ Verified end to end on December 2, 2026 with Stripe test clocks (real Stripe eve
 | Invoice past its 30-day due date | `past_due` (reminders don't change it) | Yes |
 | Invoice never paid (Stripe cancels) | `cancelled`, reason `invoice_uncollectible`; invoice billing then needs a super admin to clear the block | No |
 | Enterprise upgrade | Card is charged the prorated difference at once (refused if the card declines); invoice labs get the invoice by email | Yes |
+| Monthly renewal paid or failed | Same as a card renewal, every month | Yes |
+| Monthly lab switches to yearly | Card is charged the yearly price less the unused month at once (refused if the card declines); the period restarts | Yes |
 
 To repeat the time-based checks, create the customer on a test clock (`test_clock=` on customer create) before the lab's trial subscription, then advance the clock. Test clocks can't be attached to an existing customer.
 

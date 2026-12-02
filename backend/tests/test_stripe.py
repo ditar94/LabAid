@@ -9,9 +9,12 @@ import pytest
 
 from stripe._error import SignatureVerificationError
 
-from app.models.models import AuditLog, StripeEvent
+from app.core.security import create_access_token, hash_password
+from app.models.models import AuditLog, Lab, StripeEvent, User, UserRole
 from app.services.stripe_service import (
-    apply_subscription_status, create_trial_subscription, preview_upgrade, upgrade_plan,
+    _resolve_billing_interval, _resolve_plan_tier, _resolve_price_id, apply_subscription_status,
+    convert_trial_to_invoice, create_trial_subscription, preview_upgrade, switch_to_annual,
+    switch_to_invoice, upgrade_plan,
 )
 
 
@@ -1111,3 +1114,213 @@ class TestUpgradePlan:
 
         details = client.invoices.create_preview.call_args.kwargs["params"]["subscription_details"]
         assert details["proration_behavior"] == "always_invoice"
+
+
+def _sub_on_price(price_id):
+    """A Stripe subscription mock whose single item is on ``price_id``."""
+    sub = MagicMock(collection_method="charge_automatically")
+    sub.__getitem__.side_effect = lambda key: {
+        "items": {"data": [{"id": "si_1", "price": {"id": price_id}}]},
+    }[key]
+    return sub
+
+
+def _user_headers(db, lab, role, email):
+    user = User(
+        id=uuid.uuid4(), lab_id=lab.id, email=email, hashed_password=hash_password("pw"),
+        full_name=email, role=role, is_active=True, must_change_password=False,
+    )
+    db.add(user)
+    db.commit()
+    token = create_access_token({"sub": str(user.id), "lab_id": str(lab.id), "role": role.value})
+    return {"Authorization": f"Bearer {token}"}
+
+
+class TestMonthlyBilling:
+    """Standard is sold yearly or monthly (card only); Enterprise only yearly."""
+
+    @staticmethod
+    def _prices(mock_settings):
+        mock_settings.STRIPE_PRICE_ID = "price_year"
+        mock_settings.STRIPE_MONTHLY_PRICE_ID = "price_month"
+        mock_settings.STRIPE_ENTERPRISE_PRICE_ID = "price_ent"
+
+    @patch("app.services.stripe_service.settings")
+    def test_price_for_each_plan_and_interval(self, mock_settings):
+        self._prices(mock_settings)
+        assert _resolve_price_id(None) == "price_year"
+        assert _resolve_price_id("standard", "month") == "price_month"
+        assert _resolve_price_id("enterprise") == "price_ent"
+        with pytest.raises(ValueError):
+            _resolve_price_id("enterprise", "month")
+        mock_settings.STRIPE_MONTHLY_PRICE_ID = None
+        with pytest.raises(ValueError):
+            _resolve_price_id("standard", "month")
+
+    @patch("app.services.stripe_service.settings")
+    def test_monthly_price_is_standard_tier_and_monthly_interval(self, mock_settings):
+        self._prices(mock_settings)
+        assert _resolve_plan_tier("price_month") == "standard"
+        assert _resolve_billing_interval("price_month") == "month"
+        assert _resolve_billing_interval("price_year") == "year"
+        assert _resolve_billing_interval("price_ent") == "year"
+
+    @patch("app.services.stripe_service.create_checkout_session", return_value="https://checkout")
+    @patch("app.services.stripe_service.settings")
+    @patch("app.routers.labs.app_settings")
+    def test_checkout_uses_monthly_price(self, mock_app_settings, mock_settings, mock_checkout, client, auth_headers):
+        mock_app_settings.STRIPE_SECRET_KEY = "sk_test"
+        self._prices(mock_settings)
+        res = client.post("/api/labs/billing/checkout", json={
+            "success_url": "http://localhost/s", "cancel_url": "http://localhost/c",
+            "plan_tier": "standard", "billing_interval": "month",
+        }, headers=auth_headers)
+        assert res.status_code == 200
+        assert mock_checkout.call_args.kwargs["price_id"] == "price_month"
+
+    @patch("app.services.stripe_service.create_checkout_session", return_value="https://checkout")
+    @patch("app.services.stripe_service.settings")
+    @patch("app.routers.labs.app_settings")
+    def test_checkout_refuses_monthly_enterprise_and_unknown_interval(
+        self, mock_app_settings, mock_settings, mock_checkout, client, auth_headers,
+    ):
+        mock_app_settings.STRIPE_SECRET_KEY = "sk_test"
+        self._prices(mock_settings)
+        base = {"success_url": "http://localhost/s", "cancel_url": "http://localhost/c"}
+        res = client.post("/api/labs/billing/checkout", json={
+            **base, "plan_tier": "enterprise", "billing_interval": "month",
+        }, headers=auth_headers)
+        assert res.status_code == 400
+        res = client.post("/api/labs/billing/checkout", json={
+            **base, "billing_interval": "week",
+        }, headers=auth_headers)
+        assert res.status_code == 422
+        mock_checkout.assert_not_called()
+
+    @patch("app.services.stripe_service.get_subscription_details")
+    @patch("app.routers.labs.app_settings")
+    def test_status_reports_billing_interval(self, mock_app_settings, mock_details, client, auth_headers, db, lab):
+        mock_app_settings.STRIPE_SECRET_KEY = "sk_test"
+        lab.stripe_subscription_id = "sub_m"
+        lab.billing_status = "active"
+        db.commit()
+        mock_details.return_value = {
+            "status": "active", "current_period_start": 1, "current_period_end": 2, "created": 1,
+            "collection_method": "charge_automatically", "cancel_at_period_end": False,
+            "latest_invoice_status": "paid", "trial_end": None, "cancellation_reason": None,
+            "plan_tier": "standard", "billing_interval": "month",
+        }
+        res = client.get("/api/labs/billing/status", headers=auth_headers)
+        assert res.json()["billing_interval"] == "month"
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_monthly_lab_cannot_switch_to_invoice(self, mock_settings, mock_get_client, lab):
+        self._prices(mock_settings)
+        client = MagicMock()
+        client.subscriptions.retrieve.return_value = _sub_on_price("price_month")
+        mock_get_client.return_value = client
+        lab.stripe_subscription_id = "sub_m"
+        with pytest.raises(ValueError):
+            switch_to_invoice(lab)
+        client.subscriptions.update.assert_not_called()
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_trial_to_invoice_moves_item_to_chosen_price(self, mock_settings, mock_get_client, db, lab):
+        self._prices(mock_settings)
+        mock_settings.STRIPE_CHECK_ADDRESS = None
+        client = MagicMock()
+        client.subscriptions.retrieve.return_value = _sub_on_price("price_old")
+        client.subscriptions.update.return_value = MagicMock(latest_invoice=None)
+        mock_get_client.return_value = client
+        lab.stripe_subscription_id = "sub_trial"
+
+        convert_trial_to_invoice(db, lab, price_id="price_ent")
+
+        params = client.subscriptions.update.call_args.kwargs["params"]
+        assert params["items"] == [{"id": "si_1", "price": "price_ent"}]
+
+        convert_trial_to_invoice(db, lab)
+        params = client.subscriptions.update.call_args.kwargs["params"]
+        assert params["items"] == [{"id": "si_1", "price": "price_year"}]
+
+
+class TestSwitchToAnnual:
+    """A monthly lab moves to the annual price now and its card is charged the difference."""
+
+    @staticmethod
+    def _setup(mock_settings, mock_get_client, db, lab, price="price_month"):
+        mock_settings.STRIPE_PRICE_ID = "price_year"
+        mock_settings.STRIPE_MONTHLY_PRICE_ID = "price_month"
+        client = MagicMock()
+        client.subscriptions.retrieve.return_value = _sub_on_price(price)
+        mock_get_client.return_value = client
+        lab.stripe_subscription_id = "sub_m"
+        lab.billing_status = "active"
+        lab.cancel_at_period_end = False
+        db.commit()
+        return client
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_charges_now_or_fails(self, mock_settings, mock_get_client, db, lab):
+        client = self._setup(mock_settings, mock_get_client, db, lab)
+        switch_to_annual(lab)
+        params = client.subscriptions.update.call_args.kwargs["params"]
+        assert params["items"] == [{"id": "si_1", "price": "price_year"}]
+        assert params["proration_behavior"] == "always_invoice"
+        assert params["payment_behavior"] == "error_if_incomplete"
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    def test_refuses_annual_inactive_and_cancelling_labs(self, mock_settings, mock_get_client, db, lab):
+        client = self._setup(mock_settings, mock_get_client, db, lab, price="price_year")
+        with pytest.raises(ValueError):
+            switch_to_annual(lab)
+
+        client = self._setup(mock_settings, mock_get_client, db, lab)
+        lab.billing_status = "past_due"
+        with pytest.raises(ValueError):
+            switch_to_annual(lab)
+
+        lab.billing_status = "active"
+        lab.cancel_at_period_end = True
+        with pytest.raises(ValueError):
+            switch_to_annual(lab)
+        client.subscriptions.update.assert_not_called()
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    @patch("app.routers.labs.app_settings")
+    def test_endpoint_switches_own_lab_and_audits(
+        self, mock_app_settings, mock_settings, mock_get_client, client, auth_headers, db, lab,
+    ):
+        mock_app_settings.STRIPE_SECRET_KEY = "sk_test"
+        other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={},
+                    stripe_subscription_id="sub_other", billing_status="active")
+        db.add(other)
+        stripe_client = self._setup(mock_settings, mock_get_client, db, lab)
+
+        res = client.post("/api/labs/billing/switch-to-annual", headers=auth_headers)
+
+        assert res.status_code == 200
+        assert stripe_client.subscriptions.update.call_args.args[0] == "sub_m"
+        entry = db.query(AuditLog).filter(AuditLog.lab_id == lab.id, AuditLog.action == "lab.billing_updated").one()
+        assert "annual" in entry.note
+        assert db.query(AuditLog).filter(AuditLog.lab_id == other.id).count() == 0
+
+    @patch("app.services.stripe_service.get_stripe_client")
+    @patch("app.services.stripe_service.settings")
+    @patch("app.routers.labs.app_settings")
+    def test_endpoint_requires_lab_admin(
+        self, mock_app_settings, mock_settings, mock_get_client, client, db, lab,
+    ):
+        mock_app_settings.STRIPE_SECRET_KEY = "sk_test"
+        stripe_client = self._setup(mock_settings, mock_get_client, db, lab)
+        headers = _user_headers(db, lab, UserRole.TECH, "tech@test.com")
+
+        res = client.post("/api/labs/billing/switch-to-annual", headers=headers)
+
+        assert res.status_code == 403
+        stripe_client.subscriptions.update.assert_not_called()

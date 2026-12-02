@@ -68,11 +68,29 @@ def _resolve_plan_tier(price_id: str | None) -> str:
     return "standard"
 
 
-def _resolve_price_id(plan_tier: str | None) -> str:
+def _resolve_billing_interval(price_id: str | None) -> str:
+    """Return "month" for the monthly Standard price and "year" for every other price."""
+    if price_id and settings.STRIPE_MONTHLY_PRICE_ID and price_id == settings.STRIPE_MONTHLY_PRICE_ID:
+        return "month"
+    return "year"
+
+
+def _resolve_price_id(plan_tier: str | None, billing_interval: str = "year") -> str:
+    """Map a plan and billing interval to its Stripe price.
+
+    Only Standard has a monthly price. Enterprise is sold yearly because its
+    buyers pay by purchase order.
+    """
     if plan_tier == "enterprise":
+        if billing_interval == "month":
+            raise ValueError("Enterprise is billed annually")
         if not settings.STRIPE_ENTERPRISE_PRICE_ID:
             raise ValueError("Enterprise billing is not configured")
         return settings.STRIPE_ENTERPRISE_PRICE_ID
+    if billing_interval == "month":
+        if not settings.STRIPE_MONTHLY_PRICE_ID:
+            raise ValueError("Monthly billing is not configured")
+        return settings.STRIPE_MONTHLY_PRICE_ID
     return settings.STRIPE_PRICE_ID
 
 
@@ -312,6 +330,7 @@ def get_subscription_details(lab: Lab) -> dict | None:
             "trial_end": sub.trial_end,
             "cancellation_reason": cancellation_reason,
             "plan_tier": _resolve_plan_tier(price_id),
+            "billing_interval": _resolve_billing_interval(price_id),
         }
     except Exception as e:
         logger.warning("Could not fetch subscription %s: %s", lab.stripe_subscription_id, type(e).__name__)
@@ -353,15 +372,26 @@ def create_trial_subscription(db: Session, lab: Lab, trial_days: int = 7) -> str
 
 
 
-def convert_trial_to_invoice(db: Session, lab: Lab) -> str:
-    """End the trial now and bill the same subscription by invoice."""
+def convert_trial_to_invoice(db: Session, lab: Lab, price_id: str | None = None) -> str:
+    """End the trial now and bill the same subscription by invoice.
+
+    The trial item is moved to the chosen plan's price (Standard by default),
+    because a trial may have started on an older or different price than the
+    one the lab is buying.
+    """
     client = get_stripe_client()
+    sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
+    item_id, _ = _get_subscription_item_and_price(sub)
+    if not item_id:
+        raise ValueError("Could not determine subscription item")
     description = "LabAid Annual Subscription"
     if settings.STRIPE_CHECK_ADDRESS:
         description += f"\n\nTo pay by check, please mail to:\n{settings.STRIPE_CHECK_ADDRESS}"
     updated_sub = client.subscriptions.update(
         lab.stripe_subscription_id,
         params={
+            "items": [{"id": item_id, "price": price_id or settings.STRIPE_PRICE_ID}],
+            "proration_behavior": "none",
             "collection_method": "send_invoice",
             "days_until_due": 30,
             "trial_end": "now",
@@ -380,10 +410,18 @@ def convert_trial_to_invoice(db: Session, lab: Lab) -> str:
 
 
 def switch_to_invoice(lab: Lab) -> None:
-    """Move a card-billed subscription to invoice billing from the next renewal."""
+    """Move a card-billed subscription to invoice billing from the next renewal.
+
+    Monthly plans are refused: a net-30 invoice every month would overlap the
+    next one, so a monthly lab switches to annual billing first.
+    """
     if not lab.stripe_subscription_id:
         raise ValueError("Lab has no subscription")
     client = get_stripe_client()
+    sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
+    _, price_id = _get_subscription_item_and_price(sub)
+    if _resolve_billing_interval(price_id) == "month":
+        raise ValueError("Invoice billing is available on annual plans. Switch to annual billing first.")
     tier = "Enterprise" if lab.plan_tier == "enterprise" else ""
     description = f"LabAid Annual Subscription{' — ' + tier if tier else ''}"
     if settings.STRIPE_CHECK_ADDRESS:
@@ -528,6 +566,43 @@ def apply_subscription_status(
 
     # Invalidate suspension cache so middleware picks up new status immediately
     suspension_cache.pop(str(lab.id), None)
+
+
+def switch_to_annual(lab: Lab) -> str:
+    """Move a monthly card subscription to the annual Standard price now.
+
+    Changing the interval restarts the billing period today. ``always_invoice``
+    charges the annual price at once, less credit for the unused part of the
+    current month, and ``error_if_incomplete`` refuses the switch if the card
+    declines so a lab never lands on annual unpaid.
+    """
+    if not settings.STRIPE_PRICE_ID:
+        raise ValueError("Annual billing is not configured")
+    if not lab.stripe_subscription_id:
+        raise ValueError("Lab has no subscription")
+    if lab.billing_status != BillingStatus.ACTIVE.value:
+        raise ValueError("Only active subscriptions can switch to annual billing")
+    if lab.cancel_at_period_end:
+        raise ValueError("Subscription is scheduled for cancellation. Reactivate before switching.")
+
+    client = get_stripe_client()
+    sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
+    item_id, price_id = _get_subscription_item_and_price(sub)
+    if not item_id:
+        raise ValueError("Could not determine subscription item")
+    if _resolve_billing_interval(price_id) != "month":
+        raise ValueError("Subscription is already billed annually")
+
+    client.subscriptions.update(
+        lab.stripe_subscription_id,
+        params={
+            "items": [{"id": item_id, "price": settings.STRIPE_PRICE_ID}],
+            "proration_behavior": "always_invoice",
+            "payment_behavior": "error_if_incomplete",
+        },
+        options={"idempotency_key": f"to_annual_{lab.id}_{int(time.time() // 300)}"},
+    )
+    return lab.stripe_subscription_id
 
 
 def preview_upgrade(lab: Lab) -> dict:
