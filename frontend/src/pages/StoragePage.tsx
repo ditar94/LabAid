@@ -253,7 +253,7 @@ export default function StoragePage() {
       <div>
         <h1>Storage Units</h1>
         <p className="page-desc">
-          Storage tracking is disabled for this lab. Enable it in Dashboard Settings to manage storage grids and container locations.
+          Storage tracking is turned off for this lab. A lab admin can turn it on in Settings.
         </p>
       </div>
     );
@@ -294,30 +294,33 @@ export default function StoragePage() {
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             required
           />
-          <input
-            type="number"
-            aria-label="Number of rows"
-            placeholder="Rows"
-            min={1}
-            max={26}
-            value={form.rows}
-            onChange={(e) =>
-              setForm({ ...form, rows: parseInt(e.target.value) || 1 })
-            }
-            required
-          />
-          <input
-            type="number"
-            aria-label="Number of columns"
-            placeholder="Columns"
-            min={1}
-            max={26}
-            value={form.cols}
-            onChange={(e) =>
-              setForm({ ...form, cols: parseInt(e.target.value) || 1 })
-            }
-            required
-          />
+          {/* Visible labels: the fields start filled in, so a placeholder never shows. */}
+          <label className="inline-form-field">
+            Rows
+            <input
+              type="number"
+              min={1}
+              max={26}
+              value={form.rows}
+              onChange={(e) =>
+                setForm({ ...form, rows: parseInt(e.target.value) || 1 })
+              }
+              required
+            />
+          </label>
+          <label className="inline-form-field">
+            Columns
+            <input
+              type="number"
+              min={1}
+              max={26}
+              value={form.cols}
+              onChange={(e) =>
+                setForm({ ...form, cols: parseInt(e.target.value) || 1 })
+              }
+              required
+            />
+          </label>
           <input
             aria-label="Temperature"
             placeholder="Temperature (e.g., -20C)"
@@ -415,7 +418,7 @@ export default function StoragePage() {
               <>
                 {selectedGrid.unit.is_temporary && !isMoving && (
                   <p className="sv-toolbar-hint">
-                    Newly received vials appear here. Use <strong>Move Vials</strong> to transfer them to permanent storage.
+                    Newly received vials appear here. Use <strong>Move</strong> to transfer them to permanent storage.
                   </p>
                 )}
                 {stockingMode && (
