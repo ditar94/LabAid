@@ -29,6 +29,9 @@ from app.models.models import (
     ReagentOrderStatus,
     StorageCell,
     StorageUnit,
+    Supply,
+    SupplyBatch,
+    SupplyMovement,
     User,
     Vial,
 )
@@ -41,7 +44,7 @@ from app.services.audit import (
 )
 from app.services.object_storage import object_storage
 from app.services.order_service import delete_lab_orders, sealed_stock
-from app.services.supply_service import delete_lab_supplies
+from app.services.supply_service import delete_lab_supplies, snapshot_supply
 
 logger = logging.getLogger(__name__)
 
@@ -801,6 +804,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
 
     db.flush()
     _seed_demo_orders(db, lab, demo_user, now, _audit, _work_hour)
+    _seed_demo_supplies(db, lab, demo_user, now, _audit, _work_hour)
 
 
 # Demo list prices per vial, so the order history shows realistic spend.
@@ -906,3 +910,67 @@ def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, w
             _stage(order, "reagent_order.backordered", work_hour(now - timedelta(days=3)), "ordered",
                    "Vendor backorder: new expected date")
     db.flush()
+
+
+# Demo supplies: (name, category, vendor, catalog #, location, unit, pack,
+# units per pack, reorder at, order qty, units used per week, on hand now,
+# lots as (lot #, days to expiry, quantity) for expiry-tracked items).
+_DEMO_SUPPLIES = [
+    ("Nitrile gloves, M", "Gloves", "Fisher Scientific", "19-130-1597B", "Room 210, cabinet A",
+     "box", "case", 10, 6, 1, 3, 14, None),
+    ("Nitrile gloves, L", "Gloves", "Fisher Scientific", "19-130-1597C", "Room 210, cabinet A",
+     "box", "case", 10, 4, 1, 2, 3, None),
+    ("200 uL filter tips", "Pipette tips", "Rainin", "30389240", "Room 210, drawer 3",
+     "rack", "case", 10, 8, 1, 6, 22, None),
+    ("1000 uL filter tips", "Pipette tips", "Rainin", "30389213", "Room 210, drawer 3",
+     "rack", "case", 10, 5, 1, 3, 9, None),
+    ("12 x 75 mm FACS tubes", "Tubes", "Corning", "352052", "Room 210, shelf B",
+     "bag", "case", 20, 10, 1, 8, 31, None),
+    ("FACS Lysing Solution 10X", "Buffers", "BD Biosciences", "349202", "Room 212, shelf 1",
+     "bottle", None, 1, 2, 4, 1, None, [("4018793", 160, 3), ("3346120", 25, 1), ("2290417", -6, 1)]),
+    ("PBS, pH 7.4", "Buffers", "Gibco", "10010023", "Room 212, shelf 1",
+     "bottle", "case", 10, 4, 1, 2, None, [("2785634", 300, 7)]),
+    ("CS&T beads", "QC beads", "BD Biosciences", "656504", "Cytometer room, fridge 2",
+     "kit", None, 1, 1, 1, 0, None, [("5133871", 75, 1)]),
+]
+
+
+def _seed_demo_supplies(db: Session, lab: Lab, user: User, now: datetime, audit, work_hour) -> None:
+    """Seed general supplies with weeks of receipts and use, so the Supplies tab has
+    real-looking counts, one item running low, and an expired lot to discard."""
+    start = now - timedelta(days=84)
+    for (name, category, vendor, catalog, location, unit, pack, per_pack,
+         reorder_at, order_qty, weekly_use, on_hand, lots) in _DEMO_SUPPLIES:
+        supply = Supply(
+            lab_id=lab.id, name=name, category=category, vendor=vendor, catalog_number=catalog,
+            location=location, unit_name=unit, package_name=pack, units_per_package=per_pack,
+            low_stock_threshold=reorder_at, reorder_quantity=order_qty,
+            tracks_expiry=lots is not None, created_at=start,
+        )
+        db.add(supply)
+        db.flush()
+        audit("supply.created", "supply", supply.id, work_hour(start), after_state=json.dumps(snapshot_supply(supply)))
+
+        if lots is None:
+            lots = [(None, None, on_hand)]
+        for lot_number, days_to_expiry, final_qty in lots:
+            expiry = (now + timedelta(days=days_to_expiry)).date() if days_to_expiry is not None else None
+            used = weekly_use * 12 if lot_number is None else 0
+            received = final_qty + used
+            batch = SupplyBatch(
+                lab_id=lab.id, supply_id=supply.id, lot_number=lot_number,
+                expiration_date=expiry, quantity=final_qty, received_at=start,
+            )
+            db.add(batch)
+            db.flush()
+            db.add(SupplyMovement(
+                lab_id=lab.id, supply_id=supply.id, batch_id=batch.id, kind="received",
+                quantity=received, user_id=user.id, created_at=work_hour(start),
+            ))
+            for week in range(1, 13 if used else 0):
+                db.add(SupplyMovement(
+                    lab_id=lab.id, supply_id=supply.id, batch_id=batch.id, kind="used",
+                    quantity=-weekly_use, user_id=user.id,
+                    created_at=work_hour(start + timedelta(days=7 * week)),
+                ))
+

@@ -148,6 +148,21 @@ export default function SettingsPage() {
 
       <div className="setting-row">
         <div className="setting-label">
+          <div className="setting-title">Supplies</div>
+          <div className="setting-desc">Track gloves, tips, buffers and other non-antibody stock</div>
+        </div>
+        <ToggleSwitch
+          checked={labSettings.supplies_enabled !== false}
+          onChange={async () => {
+            const enabling = labSettings.supplies_enabled === false;
+            await updateSetting({ supplies_enabled: enabling });
+            addToast(enabling ? "Supplies enabled" : "Supplies disabled", "success");
+          }}
+        />
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
           <div className="setting-title">Cocktail tracking</div>
           <div className="setting-desc">Enable cocktail recipe management and lot preparation</div>
         </div>

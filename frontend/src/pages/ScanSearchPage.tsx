@@ -1,12 +1,13 @@
 import { Fragment, useState, useRef, useEffect, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type {
   ScanLookupResult,
   ScanEnrichResult,
   GUDIDDevice,
   ScanIntent,
+  ReagentOrder,
   StorageCell,
   Vial,
   Antibody,
@@ -33,9 +34,13 @@ import { findMatchingAntibody } from "../utils/normalize";
 import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/AntibodyForm";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrationForm";
+import IncomingOrders, { ExpectedOrderNotice } from "../components/IncomingOrders";
 import OpenOrderPrompt from "../components/OpenOrderPrompt";
+import ReceiveOrderModal from "../components/ReceiveOrderModal";
+import type { LotFormValues } from "../components/LotRegistrationForm";
 import { matchReceivedToOrder, type OrderMatch, type ReceivedVials } from "../utils/orderMatch";
 import { formatDate, todayISO } from "../utils/format";
+import { incomingOrders } from "../utils/orders";
 
 type ResultMode = "idle" | "scan" | "search" | "register";
 const NEW_ANTIBODY_VALUE = "__new__";
@@ -43,7 +48,7 @@ const NEW_ANTIBODY_VALUE = "__new__";
 
 export default function ScanSearchPage() {
   const { user, labSettings } = useAuth();
-  const { fluorochromes, storageUnits: sharedStorageUnits, refreshFluorochromes } = useSharedData();
+  const { fluorochromes, storageUnits: sharedStorageUnits, refreshFluorochromes, selectedLab } = useSharedData();
   const { addToast } = useToast();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -154,6 +159,16 @@ export default function ScanSearchPage() {
     user?.role === "lab_admin" ||
     user?.role === "supervisor";
   const canReceive = canEdit || user?.role === "tech";
+
+  // Orders the lab is waiting on: listed when nothing is scanned, and matched against each scan.
+  const { data: openOrders = [] } = useQuery({
+    queryKey: ["orders", selectedLab, "open"],
+    queryFn: () => api.get<ReagentOrder[]>("/orders/", { params: { open_only: true } }).then((r) => r.data),
+    enabled: !!selectedLab,
+  });
+  const incoming = incomingOrders(openOrders);
+  const expectedFor = (antibodyId: string | undefined) => incoming.filter((o) => o.antibody_id === antibodyId);
+  const [receivingOrder, setReceivingOrder] = useState<{ order: ReagentOrder; lot?: Partial<LotFormValues> } | null>(null);
 
   // Auto-trigger lookup if ?barcode= query param is present (e.g. from StoragePage link)
   const initialBarcodeRef = useRef(searchParams.get("barcode"));
@@ -1002,6 +1017,7 @@ export default function ScanSearchPage() {
                 ))}
               </select>
             </div>
+            <ExpectedOrderNotice orders={expectedFor(regForm.antibody_id)} />
             {/* ── New antibody sub-form (shared AntibodyForm component) ── */}
             {regForm.antibody_id === NEW_ANTIBODY_VALUE && (
               <AntibodyForm
@@ -1128,6 +1144,21 @@ export default function ScanSearchPage() {
             )}
             {result.qc_warning && !canEdit && result.lot?.qc_status !== "failed" && <p className="qc-info-note">You can still open vials — you'll be asked for a reason for the QC override.</p>}
           </div>
+
+          {canReceive && (
+            <ExpectedOrderNotice
+              orders={expectedFor(result.antibody.id)}
+              onReceive={(order) => setReceivingOrder({
+                order,
+                lot: {
+                  lot_number: result.lot!.lot_number,
+                  vendor_barcode: result.lot!.vendor_barcode ?? "",
+                  expiration_date: result.lot!.expiration_date ?? "",
+                  no_expiration_date: !result.lot!.expiration_date,
+                },
+              })}
+            />
+          )}
 
           {/* Intent Menu */}
           <div className="intent-menu">
@@ -1466,6 +1497,22 @@ export default function ScanSearchPage() {
         </>
       )}
 
+      {mode === "idle" && incoming.length > 0 && (
+        <section className="scan-incoming">
+          <h2>Expected deliveries</h2>
+          <p className="page-desc">Orders the lab is waiting on. When a box arrives, receive it here or scan a vial.</p>
+          <IncomingOrders orders={openOrders} onReceive={canReceive ? (order) => setReceivingOrder({ order }) : undefined} />
+        </section>
+      )}
+
+      {receivingOrder && (
+        <ReceiveOrderModal
+          order={receivingOrder.order}
+          initialLot={receivingOrder.lot}
+          onClose={() => setReceivingOrder(null)}
+          onReceived={() => { if (mode === "scan") void refreshScan(); }}
+        />
+      )}
     </div>
   );
 }
