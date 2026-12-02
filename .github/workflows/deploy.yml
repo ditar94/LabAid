@@ -251,7 +251,7 @@ jobs:
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
       - name: Run smoke tests against staging
         if: steps.wait.outputs.superseded == 'false'

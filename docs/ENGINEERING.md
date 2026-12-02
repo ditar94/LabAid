@@ -67,7 +67,7 @@ Every push to `beta` (except docs-only pushes) runs `.github/workflows/deploy.ym
 | Stage | What it checks |
 |---|---|
 | Tests, Build Docker image | backend tests with migration checks, frontend typecheck and the production image build. Lint, security scans and the coverage floor run only in PR CI, so code reaches `beta` through pull requests |
-| Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. If staging is serving newer code, before or after the tests run, the newer run takes over and this one stops without promoting |
+| Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. Sign-up, inventory and orders run twice, in desktop Chromium and in WebKit at iPhone size, because layout bugs on phones and in Safari don't show in desktop Chromium. If staging is serving newer code, before or after the tests run, the newer run takes over and this one stops without promoting |
 | Promote to production | moves `main` to the tested commit and tags the release. There is no manual approval; the smoke tests are the gate |
 | Verify production | waits until `https://labaid.io/api/health` reports the commit with status `ok`, and `/` loads. Production gets no smoke tests, because they create data. If the check fails or times out, the job pushes the previous release back to `main` (Render redeploys it), opens a GitHub issue assigned to the owner and fails the run, so GitHub emails the owner. It never rolls back over a newer release: if production already runs newer code, the job stops, and the rollback refuses to push if `main` has moved to newer code |
 
@@ -102,6 +102,7 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] Feature gates (lab settings, roles) are applied on the server, and in the UI where relevant.
 - [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
 - [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
+- [ ] A PR that changes the UI includes Playwright screenshots of every screen it changes, at phone width (390px) and desktop width, in Chromium and WebKit (Safari). They show the interactive states too: open popups, menus and dialogs, long names, and empty and full data, including popups near the screen edges. The design reviewer looks at each one before approving; a UI PR without them is blocked.
 
 ### Test quality
 
@@ -112,4 +113,4 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] Tests don't write into the repository or leak state between tests.
 - [ ] Removing any guard the PR adds (lab filter, role check, status check, audit call) makes a test fail.
 - [ ] Coverage stays above the CI floor, and the full suite passes locally and in CI.
-- [ ] If the PR changes a flow the smoke suite covers (`e2e/tests`: signup, inventory, orders, demo, billing), the specs are updated and pass against staging (`BASE_URL=https://labaid-staging.onrender.com npx playwright test` in `e2e/`). They only run after merge, so a stale spec blocks every release.
+- [ ] If the PR changes a flow the smoke suite covers (`e2e/tests`: signup, inventory, orders, demo, billing), the specs are updated and pass against staging in both projects, desktop Chromium and iPhone WebKit (`BASE_URL=https://labaid-staging.onrender.com npx playwright test` in `e2e/`). They only run after merge, so a stale spec blocks every release.
