@@ -1,10 +1,11 @@
-import { Fragment, useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { Fragment, useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import type { StorageCell, StorageUnit, Fluorochrome } from "../../api/types";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useFluoroMap } from "../../hooks/useFluoroMap";
 import { qcBadgeClass, qcLabel } from "../QcBadge";
+import { antibodyLabel } from "../../utils/format";
 import GridLegend from "./GridLegend";
 import CapacityBar from "./CapacityBar";
 
@@ -50,6 +51,38 @@ function hexToRgba(hex: string, opacity: number): string {
   return `rgba(${r},${g},${b},${opacity})`;
 }
 
+const POPOUT_GAP = 6;
+const VIEWPORT_MARGIN = 8;
+
+/**
+ * Where to put a vial's detail card, in viewport coordinates.
+ *
+ * Beside the cell, on whichever side has room, aligned with the cell's top
+ * and kept on screen. When neither side fits (a narrow grid in a modal),
+ * the card goes below or above the cell instead of covering its neighbours.
+ */
+function placePopout(
+  cell: { top: number; bottom: number; left: number; right: number },
+  width: number,
+  height: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): { top: number; left: number } {
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max));
+  const maxLeft = viewportWidth - VIEWPORT_MARGIN - width;
+  const maxTop = viewportHeight - VIEWPORT_MARGIN - height;
+  const right = cell.right + POPOUT_GAP;
+  const left = cell.left - POPOUT_GAP - width;
+  if (right <= maxLeft || left >= VIEWPORT_MARGIN) {
+    const x = right <= maxLeft ? right : left;
+    const top = cell.top + height <= viewportHeight - VIEWPORT_MARGIN ? cell.top : cell.bottom - height;
+    return { left: x, top: clamp(top, VIEWPORT_MARGIN, maxTop) };
+  }
+  const below = cell.bottom + POPOUT_GAP;
+  const top = below <= maxTop ? below : cell.top - POPOUT_GAP - height;
+  return { left: clamp(cell.left, VIEWPORT_MARGIN, maxLeft), top: clamp(top, VIEWPORT_MARGIN, maxTop) };
+}
+
 export default function StorageGrid({
   rows,
   cols,
@@ -73,13 +106,16 @@ export default function StorageGrid({
   collapsible = false,
 }: Props) {
   const [expandedCellId, setExpandedCellId] = useState<string | null>(null);
+  const [hoveredCellId, setHoveredCellId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const popoutRef = useRef<HTMLDivElement>(null);
 
   // Close expanded cell when clicking outside the grid
   useEffect(() => {
     if (!expandedCellId) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (gridRef.current && !gridRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (gridRef.current && !gridRef.current.contains(target) && !popoutRef.current?.contains(target)) {
         setExpandedCellId(null);
       }
     };
@@ -113,6 +149,38 @@ export default function StorageGrid({
   const fluoroMap = useFluoroMap(fluorochromes);
 
   const isMobile = useMediaQuery("(max-width: 768px)");
+
+  // On desktop the card follows the open vial, or the hovered one when none is open.
+  const popoutCellId = isMobile ? expandedCellId : (expandedCellId ?? hoveredCellId);
+
+  // The card is portaled to <body> and placed in viewport coordinates. Rendered
+  // inside the cell, it was clipped by the grid's scroll container and modals
+  // (a kit's name was cut off on narrow grids) and sat under modal overlays.
+  // It is measured and moved directly, before paint, so it never flashes at a stale spot.
+  useLayoutEffect(() => {
+    if (isMobile || !popoutCellId) return;
+    const place = () => {
+      const cellEl = gridRef.current?.querySelector(`[data-cell-id="${popoutCellId}"]`);
+      const card = popoutRef.current;
+      if (!cellEl || !card) return;
+      const { top, left } = placePopout(cellEl.getBoundingClientRect(), card.offsetWidth, card.offsetHeight, window.innerWidth, window.innerHeight);
+      card.style.top = `${top}px`;
+      card.style.left = `${left}px`;
+      card.style.visibility = "visible";
+    };
+    place();
+    // Opening a hovered vial adds the close button and actions, so the card
+    // grows without changing which cell it belongs to: place it again.
+    const resize = new ResizeObserver(place);
+    if (popoutRef.current) resize.observe(popoutRef.current);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [isMobile, popoutCellId]);
 
   const handleCellClick = useCallback(
     (cell: StorageCell, isClickable: boolean) => {
@@ -168,7 +236,7 @@ export default function StorageGrid({
   const gridElement = (
     <div
       ref={gridRef}
-      className={`storage-grid${expandedCellId ? " has-expanded" : ""}`}
+      className="storage-grid"
       style={{
         display: "grid",
         gridTemplateColumns: isMobile
@@ -248,14 +316,14 @@ export default function StorageGrid({
               (cellStyle as Record<string, string>)["--fluoro-bg-strong"] = hexToRgba(effectiveColor, 0.25);
             }
 
-            const popLeft = c >= cols / 2;
-            const popUp = r >= rows / 2;
-
             return (
               <div
                 key={`${r}-${c}`}
                 className={className}
+                data-cell-id={cell.id}
                 onClick={() => handleCellClick(cell, isClickable)}
+                onMouseEnter={hasVial && !isMobile ? () => setHoveredCellId(cell.id) : undefined}
+                onMouseLeave={hasVial && !isMobile ? () => setHoveredCellId(null) : undefined}
                 style={cellStyle}
               >
                 {hasVial && vialInfo ? (
@@ -266,62 +334,6 @@ export default function StorageGrid({
                     >
                       {vialInfo.antibody_short_code || vialInfo.antibody_target}
                     </span>
-                    {/* Desktop: popout inline as child for CSS hover preview */}
-                    {!isMobile && (
-                      <div
-                        className={`cell-popout${popLeft ? " pop-left" : " pop-right"}${popUp ? " pop-up" : " pop-down"}`}
-                      >
-                        {isExpanded && (
-                          <button
-                            className="popout-close"
-                            onClick={(e) => { e.stopPropagation(); setExpandedCellId(null); }}
-                            aria-label="Close"
-                          >×</button>
-                        )}
-                        <div className="popout-header" style={effectiveColor ? { color: effectiveColor } : undefined}>
-                          {vialInfo.antibody_name || [vialInfo.antibody_target, vialInfo.antibody_fluorochrome].filter(Boolean).join("-") || "Unnamed"}
-                        </div>
-                        <div className="popout-row">
-                          <span className="popout-label">Lot</span>
-                          <span>{vialInfo.lot_number}</span>
-                        </div>
-                        {vialInfo.expiration_date && (
-                          <div className="popout-row">
-                            <span className="popout-label">Exp</span>
-                            <span>{vialInfo.expiration_date}</span>
-                          </div>
-                        )}
-                        <div className="popout-row">
-                          <span className="popout-label">Status</span>
-                          <span className={`popout-status popout-status-${vialInfo.status}`}>
-                            {vialInfo.status}
-                          </span>
-                        </div>
-                        {vialInfo.qc_status && (
-                          <div className="popout-row">
-                            <span className="popout-label">QC</span>
-                            <span className={`badge badge-sm ${qcBadgeClass(vialInfo.qc_status)}`}>
-                              {qcLabel(vialInfo.qc_status)}
-                            </span>
-                          </div>
-                        )}
-                        <div className="popout-cell-label">{cell.label}</div>
-                        {isExpanded && popoutActions && (() => {
-                          const actions = popoutActions(cell);
-                          if (actions.length === 0) return null;
-                          return (
-                            <div className="popout-actions">
-                              {actions.map((action, i) => (
-                                <button key={i}
-                                  className={`popout-action-btn${action.variant === "primary" ? " popout-action-primary" : action.variant === "danger" ? " popout-action-danger" : ""}`}
-                                  onClick={(e) => { e.stopPropagation(); setExpandedCellId(null); action.onClick(); }}
-                                >{action.label}</button>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
                   </>
                 ) : (
                   <span className="cell-label">{cell.label}</span>
@@ -334,33 +346,41 @@ export default function StorageGrid({
     </div>
   );
 
-  // Mobile: portal both backdrop AND popout to document.body
-  // This avoids all containing-block issues from parent transforms/filters
-  const mobilePopoutPortal = (() => {
-    if (!isMobile || !expandedCellId) return null;
-    const expandedCell = cells.find((c) => c.id === expandedCellId);
-    if (!expandedCell?.vial) return null;
-    const vi = expandedCell.vial;
+  // Portaled to document.body so no parent's overflow, transform or stacking
+  // context can clip or cover it. Phones get a centered card over a backdrop.
+  const popoutPortal = (() => {
+    if (!popoutCellId) return null;
+    const popoutCell = cells.find((c) => c.id === popoutCellId);
+    if (!popoutCell?.vial) return null;
+    const vi = popoutCell.vial;
     const fc = vi.antibody_fluorochrome
       ? fluoroMap.get(vi.antibody_fluorochrome.toLowerCase())
       : undefined;
     const color = fc || (vi.color ?? undefined);
-    const actions = popoutActions ? popoutActions(expandedCell) : [];
+    const isOpen = popoutCellId === expandedCellId;
+    const actions = isOpen && popoutActions ? popoutActions(popoutCell) : [];
 
     return createPortal(
       <>
-        <div
-          className="mobile-popout-backdrop"
-          onClick={() => setExpandedCellId(null)}
-        />
-        <div className="cell-popout mobile">
-          <button
-            className="popout-close"
+        {isMobile && (
+          <div
+            className="mobile-popout-backdrop"
             onClick={() => setExpandedCellId(null)}
-            aria-label="Close"
-          >×</button>
+          />
+        )}
+        <div
+          ref={popoutRef}
+          className={`cell-popout ${isMobile ? "mobile" : "floating"}${isOpen ? " open" : ""}`}
+        >
+          {isOpen && (
+            <button
+              className="popout-close"
+              onClick={() => setExpandedCellId(null)}
+              aria-label="Close"
+            >×</button>
+          )}
           <div className="popout-header" style={color ? { color } : undefined}>
-            {vi.antibody_name || [vi.antibody_target, vi.antibody_fluorochrome].filter(Boolean).join("-") || "Unnamed"}
+            {antibodyLabel({ name: vi.antibody_name, target: vi.antibody_target, fluorochrome: vi.antibody_fluorochrome })}
           </div>
           <div className="popout-row">
             <span className="popout-label">Lot</span>
@@ -386,7 +406,7 @@ export default function StorageGrid({
               </span>
             </div>
           )}
-          <div className="popout-cell-label">{expandedCell.label}</div>
+          <div className="popout-cell-label">{popoutCell.label}</div>
           {actions.length > 0 && (
             <div className="popout-actions">
               {actions.map((action, i) => (
@@ -437,7 +457,7 @@ export default function StorageGrid({
     if (collapsible) {
       return (
         <details open className="sv-unit-section" data-unit-id={unit.id}>
-          {mobilePopoutPortal}
+          {popoutPortal}
           <summary className="sv-unit-summary">
             {summaryContent}
             <span className="sv-unit-summary-count">{occupiedCount}/{totalCells}</span>
@@ -449,7 +469,7 @@ export default function StorageGrid({
 
     return (
       <div className="grid-container">
-        {mobilePopoutPortal}
+        {popoutPortal}
         <div className="sv-grid-panel">
           <div className="move-body-header">
             {unitOptions && onUnitChange ? (
@@ -484,5 +504,5 @@ export default function StorageGrid({
     );
   }
 
-  return <>{mobilePopoutPortal}{gridElement}</>;
+  return <>{popoutPortal}{gridElement}</>;
 }

@@ -9,6 +9,7 @@ Each run is self-contained and needs no stored secrets. It signs up a brand-new 
 | `auth.spec.ts` | Sign-up lands on the dashboard, and the two-step login (email, then password) works from a fresh browser |
 | `inventory.spec.ts` | Adds an antibody and a lot, and sees the lot on the Reagents page after a reload |
 | `orders.spec.ts` | Requests an order, sees it listed, cancels it and sees it as Cancelled |
+| `storage.spec.ts` | Fills a small storage unit with a long-named kit and opens the vial card for each corner vial, expecting it fully on screen and not covered by the storage window |
 | `demo.spec.ts` | `POST /api/demo/try` either assigns a demo lab (the test opens the login link and expects the dashboard) or waitlists when no slot is free (recorded as an annotation, not a failure) |
 | `billing.spec.ts` | Starts Stripe Checkout from the Billing page and expects `checkout.stripe.com` with a `cs_test_` session. A live-mode (`cs_live_`) session fails the test and is never loaded. Payment details are never entered |
 
