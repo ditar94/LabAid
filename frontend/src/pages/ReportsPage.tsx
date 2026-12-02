@@ -60,7 +60,7 @@ const REPORT_CARDS: {
     type: "lot-activity",
     title: "Lot Activity",
     description:
-      "Per-lot milestones: received, QC, opened dates. Select by antibody or view all with optional lot and date range.",
+      "Per-lot milestones: received, QC status and the reason given, opened dates. Select by antibody or view all with optional lot and date range.",
     icon: Activity,
     formats: ["csv", "pdf"],
     needsAntibody: true,
@@ -608,6 +608,8 @@ export default function ReportsPage() {
                         <th>Received</th>
                         <th>Received By</th>
                         <th>QC Doc</th>
+                        <th>QC Status</th>
+                        <th>QC Note</th>
                         <th>QC Approved</th>
                         <th>Approved By</th>
                         <th>First Opened</th>
@@ -622,6 +624,8 @@ export default function ReportsPage() {
                           <td>{r.received || "\u2014"}</td>
                           <td>{r.received_by || "\u2014"}</td>
                           <td>{r.qc_doc === "Yes" ? "\u2713" : "\u2014"}</td>
+                          <td>{r.qc_status}</td>
+                          <td>{r.qc_note || "\u2014"}</td>
                           <td>{r.qc_approved || "\u2014"}</td>
                           <td>{r.qc_approved_by || "\u2014"}</td>
                           <td>{r.first_opened || "\u2014"}</td>
@@ -649,6 +653,8 @@ export default function ReportsPage() {
                   <th>Received</th>
                   <th>Received By</th>
                   <th>QC Doc</th>
+                  <th>QC Status</th>
+                  <th>QC Note</th>
                   <th>QC Approved</th>
                   <th>Approved By</th>
                   <th>First Opened</th>
@@ -663,6 +669,8 @@ export default function ReportsPage() {
                     <td>{r.received || "\u2014"}</td>
                     <td>{r.received_by || "\u2014"}</td>
                     <td>{r.qc_doc === "Yes" ? "\u2713" : "\u2014"}</td>
+                    <td>{r.qc_status}</td>
+                    <td>{r.qc_note || "\u2014"}</td>
                     <td>{r.qc_approved || "\u2014"}</td>
                     <td>{r.qc_approved_by || "\u2014"}</td>
                     <td>{r.first_opened || "\u2014"}</td>
