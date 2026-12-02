@@ -545,6 +545,7 @@ export default forwardRef(function StorageWorkspace(
 
   const openDialog = vialActions.openTarget && (
     <OpenVialDialog
+      key={vialActions.openTarget.id}
       cell={vialActions.openTarget}
       loading={vialActions.openLoading}
       confirmMessage={vialActions.openConfirmMessage}

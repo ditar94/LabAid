@@ -111,6 +111,7 @@ def open_vial_endpoint(
         cell_id=body.cell_id,
         user=current_user,
         force=force,
+        qc_override_reason=body.qc_override_reason,
         skip_older_lot_note=skip_older_lot_note,
     )
     _flag_low_stock(db, current_user, [vial], background_tasks)
@@ -138,6 +139,7 @@ def bulk_open_vials(
         cell_ids=body.cell_ids,
         user=current_user,
         force=body.force,
+        qc_override_reason=body.qc_override_reason,
         skip_older_lot_note=body.skip_older_lot_note,
     )
     _flag_low_stock(db, current_user, vials, background_tasks)

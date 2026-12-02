@@ -461,11 +461,14 @@ class VialOut(BaseModel):
 
 class VialOpenRequest(BaseModel):
     cell_id: UUID  # user must click the specific cell
+    # Why a lot that hasn't passed QC is being opened; required with force on a pending lot
+    qc_override_reason: str | None = Field(None, max_length=500)
 
 
 class BulkOpenRequest(BaseModel):
     cell_ids: list[UUID]
     force: bool = False
+    qc_override_reason: str | None = Field(None, max_length=500)
     skip_older_lot_note: str | None = None
 
 

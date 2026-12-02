@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { StorageCell } from "../../api/types";
 import { Modal } from "../Modal";
 import { formatDate, todayISO } from "../../utils/format";
@@ -5,7 +6,7 @@ import { formatDate, todayISO } from "../../utils/format";
 interface Props {
   cell: StorageCell;
   loading: boolean;
-  onConfirm: (force: boolean) => void;
+  onConfirm: (force: boolean, qcOverrideReason?: string) => void;
   onDeplete?: () => void;
   onCancel: () => void;
   olderLotWarning?: string | null;
@@ -22,6 +23,7 @@ export default function OpenVialDialog({
   olderLotWarning,
   confirmMessage,
 }: Props) {
+  const [qcReason, setQcReason] = useState("");
   const vial = cell.vial;
   if (!vial) return null;
 
@@ -34,6 +36,8 @@ export default function OpenVialDialog({
   const lotExpired =
     !isOpened && !!vial.expiration_date && vial.expiration_date < todayISO();
   const needsConfirm = needsQcWarning || lotExpired || !!confirmMessage;
+  // Opening a lot that hasn't passed QC bypasses QC, so the lab wants to know why
+  const needsQcReason = needsQcWarning || !!confirmMessage?.includes("QC status");
 
   return (
     <Modal onClose={onCancel} ariaLabel="Vial action">
@@ -71,6 +75,18 @@ export default function OpenVialDialog({
           </div>
         )}
 
+        {needsQcReason && (
+          <div className="form-group">
+            <label>Reason for opening before QC approval</label>
+            <input
+              value={qcReason}
+              onChange={(e) => setQcReason(e.target.value)}
+              placeholder="e.g., Running the lot-to-lot comparison"
+              maxLength={500}
+            />
+          </div>
+        )}
+
         <div className="action-btns">
           {isOpened && onDeplete ? (
             <button
@@ -83,8 +99,8 @@ export default function OpenVialDialog({
           ) : qcFailed ? null : (
             <button
               className={needsConfirm || olderLotWarning ? "btn-danger" : "btn-success"}
-              onClick={() => onConfirm(needsConfirm)}
-              disabled={loading}
+              onClick={() => onConfirm(needsConfirm, needsQcReason ? qcReason.trim() : undefined)}
+              disabled={loading || (needsQcReason && !qcReason.trim())}
             >
               {loading ? "Opening..." : needsConfirm || olderLotWarning ? "Open Anyway" : "Open Vial"}
             </button>

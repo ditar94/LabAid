@@ -26,8 +26,11 @@ export interface UseVialActionsReturn {
   openConfirmMessage: string | null;
   /** Set or clear the target cell (null hides the dialog). */
   setOpenTarget: (cell: StorageCell | null) => void;
-  /** Open the targeted vial. `force` bypasses QC warnings. */
-  handleOpenVial: (force: boolean) => Promise<void>;
+  /**
+   * Open the targeted vial. `force` confirms past QC and expiry warnings;
+   * opening a lot that hasn't passed QC also needs `qcOverrideReason`.
+   */
+  handleOpenVial: (force: boolean, qcOverrideReason?: string) => Promise<void>;
   /** Deplete the targeted vial. */
   handleDepleteVial: () => Promise<void>;
   /** Grid cell click handler — only sets target for sealed/opened vials. */
@@ -61,12 +64,13 @@ export function useVialActions({
 
   // ── Open a sealed vial (POST /vials/:id/open) ─────────────────────────
   const handleOpenVial = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, qcOverrideReason?: string) => {
       if (!openTarget?.vial) return;
       setOpenLoading(true);
       try {
         await api.post(`/vials/${openTarget.vial.id}/open?force=${force}`, {
           cell_id: openTarget.id,
+          qc_override_reason: qcOverrideReason || null,
         });
         onSuccess?.(`Vial opened from cell ${openTarget.label}. Status updated.`);
         setOpenTarget(null);
