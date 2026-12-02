@@ -3,8 +3,8 @@
 Records that the submitter ticked "No expiry printed", so the lot created
 when the request is approved gets the same audit note as a direct receipt.
 
-Revision ID: y9c0d1e2f3a4
-Revises: x8b9c0d1e2f3
+Revision ID: b2e4f6a8c0d1
+Revises: y9c0d1e2f3a4
 Create Date: 2026-12-02 03:45:00.000000
 """
 from typing import Sequence, Union
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'y9c0d1e2f3a4'
-down_revision: Union[str, None] = 'x8b9c0d1e2f3'
+revision: str = 'b2e4f6a8c0d1'
+down_revision: Union[str, None] = 'y9c0d1e2f3a4'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
