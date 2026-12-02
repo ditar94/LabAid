@@ -60,10 +60,13 @@ def _csv(content: bytes, filename: str) -> Response:
 def list_orders(
     open_only: bool = False,
     antibody_id: UUID | None = None,
+    supply_id: UUID | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return order_service.list_orders(db, _lab_id(current_user), open_only=open_only, antibody_id=antibody_id)
+    return order_service.list_orders(
+        db, _lab_id(current_user), open_only=open_only, antibody_id=antibody_id, supply_id=supply_id,
+    )
 
 
 @router.get("/pending-count")

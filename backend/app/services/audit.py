@@ -473,10 +473,12 @@ def snapshot_reagent_order(order) -> dict:
     return {
         "id": str(order.id),
         "antibody_id": _id(order.antibody_id),
+        "supply_id": _id(order.supply_id),
         "item_name": order.item_name,
         "vendor": order.vendor,
         "catalog_number": order.catalog_number,
         "quantity": order.quantity,
+        "units_per_package": order.units_per_package,
         "quantity_received": order.quantity_received,
         "unit_price": str(order.unit_price) if order.unit_price is not None else None,
         "cost_center": order.cost_center,

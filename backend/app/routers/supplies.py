@@ -6,7 +6,7 @@ lab has switched supplies off in Settings.
 """
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,8 @@ from app.schemas.schemas import (
     SupplyUpdate,
     SupplyUse,
 )
-from app.services import supply_service
+from app.services import order_service, supply_service
+from app.services.order_email import send_order_emails
 from app.services.pdf_renderer import render_supply_count_sheet_pdf
 
 router = APIRouter(prefix="/api/supplies", tags=["supplies"])
@@ -46,6 +47,16 @@ def _respond(db: Session, supply) -> SupplyOut:
     db.commit()
     db.refresh(supply)
     return supply_service.to_out(db, [supply])[0]
+
+
+def _flag_low(db: Session, user: User, supplies, background_tasks: BackgroundTasks) -> None:
+    """After use, a discard or a count has been saved, request an order for anything now low.
+
+    Creating or editing a supply doesn't flag it, so a lab entering its items
+    before counting them doesn't get a request for every one.
+    """
+    emails = order_service.flag_low_supplies(db, user, [s.id for s in supplies])
+    background_tasks.add_task(send_order_emails, emails)
 
 
 @router.get("/", response_model=list[SupplyOut])
@@ -79,12 +90,14 @@ def count_sheet(
 @router.post("/count", response_model=list[SupplyOut])
 def record_count(
     body: SupplyCount,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
     supplies = supply_service.record_counts(db, current_user, lab.id, body.entries, body.note)
     db.commit()
+    _flag_low(db, current_user, supplies, background_tasks)
     for s in supplies:
         db.refresh(s)
     return supply_service.to_out(db, supplies)
@@ -171,21 +184,29 @@ def receive_supply(
 def use_supply(
     supply_id: UUID,
     body: SupplyUse,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
-    return _respond(db, supply_service.use(db, current_user, supply, body))
+    supply_service.use(db, current_user, supply, body)
+    db.commit()
+    _flag_low(db, current_user, [supply], background_tasks)
+    return _respond(db, supply)
 
 
 @router.post("/{supply_id}/discard", response_model=SupplyOut)
 def discard_supply(
     supply_id: UUID,
     body: SupplyDiscard,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
-    return _respond(db, supply_service.discard(db, current_user, supply, body))
+    supply_service.discard(db, current_user, supply, body)
+    db.commit()
+    _flag_low(db, current_user, [supply], background_tasks)
+    return _respond(db, supply)

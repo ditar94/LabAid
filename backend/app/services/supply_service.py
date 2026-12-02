@@ -9,6 +9,7 @@ expired batches stop counting as stock, and use draws from the batch that
 expires first. Any other supply keeps one batch with no lot. Each change adds
 a ``SupplyMovement`` (for usage history) and an audit entry.
 """
+import re
 from datetime import date, datetime, timezone
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import (
     Lab,
+    ReagentOrder,
+    ReagentOrderStatus,
     Supply,
     SupplyBatch,
     SupplyMovement,
@@ -39,6 +42,17 @@ from app.services.audit import is_support, log_audit
 
 # Fields a PATCH may not clear, because the stock math depends on them.
 _REQUIRED_FIELDS = ("name", "unit_name", "units_per_package", "tracks_expiry")
+
+
+def pluralize(unit: str, count: int) -> str:
+    """'box' -> 'boxes', 'bottle' -> 'bottles'; unchanged for one. Matches the frontend's utils/stock."""
+    if count == 1:
+        return unit
+    if re.search(r"(s|x|z|ch|sh)$", unit, re.I):
+        return f"{unit}es"
+    if re.search(r"[^aeiou]y$", unit, re.I):
+        return f"{unit[:-1]}ies"
+    return f"{unit}s"
 
 
 def supplies_enabled(lab: Lab | None) -> bool:
@@ -158,10 +172,45 @@ def _last_counted(db: Session, lab_id: UUID, supply_ids: list[UUID]) -> dict[UUI
     return dict(rows)
 
 
+# Open orders, by how far along they are, for the "Requested" / "On Order" tag.
+# Open order statuses, least to most advanced. A supply shows the furthest-along
+# open order, so "Ordered" wins over a second, newer request.
+_OPEN_ORDER_PROGRESS = (
+    ReagentOrderStatus.REQUESTED,
+    ReagentOrderStatus.APPROVED,
+    ReagentOrderStatus.BACKORDERED,
+    ReagentOrderStatus.ORDERED,
+)
+
+
+def _open_orders(db: Session, lab_id: UUID, supply_ids: list[UUID]) -> dict[UUID, ReagentOrderStatus]:
+    if not supply_ids:
+        return {}
+    rows = (
+        db.query(ReagentOrder.supply_id, ReagentOrder.status)
+        .filter(
+            ReagentOrder.lab_id == lab_id,
+            ReagentOrder.supply_id.in_(supply_ids),
+            ReagentOrder.status.in_(_OPEN_ORDER_PROGRESS),
+        )
+        .all()
+    )
+    furthest: dict[UUID, ReagentOrderStatus] = {}
+    for supply_id, status in rows:
+        current = furthest.get(supply_id)
+        if current is None or _OPEN_ORDER_PROGRESS.index(status) > _OPEN_ORDER_PROGRESS.index(current):
+            furthest[supply_id] = status
+    return furthest
+
+
 def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
     """Build API rows with stock totals and the batches still on the shelf."""
     today = _today()
-    counted = _last_counted(db, supplies[0].lab_id, [s.id for s in supplies]) if supplies else {}
+    if not supplies:
+        return []
+    lab_id = supplies[0].lab_id
+    counted = _last_counted(db, lab_id, [s.id for s in supplies])
+    orders = _open_orders(db, lab_id, [s.id for s in supplies])
     result = []
     for s in supplies:
         stocked = sorted((b for b in s.batches if b.quantity > 0), key=_use_order)
@@ -171,6 +220,7 @@ def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
         out.expired_quantity = sum(b.quantity for b in stocked if _is_expired(b, today))
         out.is_low = s.low_stock_threshold is not None and usable < s.low_stock_threshold
         out.last_counted_at = counted.get(s.id)
+        out.open_order = orders.get(s.id)
         out.batches = [
             SupplyBatchOut(
                 id=b.id,
@@ -317,25 +367,41 @@ def _get_batch(supply: Supply, batch_id: UUID) -> SupplyBatch:
 
 
 def receive(db: Session, user: User, supply: Supply, body: SupplyReceive) -> Supply:
-    _require_active(supply)
     units = body.quantity * (supply.units_per_package if body.in_packages else 1)
+    receive_units(
+        db, user, supply, units, body.lot_number, body.expiration_date, body.no_expiration_date, body.note,
+    )
+    return supply
+
+
+def receive_units(
+    db: Session, user: User, supply: Supply, units: int, lot_number: str | None,
+    expiration_date: date | None, no_expiration_date: bool, note: str | None,
+) -> SupplyBatch:
+    """Add units to the shelf and return the batch they went into.
+
+    An expiry-tracked supply needs a lot number and an expiry (or "No expiry
+    printed"); a lot already on hand with the same number and expiry is topped
+    up rather than split. Shared by the Receive button and order deliveries.
+    """
+    _require_active(supply)
     if supply.tracks_expiry:
-        lot = (body.lot_number or "").strip()
+        lot = (lot_number or "").strip()
         if not lot:
             raise HTTPException(status_code=422, detail="Enter the lot number. This supply tracks lots and expiry.")
-        if body.expiration_date is None and not body.no_expiration_date:
+        if expiration_date is None and not no_expiration_date:
             raise HTTPException(
                 status_code=422,
                 detail="Enter the expiration date, or tick \"No expiry printed\".",
             )
         batch = next(
-            (b for b in supply.batches if b.lot_number == lot and b.expiration_date == body.expiration_date),
+            (b for b in supply.batches if b.lot_number == lot and b.expiration_date == expiration_date),
             None,
         )
         if batch is None:
             batch = SupplyBatch(
                 lab_id=supply.lab_id, supply_id=supply.id, lot_number=lot,
-                expiration_date=body.expiration_date, quantity=0,
+                expiration_date=expiration_date, quantity=0,
             )
             db.add(batch)
             supply.batches.append(batch)
@@ -344,12 +410,11 @@ def receive(db: Session, user: User, supply: Supply, body: SupplyReceive) -> Sup
         batch = _single_batch(db, supply)
     before = snapshot_supply(supply)
     batch.quantity += units
-    _move(db, user, supply, batch, SupplyMovementKind.RECEIVED, units, body.note)
-    note = body.note
-    if supply.tracks_expiry and body.no_expiration_date:
-        note = "; ".join(filter(None, ["No expiry printed", body.note]))
+    _move(db, user, supply, batch, SupplyMovementKind.RECEIVED, units, note)
+    if supply.tracks_expiry and no_expiration_date:
+        note = "; ".join(filter(None, ["No expiry printed", note]))
     _audit(db, user, supply, "supply.received", before, note)
-    return supply
+    return batch
 
 
 def use(db: Session, user: User, supply: Supply, body: SupplyUse) -> Supply:

@@ -5,6 +5,7 @@ from html import escape
 
 from app.core.config import settings
 from app.services.email import _send_invite_or_reset
+from app.services.supply_service import pluralize
 
 
 @dataclass
@@ -49,19 +50,23 @@ def order_ready_email(to: str, item: str, quantity: int, requester: str) -> Orde
 
 def order_low_stock_email(
     to: str, item: str, quantity: int, in_stock: int, reorder_point: int, needs_approval: bool,
+    *, unit: str = "sealed vial", order_unit: str | None = None,
 ) -> OrderEmail:
-    """Tell an approver that an antibody fell below its reorder point and LabAid added an order request for it.
+    """Tell an approver that an item fell below its reorder point and LabAid added an order request for it.
 
-    Nothing is sent to a vendor; the request waits on the Orders page like one a tech made.
+    ``unit`` names what stock is counted in ("sealed vial", or a supply's
+    "box"); ``order_unit`` what the request counts, when that differs (a
+    supply ordered by the "case"). Nothing is sent to a vendor; the request
+    waits on the Orders page like one a tech made.
     """
-    vials = "vial" if in_stock == 1 else "vials"
     next_step = "It is waiting for approval." if needs_approval else "Your lab doesn't require approval, so it is ready to order."
+    requested = f"{quantity} {pluralize(order_unit, quantity)}" if order_unit else str(quantity)
     return OrderEmail(
         to=to,
         subject=f"LabAid: {item} needs ordering",
         html=_layout("Needs ordering", [
-            f"{escape(item)} is down to {in_stock} sealed {vials} (reorder point {reorder_point}), "
-            f"so LabAid added an order request for {quantity}. {next_step}",
+            f"{escape(item)} is down to {in_stock} {escape(pluralize(unit, in_stock))} (reorder point {reorder_point}), "
+            f"so LabAid added an order request for {escape(requested)}. {next_step}",
         ]),
     )
 

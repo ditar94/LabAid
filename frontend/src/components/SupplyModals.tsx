@@ -223,7 +223,8 @@ export function SupplyStockModal({ supply, action, batch, onClose }: {
         await api.post(`/supplies/${supply.id}/discard`, { batch_id: batch?.id, quantity: qty, reason: note.trim() });
         addToast(`Discarded ${qty} ${pluralize(supply.unit_name, qty)}`, "success");
       }
-      queryClient.invalidateQueries({ queryKey: ["supplies"] });
+      // Use or discard may have flagged the supply for ordering.
+      for (const key of ["supplies", "orders"]) queryClient.invalidateQueries({ queryKey: [key] });
       onClose();
     } catch (err) {
       setError(errorDetail(err, "Something went wrong"));
@@ -316,11 +317,13 @@ function movementAmount(m: SupplyMovement): string {
   return m.quantity > 0 ? `+${m.quantity}` : String(m.quantity);
 }
 
-export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction, onEdit, onClose }: {
+export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction, onOrder, onEdit, onClose }: {
   supply: Supply;
   canChangeStock: boolean;
   canManage: boolean;
   onAction: (action: StockAction, batch?: SupplyBatch) => void;
+  /** Start an order for this supply; hidden while one is already open. */
+  onOrder: () => void;
   onEdit: () => void;
   onClose: () => void;
 }) {
@@ -411,6 +414,7 @@ export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction,
             <>
               <button type="button" onClick={() => onAction("use")}>Use</button>
               <button type="button" className="btn-secondary" onClick={() => onAction("receive")}>Receive</button>
+              {!supply.open_order && <button type="button" className="btn-secondary" onClick={onOrder}>Order</button>}
             </>
           )}
           {canManage && <button type="button" className="btn-secondary" onClick={onEdit}>Edit</button>}

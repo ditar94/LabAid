@@ -95,7 +95,7 @@ export default function SupplyCountPage() {
           : "Count saved. Everything matched.",
         "success",
       );
-      queryClient.invalidateQueries({ queryKey: ["supplies"] });
+      for (const key of ["supplies", "orders"]) queryClient.invalidateQueries({ queryKey: [key] });
       navigate("/supplies");
     } catch (err) {
       setError(errorDetail(err, "Could not save the count"));

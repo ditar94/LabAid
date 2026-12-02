@@ -9,7 +9,7 @@ import type { ReagentOrder } from "../api/types";
 import { useToast } from "../context/ToastContext";
 import DatePicker from "./DatePicker";
 import { Modal } from "./Modal";
-import { orderItemLabel } from "../utils/orders";
+import { orderItemLabel, orderQuantityText } from "../utils/orders";
 
 export type OrderActionKind = "reject" | "order" | "backorder" | "cancel";
 
@@ -74,7 +74,7 @@ export default function OrderActionModal({ order, kind, onClose }: { order: Reag
     <Modal onClose={onClose} ariaLabel={ACTION_TITLE[kind]}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         <h2>{ACTION_TITLE[kind]}</h2>
-        <p className="page-desc">{orderItemLabel(order)} &middot; {order.quantity} vial{order.quantity === 1 ? "" : "s"}</p>
+        <p className="page-desc">{orderItemLabel(order)} &middot; {orderQuantityText(order, order.quantity)}</p>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           {(kind === "reject" || kind === "cancel") && (
             <div className="form-group">
