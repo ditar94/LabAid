@@ -559,7 +559,7 @@ export default function AuditPage() {
         </div>
       )}
 
-      <div className="table-scroll">
+      <div className="table-scroll mobile-cards">
       <table>
         <thead>
           <tr>
@@ -573,9 +573,9 @@ export default function AuditPage() {
         <tbody>
           {logs.map((log) => (
             <tr key={log.id}>
-              <td>{new Date(log.created_at).toLocaleString()}</td>
-              <td>{log.user_full_name || log.user_id.slice(0, 8)}</td>
-              <td>
+              <td data-label="When">{new Date(log.created_at).toLocaleString()}</td>
+              <td data-label="User">{log.user_full_name || log.user_id.slice(0, 8)}</td>
+              <td data-label="Action">
                 <span className={`action-tag ${
                   log.action.startsWith("vial.") || log.action.startsWith("vials.") ? "action-vial" :
                   log.action.startsWith("lot.") ? "action-lot" :
@@ -588,7 +588,7 @@ export default function AuditPage() {
                   <span className="badge badge-warning" style={{ marginLeft: 4, fontSize: "0.65rem" }}>Support</span>
                 )}
               </td>
-              <td>
+              <td data-label="Item">
                 {log.entity_label ? (
                   <span title={log.entity_id}>{log.entity_label}</span>
                 ) : (
@@ -640,7 +640,7 @@ export default function AuditPage() {
                   </span>
                 )}
               </td>
-              <td>
+              <td data-label="Note">
                 {(log.action === "document.uploaded" || log.action === "document.updated") && log.after_state ? (() => {
                   try {
                     const state = JSON.parse(log.after_state);

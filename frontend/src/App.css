@@ -8053,24 +8053,6 @@ textarea:focus-visible {
     padding: 0.25rem 0.5rem;
   }
 
-  /* ── Audit log: compact table for mobile ────────────────────────── */
-  .audit-page table th:nth-child(5),
-  .audit-page table td:nth-child(5) {
-    display: none;
-  }
-
-  .audit-page table td:first-child,
-  .audit-page table tbody td:nth-child(2),
-  .audit-page table tbody td:nth-child(3) {
-    white-space: normal;
-  }
-
-  .audit-page table td,
-  .audit-page table th {
-    padding: 0.35rem 0.4rem;
-    font-size: 0.72rem;
-  }
-
   /* ── Forms: stack ───────────────────────────────────────────────── */
   .form-row {
     flex-direction: column;
@@ -9363,12 +9345,17 @@ textarea:focus-visible {
   }
 
   .mobile-cards tbody td.action-btns {
+    flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 6px;
     padding-top: var(--space-xs);
     border-top: 1px solid var(--border);
     margin-top: 4px;
   }
+
+  /* Nothing to show yet (e.g. a count's difference before a number is typed). */
+  .mobile-cards tbody td:empty { display: none; }
 
   .mobile-cards tbody td.action-btns::before { display: none; }
   .mobile-cards tbody td.action-btns:empty { display: none; }

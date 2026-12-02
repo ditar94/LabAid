@@ -134,7 +134,7 @@ export default function StockCountPage() {
         groups.map(([location, groupRows]) => (
           <section key={location} className="stock-count-group">
             <h3>{location}</h3>
-            <div className="table-scroll">
+            <div className="table-scroll mobile-cards">
               <table>
                 <thead>
                   <tr>
@@ -155,13 +155,13 @@ export default function StockCountPage() {
                     const diff = /^\d+$/.test(value.trim()) ? parseInt(value, 10) - r.in_labaid : null;
                     return (
                       <tr key={key}>
-                        <td>{r.antibody}</td>
-                        <td>{r.lot_number}</td>
-                        <td>{r.expiration || "—"}</td>
-                        <td>{r.status}</td>
-                        <td>{r.cells || "—"}</td>
-                        <td>{r.in_labaid}</td>
-                        <td>
+                        <td data-label="Reagent">{r.antibody}</td>
+                        <td data-label="Lot #">{r.lot_number}</td>
+                        <td data-label="Expiry">{r.expiration || "—"}</td>
+                        <td data-label="Status">{r.status}</td>
+                        <td data-label="Cells">{r.cells || "—"}</td>
+                        <td data-label="In LabAid">{r.in_labaid}</td>
+                        <td data-label="Counted">
                           <input
                             className="stock-count-input"
                             type="number"
@@ -173,7 +173,7 @@ export default function StockCountPage() {
                             onChange={(e) => setCounts({ ...counts, [key]: e.target.value })}
                           />
                         </td>
-                        <td className={diff == null || diff === 0 ? "" : diff < 0 ? "stock-count-short" : "stock-count-extra"}>
+                        <td data-label="Difference" className={diff == null || diff === 0 ? "" : diff < 0 ? "stock-count-short" : "stock-count-extra"}>
                           {diff == null ? "" : diff === 0 ? "✓" : diff > 0 ? `+${diff}` : diff}
                         </td>
                       </tr>
