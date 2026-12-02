@@ -443,6 +443,8 @@ class LotRequest(Base):
     barcode = Column(String(255), nullable=False)
     lot_number = Column(String(100), nullable=True)
     expiration_date = Column(Date, nullable=True)
+    # The submitter said the vial has no expiration date printed (so a blank date is deliberate).
+    no_expiration_date = Column(Boolean, nullable=False, default=False, server_default="false")
     quantity = Column(Integer, nullable=False)
     storage_unit_id = Column(UUID(as_uuid=True), ForeignKey("storage_units.id"), nullable=True)
     gs1_ai = Column(JSON, nullable=True)

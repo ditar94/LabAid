@@ -799,6 +799,7 @@ class LotRequestOut(BaseModel):
     barcode: str
     lot_number: str | None
     expiration_date: date | None
+    no_expiration_date: bool = False
     quantity: int
     storage_unit_id: UUID | None
     storage_unit_name: str | None = None

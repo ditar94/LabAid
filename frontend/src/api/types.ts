@@ -509,6 +509,8 @@ export interface LotRequest {
   barcode: string;
   lot_number: string | null;
   expiration_date: string | null;
+  /** The submitter ticked "No expiry printed". */
+  no_expiration_date: boolean;
   quantity: number;
   storage_unit_id: string | null;
   storage_unit_name: string | null;

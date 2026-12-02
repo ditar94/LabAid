@@ -21,7 +21,7 @@ from app.models.models import (
 )
 from app.schemas.schemas import LotRequestCreate, LotRequestOut, LotRequestReview
 from app.services.audit import log_audit, snapshot_antibody
-from app.services.vial_service import receive_vials, require_expiration_date
+from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 router = APIRouter(prefix="/api/lot-requests", tags=["lot-requests"])
 
@@ -44,6 +44,7 @@ def _enrich_request(
         barcode=req.barcode,
         lot_number=req.lot_number,
         expiration_date=req.expiration_date,
+        no_expiration_date=req.no_expiration_date,
         quantity=req.quantity,
         storage_unit_id=req.storage_unit_id,
         storage_unit_name=unit.name if unit else None,
@@ -121,6 +122,7 @@ def submit_lot_request(
         barcode=body.barcode,
         lot_number=body.lot_number,
         expiration_date=body.expiration_date,
+        no_expiration_date=body.no_expiration_date and body.expiration_date is None,
         quantity=body.quantity,
         storage_unit_id=body.storage_unit_id,
         gs1_ai=body.gs1_ai,
@@ -271,7 +273,10 @@ def approve_lot_request(
             "antibody_id": str(ab.id),
             "vendor_barcode": lot.vendor_barcode,
         },
-        note="Created from lot request",
+        note="; ".join(filter(None, [
+            "Created from lot request",
+            received_expiry_note(lot.expiration_date, req.no_expiration_date),
+        ])),
     )
 
     # 4. Receive vials

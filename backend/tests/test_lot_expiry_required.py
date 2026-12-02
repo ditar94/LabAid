@@ -97,3 +97,14 @@ class TestLotRequest:
 
         assert res.status_code == 200, res.text
         assert db.query(LotRequest).filter(LotRequest.lab_id == lab.id).count() == 1
+
+    def test_choice_carries_through_approval(self, client, db, lab, tech):
+        supervisor = _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
+        req_id = self._submit(client, tech, no_expiration_date=True).json()["id"]
+
+        res = client.patch(f"/api/lot-requests/{req_id}/approve", headers=_headers(supervisor))
+
+        assert res.status_code == 200, res.text
+        lot = db.query(Lot).filter(Lot.lab_id == lab.id, Lot.lot_number == "L-200").one()
+        assert _created_note(db, lot.id) == "Created from lot request; No expiration date printed on the vial"
+

@@ -51,6 +51,15 @@ def require_expiration_date(expiration_date: date | None, no_expiration_date: bo
         )
 
 
+def received_expiry_note(expiration_date: date | None, no_expiration_date: bool) -> str | None:
+    """Audit note for a lot received with no printed expiry, or already past its date."""
+    if expiration_date is None:
+        return NO_EXPIRATION_NOTE if no_expiration_date else None
+    if expiration_date < date.today():
+        return f"Received already expired (expired {expiration_date.isoformat()})"
+    return None
+
+
 def receive_vials(
     db: Session,
     *,
