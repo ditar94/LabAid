@@ -229,7 +229,8 @@ This is a quick way to rearrange vials without leaving the Scan page. For bulk m
 Browsing:
 • Toggle between Card view and List view using the buttons in the top right.
 • Each antibody shows its target, fluorochrome, designation, vendor, and catalog number.
-• Badges appear for No Stock / Reorder (red), Needs QC (yellow), Low Stock (red), Expiring Soon (yellow), or Expired (red).
+• Each card shows its usable sealed vials in large type, with "Reorder at" and the antibody's Low Stock Amount underneath, and an OK, Low or Out tag. Usable means approved or awaiting QC, and not expired or failed.
+• Badges appear for Reorder (red), Requested or On Order (blue), Needs QC (yellow), Expiring (yellow), or Expired Lot (red).
 
 Searching antibodies:
 • Use the Scan / Search page to search by target, fluorochrome, clone, vendor, or catalog number. Matching antibodies are shown as expandable cards.
@@ -492,7 +493,9 @@ When the box arrives, click "Receive" on the order (on the Dashboard, Scan / Sea
 
 You can also receive the usual way on the Scan / Search page (see "How to Receive Vials into Inventory"). Afterwards, LabAid checks for an open order for that antibody. If there is exactly one, the vials are counted toward it right away and a banner confirms it. If they weren't for that order, click "Undo" on the banner. If the antibody has more than one open order, the banner asks which one the vials are for.
 
-Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.`,
+Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.
+
+To keep the paperwork with the order, attach the packing slip in the receive dialog (a phone photo works), or click "Documents" on any order, open or finished, to upload invoices, certificates of analysis, quotes and other files. Everyone in the lab can open them; the person who uploaded a file or a supervisor can delete it.`,
       },
     ],
   },

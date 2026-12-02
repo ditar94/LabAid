@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type { Supply } from "../api/types";
+import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import { errorDetail } from "../utils/supplies";
@@ -49,6 +50,7 @@ function buildRows(supplies: Supply[]): Map<string, CountRow[]> {
  * even when it matches, so the item shows when it was last counted.
  */
 export default function SupplyCountPage() {
+  const { user } = useAuth();
   const { selectedLab } = useSharedData();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
@@ -68,6 +70,16 @@ export default function SupplyCountPage() {
   const entered = allRows.filter((r) => (counts[r.key] ?? "").trim() !== "");
   const changed = entered.filter((r) => parseInt(counts[r.key], 10) !== r.expected);
   const untrackedLots = supplies.filter((s) => s.tracks_expiry && s.batches.length === 0);
+
+  if (user?.role === "read_only") {
+    return (
+      <div>
+        <div className="page-header"><h1>Enter Counts</h1></div>
+        <p className="page-desc">Read-only users can view supplies but can't record a count. Ask a tech or supervisor to enter it.</p>
+        <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies")}>Back to supplies</button>
+      </div>
+    );
+  }
 
   const save = async () => {
     setError(null);

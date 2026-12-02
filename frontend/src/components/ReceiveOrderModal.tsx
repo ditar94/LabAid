@@ -13,6 +13,7 @@ import { useToast } from "../context/ToastContext";
 import { Modal } from "./Modal";
 import LotRegistrationForm, { EMPTY_LOT_FORM, type LotFormValues } from "./LotRegistrationForm";
 import SearchableSelect from "./SearchableSelect";
+import { ACCEPT, uploadOrderDocument } from "../utils/orderDocuments";
 import { formatDay, orderItemLabel } from "../utils/orders";
 
 interface Props {
@@ -36,6 +37,7 @@ export default function ReceiveOrderModal({ order, initialLot, onClose, onReceiv
   const [form, setForm] = useState<LotFormValues>({ ...EMPTY_LOT_FORM, quantity: String(remaining), ...initialLot });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [packingSlip, setPackingSlip] = useState<File | null>(null);
 
   const { data: antibodies = [] } = useQuery({
     queryKey: ["antibodies", selectedLab],
@@ -86,6 +88,13 @@ export default function ReceiveOrderModal({ order, initialLot, onClose, onReceiv
           : `${quantity} vial${quantity === 1 ? "" : "s"} added to inventory (${res.data.quantity_received} of ${res.data.quantity} received)`,
         "success",
       );
+      if (packingSlip) {
+        try {
+          await uploadOrderDocument(order.id, packingSlip, "packing_slip");
+        } catch {
+          addToast("The vials were received, but the packing slip didn't upload. Add it from the order's Documents.", "danger");
+        }
+      }
       for (const key of ["orders", "lots", "antibodies", "temp-storage", "storage-units"]) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
@@ -148,6 +157,16 @@ export default function ReceiveOrderModal({ order, initialLot, onClose, onReceiv
           {matchingLot && (
             <p className="text-muted text-sm">These vials will be added to the existing lot {matchingLot.lot_number}.</p>
           )}
+          <div className="form-group">
+            <label htmlFor="receive-packing-slip">Packing slip (optional)</label>
+            <input
+              id="receive-packing-slip"
+              type="file"
+              accept={ACCEPT}
+              onChange={(e) => setPackingSlip(e.target.files?.[0] ?? null)}
+            />
+            <span className="text-muted text-sm">A photo or scan is kept with the order. Add invoices and COAs from the order's Documents.</span>
+          </div>
           {error && <p className="error">{error}</p>}
           <div className="action-btns">
             <button type="submit" disabled={saving || (!order.antibody_id && !antibodyId)}>

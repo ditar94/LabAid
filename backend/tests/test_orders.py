@@ -18,6 +18,7 @@ from app.models.models import (
     Lot,
     QCStatus,
     ReagentOrder,
+    ReagentOrderDocument,
     ReagentOrderReceipt,
     ReagentOrderStatus,
     User,
@@ -854,6 +855,7 @@ class TestLabDeletion:
     def _received_order(self, db, lab, user, antibody):
         order = _make_order(db, lab, user, ReagentOrderStatus.RECEIVED, antibody_id=antibody.id, quantity=1, quantity_received=1)
         db.add(ReagentOrderReceipt(order_id=order.id, lot_id=_make_lot(db, lab, antibody).id, quantity=1, received_by=user.id))
+        db.add(ReagentOrderDocument(order_id=order.id, lab_id=lab.id, user_id=user.id, file_path="x", file_name="slip.pdf"))
         db.commit()
         return order
 
@@ -867,12 +869,14 @@ class TestLabDeletion:
     def _assert_orders_deleted_first(self, db, executed, other_lab_order):
         assert [o.id for o in db.query(ReagentOrder).all()] == [other_lab_order.id]
         assert [r.order_id for r in db.query(ReagentOrderReceipt).all()] == [other_lab_order.id]
+        assert [d.order_id for d in db.query(ReagentOrderDocument).all()] == [other_lab_order.id]
 
         def first(prefix):
             return next(i for i, sql in enumerate(executed) if sql.startswith(prefix))
 
         orders_deleted = first("DELETE FROM reagent_orders")
         assert first("DELETE FROM reagent_order_receipts") < orders_deleted
+        assert first("DELETE FROM reagent_order_documents") < orders_deleted
         for table in ("lots", "antibodies"):
             assert orders_deleted < first(f"DELETE FROM {table} ")
 
@@ -1153,6 +1157,47 @@ class TestNewReagentWithOrder:
         assert db.query(Antibody).count() == 0
 
 
+class TestRefusedNewReagentIsArchived:
+    """A reagent added with an order is archived when that order is rejected or cancelled before anything arrived."""
+
+    def _new_reagent_request(self, client, tech_headers):
+        order = _request(client, tech_headers, new_antibody=NEW_REAGENT, quantity=1).json()
+        return order, uuid.UUID(order["antibody_id"])
+
+    def test_rejection_archives_it(self, client, db, tech_headers, auth_headers):
+        order, ab_id = self._new_reagent_request(client, tech_headers)
+        client.post(f"/api/orders/{order['id']}/reject", json={"rejection_note": "Use CD123 PE"}, headers=auth_headers)
+        ab = db.query(Antibody).filter(Antibody.id == ab_id).one()
+        assert ab.is_active is False
+        archived = db.query(AuditLog).filter(AuditLog.entity_id == ab_id, AuditLog.action == "antibody.archived").one()
+        assert "rejected" in archived.note
+        listed = client.get("/api/antibodies/", headers=tech_headers).json()
+        assert str(ab_id) not in {a["id"] for a in listed}
+
+    def test_cancelling_own_request_archives_it(self, client, db, tech_headers):
+        order, ab_id = self._new_reagent_request(client, tech_headers)
+        client.post(f"/api/orders/{order['id']}/cancel", json={}, headers=tech_headers)
+        assert db.query(Antibody).filter(Antibody.id == ab_id).one().is_active is False
+
+    def test_kept_when_it_has_lots(self, client, db, lab, tech_headers, auth_headers):
+        order, ab_id = self._new_reagent_request(client, tech_headers)
+        _make_lot(db, lab, db.query(Antibody).filter(Antibody.id == ab_id).one())
+        client.post(f"/api/orders/{order['id']}/reject", json={"rejection_note": "No"}, headers=auth_headers)
+        assert db.query(Antibody).filter(Antibody.id == ab_id).one().is_active is True
+
+    def test_kept_when_another_order_is_open(self, client, db, tech_headers, auth_headers):
+        order, ab_id = self._new_reagent_request(client, tech_headers)
+        _request(client, tech_headers, antibody_id=str(ab_id), quantity=1)
+        client.post(f"/api/orders/{order['id']}/reject", json={"rejection_note": "Duplicate"}, headers=auth_headers)
+        assert db.query(Antibody).filter(Antibody.id == ab_id).one().is_active is True
+
+    def test_existing_reagent_never_archived(self, client, db, tech_headers, auth_headers, antibody):
+        order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
+        client.post(f"/api/orders/{order['id']}/reject", json={"rejection_note": "No"}, headers=auth_headers)
+        db.refresh(antibody)
+        assert antibody.is_active is True
+
+
 class TestDeliveryIntoUnusableLot:
     @pytest.mark.parametrize("change", [
         {"is_archived": True},
@@ -1170,3 +1215,79 @@ class TestDeliveryIntoUnusableLot:
             assert res.status_code == 400, res.text
             assert "OLD-1" in res.json()["detail"]
         assert db.query(Vial).count() == 0
+
+
+def _upload(client, headers, order_id, name="slip.pdf", doc_type="packing_slip", content=b"%PDF-1.4 slip"):
+    return client.post(
+        f"/api/orders/{order_id}/documents",
+        files={"file": (name, io.BytesIO(content), "application/pdf")},
+        data={"doc_type": doc_type},
+        headers=headers,
+    )
+
+
+class TestOrderDocuments:
+    """Packing slips, invoices and COAs kept with an order."""
+
+    @pytest.fixture()
+    def order(self, db, lab, admin_user, antibody):
+        return _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id)
+
+    def test_tech_uploads_and_everyone_sees_it(self, client, db, lab, order, tech, tech_headers):
+        res = _upload(client, tech_headers, order.id)
+        assert res.status_code == 200, res.text
+        doc = res.json()
+        assert doc["doc_type"] == "packing_slip" and doc["uploaded_by_name"] == tech.full_name
+
+        viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        listed = client.get(f"/api/orders/{order.id}/documents", headers=_headers(viewer)).json()
+        assert [d["id"] for d in listed] == [doc["id"]]
+        download = client.get(f"/api/orders/documents/{doc['id']}", headers=_headers(viewer))
+        assert download.status_code == 200 and download.content == b"%PDF-1.4 slip"
+        assert client.get("/api/orders/", headers=tech_headers).json()[0]["document_count"] == 1
+
+        audit = db.query(AuditLog).filter(AuditLog.entity_id == order.id, AuditLog.action == "reagent_order.document_uploaded").one()
+        assert audit.user_id == tech.id and "slip.pdf" in audit.note
+
+    def test_read_only_cannot_upload(self, client, db, lab, order):
+        viewer = _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
+        assert _upload(client, _headers(viewer), order.id).status_code == 403
+        assert db.query(ReagentOrderDocument).count() == 0
+
+    def test_unknown_type_and_bad_file_refused(self, client, db, order, tech_headers):
+        assert _upload(client, tech_headers, order.id, doc_type="selfie").status_code == 422
+        res = client.post(
+            f"/api/orders/{order.id}/documents",
+            files={"file": ("run.exe", io.BytesIO(b"MZ"), "application/x-msdownload")},
+            headers=tech_headers,
+        )
+        assert res.status_code == 400
+        assert db.query(ReagentOrderDocument).count() == 0
+
+    def test_other_lab_cannot_see_upload_or_open(self, client, db, order, tech_headers, other_tech):
+        doc_id = _upload(client, tech_headers, order.id).json()["id"]
+        other = _headers(other_tech)
+        assert client.get(f"/api/orders/{order.id}/documents", headers=other).status_code == 404
+        assert _upload(client, other, order.id).status_code == 404
+        assert client.get(f"/api/orders/documents/{doc_id}", headers=other).status_code == 404
+        assert client.delete(f"/api/orders/documents/{doc_id}", headers=other).status_code == 404
+        assert db.query(ReagentOrderDocument).filter(ReagentOrderDocument.is_deleted.is_(True)).count() == 0
+
+    def test_uploader_deletes_and_it_disappears(self, client, db, order, tech, tech_headers):
+        doc_id = _upload(client, tech_headers, order.id).json()["id"]
+        assert client.delete(f"/api/orders/documents/{doc_id}", headers=tech_headers).status_code == 200
+        assert client.get(f"/api/orders/{order.id}/documents", headers=tech_headers).json() == []
+        assert client.get(f"/api/orders/documents/{doc_id}", headers=tech_headers).status_code == 404
+        row = db.query(ReagentOrderDocument).one()
+        assert row.is_deleted and row.deleted_by == tech.id
+        assert db.query(AuditLog).filter(AuditLog.action == "reagent_order.document_deleted").count() == 1
+
+    def test_another_tech_cannot_delete(self, client, db, lab, order, tech_headers):
+        doc_id = _upload(client, tech_headers, order.id).json()["id"]
+        other = _make_user(db, lab, UserRole.TECH, "tech2@test.com")
+        assert client.delete(f"/api/orders/documents/{doc_id}", headers=_headers(other)).status_code == 403
+        assert db.query(ReagentOrderDocument).one().is_deleted is False
+
+    def test_supervisor_can_delete_a_techs_upload(self, client, order, tech_headers, auth_headers):
+        doc_id = _upload(client, tech_headers, order.id).json()["id"]
+        assert client.delete(f"/api/orders/documents/{doc_id}", headers=auth_headers).status_code == 200

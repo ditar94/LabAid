@@ -6,6 +6,7 @@
 //   Header  → fluoro circle, name, subtitle, designation badge, active toggle
 //   Meta    → lot count, inventory alert badges
 //   Submeta → vendor, catalog #
+//   Stock   → usable sealed vials against the reorder level (InventoryPage)
 //   Counts  → sealed, opened, depleted, total
 //   Content → children rendered when expanded (lot tables, drilldowns, etc.)
 
@@ -13,11 +14,12 @@ import { memo, type ReactNode } from "react";
 import type { Antibody } from "../api/types";
 import InventoryCardBase from "./InventoryCardBase";
 import CopyButton from "./CopyButton";
+import StockSummary from "./StockSummary";
 
 /** Default fallback color for fluorochrome circles when no color is set. */
 const DEFAULT_FLUORO_COLOR = "#9ca3af";
 
-/** Props for a single inventory badge (Low Stock, Needs QC, Expiring, etc.). */
+/** Props for a single inventory badge (Reorder, Needs QC, Expiring, etc.). */
 export interface AntibodyBadge {
   label: string;
   color: "red" | "yellow" | string;
@@ -28,8 +30,10 @@ interface AntibodyCardProps {
   antibody: Antibody;
   /** Aggregate vial counts for this antibody across active lots. */
   counts: { lots: number; sealed: number; opened: number; depleted: number; total: number };
-  /** Inventory alert badges (Low Stock, Needs QC, Expiring, etc.). */
+  /** Inventory alert badges (Reorder, Needs QC, Expiring, etc.). */
   badges?: AntibodyBadge[];
+  /** Usable sealed vials; when given, the card shows them against the reorder level. */
+  usableSealed?: number;
   /** Resolved color for this antibody's fluorochrome (or IVD color). */
   fluoroColor?: string;
   /** If true, hide opened/depleted columns (lab's sealed_counts_only setting). */
@@ -75,6 +79,7 @@ export default memo(function AntibodyCard({
   antibody,
   counts,
   badges,
+  usableSealed,
   fluoroColor,
   sealedOnly = false,
   expanded = false,
@@ -221,6 +226,15 @@ export default memo(function AntibodyCard({
             </span>
           ))}
         </div>
+      )}
+
+      {usableSealed !== undefined && (
+        <StockSummary
+          count={usableSealed}
+          unit="vial"
+          reorderAt={antibody.low_stock_threshold}
+          detail={counts.sealed > usableSealed ? `${counts.sealed - usableSealed} more expired or failed QC` : null}
+        />
       )}
 
       {/* ── Vial count columns ── */}

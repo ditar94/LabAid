@@ -22,7 +22,10 @@ from app.middleware.auth import require_role
 from app.core.cache import suspension_cache
 from app.models.models import BillingStatus, Lab, StripeEvent, User, UserRole
 from app.services.audit import log_audit
-from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period, _resolve_plan_tier, _get_subscription_item_and_price
+from app.services.stripe_service import (
+    apply_subscription_status, get_stripe_client, invoice_footer,
+    _get_item_period, _resolve_plan_tier, _get_subscription_item_and_price,
+)
 
 logger = logging.getLogger("labaid")
 
@@ -86,6 +89,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             _handle_invoice_payment_failed(db, data)
         elif event_type == "invoice.marked_uncollectible":
             _handle_invoice_uncollectible(db, data)
+        elif event_type == "invoice.created":
+            _handle_invoice_created(db, data)
         elif event_type == "invoice.sent":
             _handle_invoice_sent(db, data)
         elif event_type == "invoice.upcoming":
@@ -289,6 +294,25 @@ def _handle_invoice_upcoming(db: Session, invoice: dict) -> None:
             note="Subscription renews in ~3 days",
         )
     logger.info("Subscription renewing soon for lab %s", lab.id)
+
+
+def _handle_invoice_created(db: Session, invoice: dict) -> None:
+    """Put the current footer on an invoice lab's new invoice while it is still a draft.
+
+    Stripe creates renewal invoices itself, so this is how they get the
+    check-mailing instructions, including an address configured after the
+    lab started invoice billing. Best-effort: Stripe finalizes the draft
+    about an hour later either way, and invoices LabAid creates itself are
+    already handled by ``_finalize_latest_invoice``.
+    """
+    if invoice.get("collection_method") != "send_invoice" or invoice.get("status") != "draft":
+        return
+    if not settings.STRIPE_SECRET_KEY or not _lab_for_invoice(db, invoice):
+        return
+    try:
+        get_stripe_client().invoices.update(invoice["id"], params={"footer": invoice_footer()})
+    except Exception:
+        logger.warning("Could not set footer on invoice %s", invoice.get("id"))
 
 
 def _handle_invoice_sent(db: Session, invoice: dict) -> None:
