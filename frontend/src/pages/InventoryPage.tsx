@@ -338,6 +338,19 @@ export default function InventoryPage() {
 
   const expiryWarnDays = labSettings.expiry_warn_days ?? 30;
 
+  // Usable sealed vials per antibody (approved or pending QC, not expired or
+  // failed): the number low-stock flagging uses, shown on each card.
+  const usableSealedByAntibody = useMemo(() => {
+    const today = todayISO();
+    const map = new Map<string, number>();
+    for (const [abId, abLots] of lotsByAntibody) {
+      map.set(abId, abLots
+        .filter((l) => !l.is_archived && isUsableStockLot(l, today))
+        .reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0));
+    }
+    return map;
+  }, [lotsByAntibody]);
+
   const antibodyBadges = useMemo(() => {
     // Antibody id -> whether any open order for it is past the request stage (approved or later).
     const openOrderPlaced = new Map<string, boolean>();
@@ -353,26 +366,22 @@ export default function InventoryPage() {
       const abLots = lotsByAntibody.get(ab.id) || [];
       const activAbLots = abLots.filter((l) => !l.is_archived);
 
-      // Usable sealed vials (approved + pending QC, not expired)
       const usableLots = activAbLots.filter((l) => isUsableStockLot(l, today));
-      const totalSealed = usableLots.reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0);
+      const totalSealed = usableSealedByAntibody.get(ab.id) ?? 0;
 
       // Approved usable sealed vials only
       const approvedSealed = usableLots
         .filter((l) => l.qc_status === "approved")
         .reduce((s, l) => s + (l.vial_counts?.sealed ?? 0), 0);
 
-      // Reorder badge: total sealed (including pending QC) below reorder point
+      // Order state for low stock. The card's stock summary already says
+      // Low or Out, so the badge only says what to do about it.
       if (ab.low_stock_threshold != null && totalSealed < ab.low_stock_threshold) {
-        const reorderLabel = totalSealed === 0
-          ? "No Stock \u2014 Reorder"
-          : `Low Stock (${totalSealed} vial${totalSealed === 1 ? "" : "s"}) \u2014 Reorder`;
         const placed = openOrderPlaced.get(ab.id);
         if (placed !== undefined) {
-          const stock = totalSealed === 0 ? "No Stock" : "Low Stock";
-          badges.push({ label: `${stock} \u2014 ${placed ? "On Order" : "Requested"}`, color: "blue" });
+          badges.push({ label: placed ? "On Order" : "Requested", color: "blue" });
         } else {
-          badges.push({ label: reorderLabel, color: "red", needsReorder: true });
+          badges.push({ label: "Reorder", color: "red", needsReorder: true });
         }
       }
 
@@ -419,7 +428,7 @@ export default function InventoryPage() {
       }
     }
     return map;
-  }, [allInventoryRows, lotsByAntibody, expiryWarnDays, openOrders]);
+  }, [allInventoryRows, lotsByAntibody, usableSealedByAntibody, expiryWarnDays, openOrders]);
 
   const inventoryRows = useMemo(() => {
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1060,6 +1069,7 @@ export default function InventoryPage() {
           antibody={row.antibody}
           counts={row}
           badges={antibodyBadges.get(row.antibody.id)}
+          usableSealed={usableSealedByAntibody.get(row.antibody.id) ?? 0}
           fluoroColor={abColor}
           sealedOnly={sealedOnly}
           expanded={isExpanded}

@@ -1146,9 +1146,9 @@ export default function DashboardPage() {
                     </div>
                     {ab.name && ab.target && ab.fluorochrome && <div className="dash-card-row"><span>Antibody</span><span>{ab.target}-{ab.fluorochrome}</span></div>}
                     <div className="dash-card-row"><span>Vendor</span><span>{ab.vendor || "—"}</span></div>
-                    <div className="dash-card-row"><span>Approved</span><span>{stats?.approved ?? 0}{ab.approved_low_threshold != null ? ` / ${ab.approved_low_threshold}` : ""}</span></div>
+                    <div className="dash-card-row"><span>Approved</span><span>{stats?.approved ?? 0}{ab.approved_low_threshold != null ? ` (min ${ab.approved_low_threshold})` : ""}</span></div>
                     <div className="dash-card-row"><span>Pending</span><span>{stats?.pending ?? 0}</span></div>
-                    <div className="dash-card-row"><span>Total</span><span>{stats?.total ?? 0}{ab.low_stock_threshold != null ? ` / ${ab.low_stock_threshold}` : ""}</span></div>
+                    <div className="dash-card-row"><span>Total</span><span>{stats?.total ?? 0}{ab.low_stock_threshold != null ? ` (reorder at ${ab.low_stock_threshold})` : ""}</span></div>
                     <div className="dash-card-row"><span>Catalog #</span><span>{ab.catalog_number ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>{ab.catalog_number}<CopyButton value={ab.catalog_number} /></span> : "—"}</span></div>
                   </div>
                 );
@@ -1184,14 +1184,14 @@ export default function DashboardPage() {
                       <td>
                         <span className="badge">{stats?.approved ?? 0}</span>
                         {ab.approved_low_threshold != null && (
-                          <span className="text-muted text-xs" style={{ marginLeft: 4 }}>/ {ab.approved_low_threshold}</span>
+                          <span className="text-muted text-xs" style={{ marginLeft: 4 }}>min {ab.approved_low_threshold}</span>
                         )}
                       </td>
                       <td><span className="badge">{stats?.pending ?? 0}</span></td>
                       <td>
                         <span className="badge">{stats?.total ?? 0}</span>
                         {ab.low_stock_threshold != null && (
-                          <span className="text-muted text-xs" style={{ marginLeft: 4 }}>/ {ab.low_stock_threshold}</span>
+                          <span className="text-muted text-xs" style={{ marginLeft: 4 }}>reorder at {ab.low_stock_threshold}</span>
                         )}
                       </td>
                       <td>{ab.catalog_number ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', whiteSpace: 'nowrap' }}>{ab.catalog_number}<CopyButton value={ab.catalog_number} /></span> : "—"}</td>
