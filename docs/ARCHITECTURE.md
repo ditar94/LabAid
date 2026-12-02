@@ -92,7 +92,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 **Scanning.** `routers/scan.py` resolves a scanned barcode to a lot, a cocktail lot or a new product. It understands Sysmex QR codes (`services/barcode_parser.py`) and GS1 DataMatrix codes (`services/gs1_parser.py`), and it can enrich unknown products from the FDA GUDID database (`services/gudid_client.py`) and the shared vendor catalog (`services/vendor_catalog_service.py`).
 
-**Cocktails.** A `CocktailRecipe` lists component antibodies. A `CocktailLot` records which source lots went into one preparation (`CocktailLotSource`) and has its own expiry and QC. The logic lives in `services/cocktail_service.py`.
+**Cocktails.** A `CocktailRecipe` lists component antibodies. A `CocktailLot` records which source lots went into one preparation (`CocktailLotSource`) and has its own expiry and QC. A cocktail can't outlast its ingredients: failed or expired source lots are refused, and its expiry (and any renewal) is capped at the earliest source lot expiry. The logic lives in `services/cocktail_service.py`.
 
 **Documents.** QC certificates and similar files are attached to lots (`LotDocument`) and cocktail lots (`CocktailLotDocument`). Files go to object storage (`services/object_storage.py`), or to a local `uploads/` folder in development. Deleting a document is soft: it can be restored, and it is purged later by an admin job.
 

@@ -92,12 +92,28 @@ export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading
     };
   }, [uniqueAntibodyIds]);
 
-  // Auto-calculate expiration when preparation date changes (unless user overrode it)
+  // A mix can't outlast its ingredients: the earliest-expiring selected source lot caps the expiry.
+  const earliestSource = useMemo(() => {
+    const selected = sources
+      .map((s) => (lotsPerAntibody.get(s.antibody_id as string) || []).find((l) => l.id === s.source_lot_id))
+      .filter((l): l is Lot => !!l?.expiration_date);
+    return selected.reduce<Lot | null>(
+      (min, l) => (!min || l.expiration_date! < min.expiration_date! ? l : min),
+      null,
+    );
+  }, [sources, lotsPerAntibody]);
+
+  const shelfLifeExpiration = preparationDate ? addDays(preparationDate, recipe.shelf_life_days) : "";
+  const cappedBySource =
+    !!earliestSource && !!shelfLifeExpiration && earliestSource.expiration_date! < shelfLifeExpiration;
+  const defaultExpiration = cappedBySource ? earliestSource!.expiration_date! : shelfLifeExpiration;
+
+  // Auto-calculate expiration from the preparation date and sources (unless user overrode it)
   useEffect(() => {
-    if (!expirationOverridden && preparationDate) {
-      setExpirationDate(addDays(preparationDate, recipe.shelf_life_days));
+    if (!expirationOverridden && defaultExpiration) {
+      setExpirationDate(defaultExpiration);
     }
-  }, [preparationDate, recipe.shelf_life_days, expirationOverridden]);
+  }, [defaultExpiration, expirationOverridden]);
 
   const handleExpirationChange = (value: string) => {
     setExpirationDate(value);
@@ -233,7 +249,7 @@ export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading
                     className="btn-sm btn-secondary"
                     onClick={() => {
                       setExpirationOverridden(false);
-                      setExpirationDate(addDays(preparationDate, recipe.shelf_life_days));
+                      setExpirationDate(defaultExpiration);
                     }}
                     style={{ marginLeft: "0.5rem", fontSize: "0.75rem" }}
                   >
@@ -245,8 +261,14 @@ export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading
                 type="date"
                 value={expirationDate}
                 onChange={(e) => handleExpirationChange(e.target.value)}
+                max={earliestSource?.expiration_date ?? undefined}
                 required
               />
+              {cappedBySource && !expirationOverridden && (
+                <p className="page-desc" style={{ fontSize: "0.75rem", margin: "0.25rem 0 0" }}>
+                  Set to the expiry of source lot {earliestSource!.lot_number}, which expires before the shelf life ends.
+                </p>
+              )}
             </div>
           </div>
 
@@ -264,7 +286,11 @@ export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading
                 const availableLots = isFreeText
                   ? []
                   : (lotsPerAntibody.get(comp.antibody_id!) || []).filter(
-                      (l) => !l.is_archived && l.qc_status !== "failed" && (l.vial_counts?.sealed ?? 0) > 0
+                      (l) =>
+                        !l.is_archived &&
+                        l.qc_status !== "failed" &&
+                        (l.vial_counts?.sealed ?? 0) > 0 &&
+                        !(l.expiration_date && preparationDate && l.expiration_date < preparationDate)
                     );
                 const sourceEntry = sources.find((s) => s.component_id === comp.id);
 
