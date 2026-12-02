@@ -41,3 +41,29 @@ export function suggestedOrderQuantity(reorderPoint: number | null | undefined, 
   if (reorderPoint == null) return 1;
   return Math.max(1, reorderPoint - inStock);
 }
+
+/** Orders placed with the vendor and not fully received yet: what the lab is waiting on. */
+export const isIncomingOrder = (order: ReagentOrder) => order.status === "ordered" || order.status === "backordered";
+
+/** Incoming orders, soonest expected first; orders with no expected date go last. */
+export function incomingOrders(orders: ReagentOrder[]): ReagentOrder[] {
+  return orders
+    .filter(isIncomingOrder)
+    .sort((a, b) => (a.expected_date ?? "9999").localeCompare(b.expected_date ?? "9999"));
+}
+
+/** Whole days from today (local) until a YYYY-MM-DD date; negative when it has passed. */
+export function daysUntil(day: string, today: string): number {
+  const ms = new Date(day + "T00:00:00").getTime() - new Date(today + "T00:00:00").getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+/** "Overdue 2 days", "Due today", "Due tomorrow" or "Due in 5 days" for an expected delivery date. */
+export function expectedLabel(day: string | null | undefined, today: string): { text: string; overdue: boolean } | null {
+  if (!day) return null;
+  const n = daysUntil(day, today);
+  if (n < 0) return { text: `Overdue ${-n} day${n === -1 ? "" : "s"}`, overdue: true };
+  if (n === 0) return { text: "Due today", overdue: false };
+  if (n === 1) return { text: "Due tomorrow", overdue: false };
+  return { text: `Due in ${n} days`, overdue: false };
+}
