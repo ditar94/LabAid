@@ -11,6 +11,7 @@ import EmptyState from "../components/EmptyState";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import StockSummary from "../components/StockSummary";
+import SupplyImportModal from "../components/SupplyImportModal";
 import {
   SupplyDetailModal,
   SupplyFormModal,
@@ -21,6 +22,11 @@ import { downloadFile } from "../utils/download";
 import { errorDetail } from "../utils/supplies";
 import { pluralize } from "../utils/stock";
 import { ORDER_STATUS_BADGE, isReceivableOrder, isReceivableStatus, orderStatusHint, orderStatusLabel } from "../utils/orders";
+
+/** Unique non-empty values, alphabetical. */
+function distinctSorted(values: (string | null)[]): string[] {
+  return [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
+}
 
 export default function SuppliesPage() {
   const { user, labSettings } = useAuth();
@@ -33,6 +39,7 @@ export default function SuppliesPage() {
   const [lowOnly, setLowOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState<{ supply?: Supply } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [stockAction, setStockAction] = useState<{ supply: Supply; action: StockAction; batch?: SupplyBatch } | null>(null);
   const [ordering, setOrdering] = useState<Supply | null>(null);
@@ -48,10 +55,9 @@ export default function SuppliesPage() {
     enabled: !!selectedLab,
   });
 
-  const categories = useMemo(
-    () => [...new Set(supplies.map((s) => s.category).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b)),
-    [supplies],
-  );
+  const categories = useMemo(() => distinctSorted(supplies.map((s) => s.category)), [supplies]);
+  // Offered as suggestions in the form, so "Room 210, shelf B" isn't typed five different ways.
+  const locations = useMemo(() => distinctSorted(supplies.map((s) => s.location)), [supplies]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -117,6 +123,11 @@ export default function SuppliesPage() {
           {canChangeStock && (
             <button className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies/count")} title="Enter what you counted on the shelves">
               Enter counts
+            </button>
+          )}
+          {canManage && (
+            <button className="btn-chip btn-chip-secondary" onClick={() => setImporting(true)} title="Add or edit many supplies from a spreadsheet">
+              Import from spreadsheet
             </button>
           )}
           {canManage && (
@@ -220,7 +231,8 @@ export default function SuppliesPage() {
         ))}
       </div>
 
-      {form && <SupplyFormModal supply={form.supply} categories={categories} onClose={() => setForm(null)} />}
+      {importing && <SupplyImportModal onClose={() => setImporting(false)} />}
+      {form && <SupplyFormModal supply={form.supply} categories={categories} locations={locations} onClose={() => setForm(null)} />}
       {detail && !stockAction && !form && !ordering && !receivingOrder && (
         <SupplyDetailModal
           supply={detail}

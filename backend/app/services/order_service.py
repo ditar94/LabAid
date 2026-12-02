@@ -312,7 +312,7 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
         lab_id=user.lab_id,
         antibody_id=antibody_id,
         supply_id=supply.id if supply else None,
-        units_per_package=_pack_size(supply),
+        units_per_package=pack_size(supply),
         item_name=body.item_name.strip() if body.item_name else None,
         vendor=vendor,
         catalog_number=catalog_number,
@@ -334,11 +334,16 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     return order
 
 
-def _pack_size(supply: Supply | None) -> int | None:
+def pack_size(supply: Supply | None) -> int | None:
     """Units per ordered pack for a supply bought in packs; None when it's ordered by the unit."""
     if supply and supply.package_name and supply.units_per_package > 1:
         return supply.units_per_package
     return None
+
+
+def supply_reorder_quantity(supply: Supply) -> int:
+    """What a low-stock request for a supply asks for: its Order Quantity, or enough packs to cover the reorder level."""
+    return supply.reorder_quantity or max(1, -(-supply.low_stock_threshold // (pack_size(supply) or 1)))
 
 
 def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
@@ -997,8 +1002,8 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
         if has_open_order:
             continue
 
-        pack = _pack_size(supply)
-        quantity = supply.reorder_quantity or max(1, -(-supply.low_stock_threshold // (pack or 1)))
+        pack = pack_size(supply)
+        quantity = supply_reorder_quantity(supply)
         unit = supply_service.pluralize(supply.unit_name, in_stock)
         order = ReagentOrder(
             lab_id=lab.id,

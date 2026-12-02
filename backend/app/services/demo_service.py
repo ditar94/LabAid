@@ -45,8 +45,9 @@ from app.services.audit import (
     snapshot_lot,
 )
 from app.services.object_storage import object_storage
-from app.services.order_service import delete_lab_orders, sealed_stock
-from app.services.supply_service import delete_lab_supplies, snapshot_supply
+from app.services.order_service import delete_lab_orders, pack_size, sealed_stock, supply_reorder_quantity
+from app.services import supply_service
+from app.services.supply_service import delete_lab_supplies, pluralize, snapshot_supply
 
 logger = logging.getLogger(__name__)
 
@@ -885,6 +886,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
     db.flush()
     _seed_demo_orders(db, lab, demo_user, now, _audit, _work_hour)
     _seed_demo_supplies(db, lab, demo_user, now, _audit, _work_hour)
+    _seed_demo_supply_orders(db, lab, demo_user, now, _audit, _work_hour)
 
 
 # Demo list prices per vial, so the order history shows realistic spend.
@@ -992,6 +994,55 @@ def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, w
         if stage == ReagentOrderStatus.BACKORDERED:
             _stage(order, "reagent_order.backordered", work_hour(now - timedelta(days=3)), "ordered",
                    "Vendor backorder: new expected date")
+    db.flush()
+
+
+def _seed_demo_supply_orders(db: Session, lab: Lab, user: User, now: datetime, audit, work_hour) -> None:
+    """Give every low demo supply an open order, as low-stock flagging would have.
+
+    The first is still waiting to be approved and the rest are ordered and on
+    their way, so the Supplies tab shows both stages.
+    """
+    supplies = db.query(Supply).filter(Supply.lab_id == lab.id).order_by(Supply.name).all()
+    low = [
+        (s, in_stock) for s in supplies
+        if s.low_stock_threshold is not None and (in_stock := supply_service.on_hand(s, now.date())) < s.low_stock_threshold
+    ]
+    po_seq = iter(range(27101, 28000))
+    for i, (supply, in_stock) in enumerate(low):
+        requested_at = work_hour(now - timedelta(days=1 if i == 0 else 6))
+        order = ReagentOrder(
+            lab_id=lab.id, supply_id=supply.id, units_per_package=pack_size(supply),
+            vendor=supply.vendor, catalog_number=supply.catalog_number,
+            quantity=supply_reorder_quantity(supply), requested_by=user.id, created_at=requested_at,
+            notes=f"Low stock: flagged by LabAid when stock fell to {in_stock} "
+                  f"{pluralize(supply.unit_name, in_stock)} (reorder at {supply.low_stock_threshold})",
+            status=ReagentOrderStatus.REQUESTED,
+        )
+        db.add(order)
+        db.flush()
+
+        def _stage(action, ts, before, note=None):
+            audit(
+                action, "reagent_order", order.id, ts,
+                before_state=json.dumps({"status": before}) if before else None,
+                after_state=json.dumps({"status": order.status.value, "quantity": order.quantity}),
+                note=note,
+            )
+
+        _stage("reagent_order.flagged_low_stock", requested_at, None,
+               f"Flagged for ordering: {in_stock} left, reorder at {supply.low_stock_threshold}")
+        if i == 0:
+            continue
+        order.approved_by = order.ordered_by = user.id
+        order.approved_at = requested_at + timedelta(hours=2)
+        order.ordered_at = work_hour(now - timedelta(days=5))
+        order.po_number = f"PO-{next(po_seq)}"
+        order.expected_date = (now + timedelta(days=2)).date()
+        order.status = ReagentOrderStatus.APPROVED
+        _stage("reagent_order.approved", order.approved_at, "requested")
+        order.status = ReagentOrderStatus.ORDERED
+        _stage("reagent_order.ordered", order.ordered_at, "approved")
     db.flush()
 
 

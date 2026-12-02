@@ -5877,6 +5877,48 @@ h2 .temp-badge {
   color: var(--text-muted);
 }
 
+.supply-import.modal-content {
+  max-width: 640px;
+}
+
+.supply-import-steps {
+  margin: 0 0 var(--space-md);
+  padding-left: 1.25rem;
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.supply-import-steps input[type="file"] {
+  display: block;
+  margin-top: var(--space-xs);
+  max-width: 100%;
+}
+
+.supply-import-summary {
+  font-weight: 600;
+  margin: 0 0 var(--space-xs);
+}
+
+.supply-import-table {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.supply-import-table table {
+  width: 100%;
+}
+
+.supply-import-error td {
+  color: var(--on-surface-danger);
+  background: var(--surface-danger);
+}
+
 .supply-count-group {
   background: var(--card-bg);
   border: 1px solid var(--border-light);
