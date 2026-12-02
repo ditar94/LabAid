@@ -17,6 +17,7 @@ import DatePicker from "./DatePicker";
 import { Modal } from "./Modal";
 import SearchableSelect from "./SearchableSelect";
 import { orderStatusLabel } from "../utils/orders";
+import { antibodyLabel } from "../utils/format";
 import { pluralize } from "../utils/stock";
 
 interface Props {
@@ -27,9 +28,6 @@ interface Props {
   suggestedQuantity?: number;
   onClose: () => void;
 }
-
-const abLabel = (ab: Antibody) =>
-  ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed";
 
 const intOrNull = (value: string) => (value.trim() ? parseInt(value, 10) : null);
 
@@ -223,7 +221,7 @@ export default function OrderFormModal({ order, antibody, supply, suggestedQuant
   return (
     <Modal onClose={onClose} ariaLabel={order ? "Edit order" : "New order"}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <h2>{order ? "Edit Order" : antibody ? `Reorder ${abLabel(antibody)}` : supply ? `Reorder ${supply.name}` : "New Order"}</h2>
+        <h2>{order ? "Edit Order" : antibody ? `Reorder ${antibodyLabel(antibody)}` : supply ? `Reorder ${supply.name}` : "New Order"}</h2>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           {offerSupplies && (
             <fieldset className="order-kind-choice">
@@ -290,7 +288,7 @@ export default function OrderFormModal({ order, antibody, supply, suggestedQuant
             <div className="form-group">
               <label>Reagent</label>
               <SearchableSelect
-                options={activeAntibodies.map((ab) => ({ value: ab.id, label: abLabel(ab) }))}
+                options={activeAntibodies.map((ab) => ({ value: ab.id, label: antibodyLabel(ab) }))}
                 value={form.antibody_id}
                 onChange={handleAntibodyChange}
                 placeholder="Search reagents..."

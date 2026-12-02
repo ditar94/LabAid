@@ -9,6 +9,15 @@ export function formatDate(value: string | Date | null | undefined): string {
   return new Date(value).toLocaleDateString();
 }
 
+/**
+ * An antibody's display name: an IVD kit's product name, else "CD3-PE".
+ * IVD kits have no target or fluorochrome, so formatting those alone shows "None None".
+ * Matches the API's `antibody_label`.
+ */
+export function antibodyLabel(ab: { name?: string | null; target?: string | null; fluorochrome?: string | null }): string {
+  return ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed";
+}
+
 /** Today's local date as YYYY-MM-DD, comparable with the API's date strings. */
 export function todayISO(): string {
   const d = new Date();

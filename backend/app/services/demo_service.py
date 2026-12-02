@@ -967,13 +967,13 @@ def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, w
     ]
     for (ab, in_stock), stage in zip(low, itertools.cycle(_DEMO_OPEN_STAGES)):
         quantity = ab.reorder_quantity or ab.low_stock_threshold
-        flagged_note = f"Flagged for ordering: {in_stock} sealed left, reorder point {ab.low_stock_threshold}"
+        flagged_note = f"Flagged for ordering: {in_stock} sealed left, reorder at {ab.low_stock_threshold}"
         if stage == ReagentOrderStatus.REQUESTED:
             requested_at = work_hour(now - timedelta(days=1))
             order = _new_order(
                 ab, quantity, requested_at, status=stage,
                 notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} "
-                      f"(reorder point {ab.low_stock_threshold})",
+                      f"(reorder at {ab.low_stock_threshold})",
             )
             _stage(order, "reagent_order.flagged_low_stock", requested_at, None, flagged_note)
             continue

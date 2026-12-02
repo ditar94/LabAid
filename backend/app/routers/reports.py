@@ -33,6 +33,7 @@ from app.services.pdf_renderer import (
     render_usage_trend_pdf,
     render_admin_activity_pdf,
 )
+from app.services.labels import antibody_label
 from app.services.order_service import orders_report
 from app.services.report_service import (
     get_audit_trail_data,
@@ -71,9 +72,7 @@ def _antibody_display(db: Session, lab_id: UUID, antibody_id: UUID | None) -> st
     if not antibody_id:
         return ""
     ab = db.query(Antibody).filter(Antibody.id == antibody_id, Antibody.lab_id == lab_id).first()
-    if ab:
-        return f"{ab.target} {ab.fluorochrome}".strip()
-    return ""
+    return antibody_label(ab) or ""
 
 
 def _lot_number(db: Session, lab_id: UUID, lot_id: UUID | None) -> str | None:

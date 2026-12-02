@@ -31,6 +31,28 @@ async function verifySessionStillValid(): Promise<boolean> {
   return sessionCheckPromise;
 }
 
+type ValidationIssue = { loc?: (string | number)[]; msg?: string };
+
+/**
+ * Turn FastAPI's 422 list of field errors into one readable sentence.
+ *
+ * Pages show `response.data.detail` as text, and a list renders as
+ * "[object Object]" (for example, a mistyped email on the login page).
+ */
+export function validationMessage(detail: ValidationIssue[]): string {
+  return detail
+    .map((issue) => {
+      const field = issue.loc?.filter((part) => part !== "body").pop();
+      const msg = (issue.msg || "Invalid value").replace(/^Value error, /, "");
+      // email-validator's reasons are written for developers ("special-use or reserved name").
+      if (msg.startsWith("value is not a valid email address")) return "Enter a valid email address";
+      if (typeof field !== "string") return msg;
+      const name = field.replace(/_/g, " ");
+      return `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${msg}`;
+    })
+    .join(". ");
+}
+
 const api = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
@@ -40,6 +62,9 @@ const api = axios.create({
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
+    if (Array.isArray(err.response?.data?.detail)) {
+      err.response.data.detail = validationMessage(err.response.data.detail);
+    }
     if (err.response?.status === 401) {
       const url = err.config?.url || "";
       const isAuthCheck = url.includes("/auth/me") || url.includes("/auth/login") || url.includes("/auth/logout");

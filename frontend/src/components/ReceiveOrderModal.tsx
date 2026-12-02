@@ -16,6 +16,7 @@ import ReceiveSupplyOrderModal from "./ReceiveSupplyOrderModal";
 import SearchableSelect from "./SearchableSelect";
 import { ACCEPT, uploadOrderDocument } from "../utils/orderDocuments";
 import { formatDay, orderItemLabel } from "../utils/orders";
+import { antibodyLabel } from "../utils/format";
 
 interface Props {
   order: ReagentOrder;
@@ -24,9 +25,6 @@ interface Props {
   onClose: () => void;
   onReceived?: (order: ReagentOrder) => void;
 }
-
-const abLabel = (ab: Antibody) =>
-  ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed";
 
 /** Receive an order: supplies go onto the shelf, reagents into a lot. */
 export default function ReceiveOrderModal(props: Props) {
@@ -131,7 +129,7 @@ function ReceiveReagentModal({ order, initialLot, onClose, onReceived }: Props) 
             <div className="form-group">
               <label>Reagent</label>
               <SearchableSelect
-                options={antibodies.map((ab) => ({ value: ab.id, label: abLabel(ab) }))}
+                options={antibodies.map((ab) => ({ value: ab.id, label: antibodyLabel(ab) }))}
                 value={antibodyId}
                 onChange={setAntibodyId}
                 placeholder="Search reagents..."

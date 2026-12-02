@@ -76,16 +76,16 @@ class TestOpeningVials:
         assert order.lab_id == lab.id
         assert (order.vendor, order.catalog_number, order.quantity) == ("BioLegend", "300408", 3)
         assert order.requested_by == tech.id
-        assert order.notes == "Low stock: flagged by LabAid when sealed vials fell to 2 (reorder point 3)"
+        assert order.notes == "Low stock: flagged by LabAid when sealed vials fell to 2 (reorder at 3)"
 
         audit = db.query(AuditLog).filter(AuditLog.action == "reagent_order.flagged_low_stock").one()
         assert audit.entity_id == order.id
         assert audit.user_id == tech.id
-        assert audit.note == "Flagged for ordering: 2 sealed left, reorder point 3"
+        assert audit.note == "Flagged for ordering: 2 sealed left, reorder at 3"
 
         assert [e.to for e in sent] == [admin_user.email]
         assert sent[0].subject == "LabAid: CD3-PE needs ordering"
-        assert "down to 2 sealed vials (reorder point 3)" in sent[0].html
+        assert "down to 2 sealed vials (reorder at 3)" in sent[0].html
         assert "waiting for approval" in sent[0].html
 
     def test_stock_at_reorder_point_requests_nothing(self, client, db, lab, tech, sent):

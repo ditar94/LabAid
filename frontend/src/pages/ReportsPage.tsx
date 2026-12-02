@@ -22,7 +22,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
-import { formatAuditAction } from "../utils/format";
+import { antibodyLabel, formatAuditAction } from "../utils/format";
 import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, orderStatusHint, orderStatusLabel } from "../utils/orders";
 
 type ReportType =
@@ -396,7 +396,7 @@ export default function ReportsPage() {
                 <option value="">All antibodies</option>
                 {antibodies.map((ab) => (
                   <option key={ab.id} value={ab.id}>
-                    {ab.target} {ab.fluorochrome}
+                    {antibodyLabel(ab)}
                   </option>
                 ))}
               </select>

@@ -20,6 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus, Trash2, List, PenLine } from "lucide-react";
 import type { Antibody } from "../api/types";
 import { Modal } from "./Modal";
+import { antibodyLabel } from "../utils/format";
 
 export interface CocktailRecipeFormValues {
   name: string;
@@ -288,9 +289,6 @@ export function CocktailRecipeForm({
       setError(err.response?.data?.detail || err.message || "Failed to save.");
     }
   };
-
-  const antibodyLabel = (ab: Antibody) =>
-    ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed";
 
   const getAvailableAntibodies = useCallback((currentId: string) =>
     antibodies.filter(

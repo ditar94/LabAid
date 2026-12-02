@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.models import AuditLog, User, UserRole
+from app.services.labels import antibody_label
 
 
 def is_support(user) -> bool:
@@ -98,8 +99,10 @@ def batch_resolve_audit_logs(
         Lab,
         Lot,
         LotDocument,
+        ReagentOrder,
         StorageCell,
         StorageUnit,
+        Supply,
         User,
         Vial,
     )
@@ -120,7 +123,7 @@ def batch_resolve_audit_logs(
         rows = db.query(Antibody).filter(Antibody.id.in_(ab_ids)).all()
         ab_map = {a.id: a for a in rows}
         for a in rows:
-            labels[a.id] = f"{a.target} - {a.fluorochrome}"
+            labels[a.id] = antibody_label(a)
             lineage[a.id] = {"lot_id": None, "antibody_id": a.id}
 
     lot_ids_direct = ids_by_type.get("lot", set())
@@ -135,7 +138,7 @@ def batch_resolve_audit_logs(
         for l in rows:
             ab = ab_map.get(l.antibody_id) if l.antibody_id else None
             if ab:
-                labels[l.id] = f"{ab.target} {ab.fluorochrome} — Lot {l.lot_number}"
+                labels[l.id] = f"{antibody_label(ab)} — Lot {l.lot_number}"
             else:
                 labels[l.id] = f"Lot {l.lot_number}"
             lineage[l.id] = {"lot_id": l.id, "antibody_id": l.antibody_id}
@@ -166,7 +169,7 @@ def batch_resolve_audit_logs(
             lot = lot_map.get(v.lot_id)
             ab = ab_map.get(lot.antibody_id) if lot and lot.antibody_id else None
             if ab:
-                label = f"{ab.target}-{ab.fluorochrome} (Lot {lot.lot_number})"
+                label = f"{antibody_label(ab)} (Lot {lot.lot_number})"
             elif lot:
                 label = f"Vial ({lot.lot_number})"
             else:
@@ -227,7 +230,7 @@ def batch_resolve_audit_logs(
             lot = lot_map.get(d.lot_id)
             ab = ab_map.get(lot.antibody_id) if lot and lot.antibody_id else None
             if ab and lot:
-                labels[d.id] = f"{ab.target} {ab.fluorochrome} — Lot {lot.lot_number}"
+                labels[d.id] = f"{antibody_label(ab)} — Lot {lot.lot_number}"
             elif lot:
                 labels[d.id] = f"Lot {lot.lot_number}"
             else:
@@ -267,7 +270,7 @@ def batch_resolve_audit_logs(
                                 ab_map[lot.antibody_id] = ab_obj
                         ab = ab_map.get(lot.antibody_id)
                         if ab:
-                            labels[log.entity_id] = f"{ab.target} {ab.fluorochrome} — Lot {lot.lot_number}"
+                            labels[log.entity_id] = f"{antibody_label(ab)} — Lot {lot.lot_number}"
                         else:
                             labels[log.entity_id] = f"Lot {lot.lot_number}"
                     elif lot:
@@ -275,6 +278,25 @@ def batch_resolve_audit_logs(
                     lineage[log.entity_id] = {"lot_id": state_lot_id, "antibody_id": lot.antibody_id if lot else None}
                 else:
                     lineage[log.entity_id] = {"lot_id": None, "antibody_id": None}
+
+    # ── Orders and supplies ──
+    supply_entity_ids = ids_by_type.get("supply", set())
+    order_ids = ids_by_type.get("reagent_order", set())
+    orders = db.query(ReagentOrder).filter(ReagentOrder.id.in_(order_ids)).all() if order_ids else []
+    supply_ids = supply_entity_ids | {o.supply_id for o in orders if o.supply_id}
+    supply_map = {sp.id: sp for sp in db.query(Supply).filter(Supply.id.in_(supply_ids)).all()} if supply_ids else {}
+    for sp in supply_map.values():
+        if sp.id in supply_entity_ids:
+            labels[sp.id] = sp.name
+            lineage[sp.id] = {"lot_id": None, "antibody_id": None}
+    order_ab_ids = {o.antibody_id for o in orders if o.antibody_id} - set(ab_map.keys())
+    if order_ab_ids:
+        ab_map.update({a.id: a for a in db.query(Antibody).filter(Antibody.id.in_(order_ab_ids)).all()})
+    for o in orders:
+        supply = supply_map.get(o.supply_id) if o.supply_id else None
+        item = antibody_label(ab_map.get(o.antibody_id)) or (supply.name if supply else None) or o.item_name
+        labels[o.id] = f"Order: {item}" if item else "Order"
+        lineage[o.id] = {"lot_id": None, "antibody_id": o.antibody_id}
 
     # ── Cocktail recipes ──
     cr_ids = ids_by_type.get("cocktail_recipe", set())
