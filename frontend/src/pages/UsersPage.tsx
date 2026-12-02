@@ -19,7 +19,23 @@ const ROLE_LABEL: Record<string, string> = {
   read_only: "Read Only",
 };
 
+/** Supervisors can see the user list and admins can manage it; techs get a plain notice. */
 export default function UsersPage() {
+  const { user } = useAuth();
+  if (!user || !["super_admin", "lab_admin", "supervisor"].includes(user.role)) {
+    return (
+      <div>
+        <div className="page-header">
+          <h1>Users</h1>
+        </div>
+        <p className="empty">The user list is only available to supervisors and lab admins.</p>
+      </div>
+    );
+  }
+  return <UsersContent />;
+}
+
+function UsersContent() {
   const { user: currentUser, labSettings } = useAuth();
   const { labs, selectedLab, setSelectedLab } = useSharedData();
   const queryClient = useQueryClient();
