@@ -33,6 +33,8 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
   const lotDialog = page.getByRole("dialog", { name: "New lot" });
   await lotDialog.getByPlaceholder("e.g., 12345").fill(lotNumber);
   await lotDialog.getByRole("spinbutton").fill("2");
+  // A new lot needs an expiration date unless none is printed on the vial.
+  await lotDialog.getByLabel("No expiry printed").check();
   await lotDialog.getByRole("button", { name: "Create Lot" }).click();
   await expect(lotDialog).toBeHidden();
   await expect(page.getByText("Lot created.")).toBeVisible();
