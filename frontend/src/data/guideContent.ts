@@ -492,7 +492,9 @@ When the box arrives, click "Receive" on the order (on the Dashboard, Scan / Sea
 
 You can also receive the usual way on the Scan / Search page (see "How to Receive Vials into Inventory"). Afterwards, LabAid checks for an open order for that antibody. If there is exactly one, the vials are counted toward it right away and a banner confirms it. If they weren't for that order, click "Undo" on the banner. If the antibody has more than one open order, the banner asks which one the vials are for.
 
-Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.`,
+Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.
+
+To keep the paperwork with the order, attach the packing slip in the receive dialog (a phone photo works), or click "Documents" on any order, open or finished, to upload invoices, certificates of analysis, quotes and other files. Everyone in the lab can open them; the person who uploaded a file or a supervisor can delete it.`,
       },
     ],
   },

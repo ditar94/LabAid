@@ -8,8 +8,9 @@ function resolveApiBase(): string {
   return relative.replace(/\/$/, "");
 }
 
-export async function openDocumentInNewTab(documentId: string): Promise<void> {
-  const url = `${resolveApiBase()}/documents/${encodeURIComponent(documentId)}`;
+/** Open an API file URL in a new tab; the session cookie authenticates it. */
+function openInNewTab(path: string): void {
+  const url = `${resolveApiBase()}${path}`;
   const newTab = window.open(url, "_blank", "noopener,noreferrer");
   if (!newTab) {
     const a = document.createElement("a");
@@ -18,4 +19,12 @@ export async function openDocumentInNewTab(documentId: string): Promise<void> {
     a.rel = "noopener noreferrer";
     a.click();
   }
+}
+
+export async function openDocumentInNewTab(documentId: string): Promise<void> {
+  openInNewTab(`/documents/${encodeURIComponent(documentId)}`);
+}
+
+export function openOrderDocumentInNewTab(documentId: string): void {
+  openInNewTab(`/orders/documents/${encodeURIComponent(documentId)}`);
 }

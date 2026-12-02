@@ -910,6 +910,18 @@ class ReagentOrderDelivery(BaseModel):
         return self
 
 
+class ReagentOrderDocumentOut(BaseModel):
+    id: UUID
+    order_id: UUID
+    doc_type: str
+    file_name: str
+    file_size: int | None = None
+    content_type: str | None = None
+    user_id: UUID
+    uploaded_by_name: str | None = None
+    created_at: datetime | None
+
+
 class ReagentOrderReceiptOut(BaseModel):
     id: UUID
     lot_id: UUID
@@ -951,6 +963,7 @@ class ReagentOrderOut(BaseModel):
     cancel_note: str | None
     created_at: datetime | None
     receipts: list[ReagentOrderReceiptOut] = []
+    document_count: int = 0
 
 
 # ── Cocktail Recipes ──────────────────────────────────────────────────────

@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import (
     Antibody,
+    AuditLog,
     Lab,
     Lot,
     QCStatus,
     ReagentOrder,
+    ReagentOrderDocument,
     ReagentOrderReceipt,
     ReagentOrderStatus,
     User,
@@ -28,7 +30,7 @@ from app.schemas.schemas import (
     ReagentOrderUpdate,
 )
 from app.services import antibody_service
-from app.services.audit import is_support, log_audit, snapshot_lot, snapshot_reagent_order
+from app.services.audit import is_support, log_audit, snapshot_antibody, snapshot_lot, snapshot_reagent_order
 from app.services.order_email import (
     OrderEmail,
     order_low_stock_email,
@@ -36,6 +38,7 @@ from app.services.order_email import (
     order_requested_email,
     order_status_email,
 )
+from app.services.object_storage import object_storage
 from app.services.vial_service import NO_EXPIRATION_NOTE, receive_vials, require_expiration_date
 
 OPEN_STATUSES = (
@@ -50,6 +53,8 @@ RECEIVABLE_STATUSES = (
     ReagentOrderStatus.BACKORDERED,
 )
 APPROVER_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
+# Audit note on a reagent added through "+ New reagent" while ordering; marks it as the order's own.
+NEW_REAGENT_NOTE = "Added with an order"
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +145,18 @@ def list_orders(
 
 
 def delete_lab_orders(db: Session, lab_id: UUID) -> None:
-    """Hard-delete a lab's orders and receipts. Run before deleting the lab's lots, antibodies or users,
-    which these rows reference."""
+    """Hard-delete a lab's orders, receipts and order documents (and the documents' stored files).
+
+    Run before deleting the lab's lots, antibodies or users, which these rows reference.
+    """
+    docs = db.query(ReagentOrderDocument).filter(ReagentOrderDocument.lab_id == lab_id).all()
+    if object_storage.enabled:
+        for doc in docs:
+            try:
+                object_storage.delete(doc.file_path)
+            except Exception:
+                logger.warning("Failed to delete order document blob: %s", doc.file_path)
+    db.query(ReagentOrderDocument).filter(ReagentOrderDocument.lab_id == lab_id).delete(synchronize_session=False)
     lab_order_ids = select(ReagentOrder.id).where(ReagentOrder.lab_id == lab_id)
     db.query(ReagentOrderReceipt).filter(ReagentOrderReceipt.order_id.in_(lab_order_ids)).delete(synchronize_session=False)
     db.query(ReagentOrder).filter(ReagentOrder.lab_id == lab_id).delete(synchronize_session=False)
@@ -165,6 +180,13 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
             lot_ids.add(r.lot_id)
     users = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
     lots = {lot.id: lot for lot in db.query(Lot).filter(Lot.id.in_(lot_ids)).all()} if lot_ids else {}
+    order_ids = [o.id for o in orders]
+    doc_counts = dict(
+        db.query(ReagentOrderDocument.order_id, func.count(ReagentOrderDocument.id))
+        .filter(ReagentOrderDocument.order_id.in_(order_ids), ReagentOrderDocument.is_deleted.is_(False))
+        .group_by(ReagentOrderDocument.order_id)
+        .all()
+    ) if order_ids else {}
     ab_ids = {o.antibody_id for o in orders if o.antibody_id}
     abs_ = {a.id: a for a in db.query(Antibody).filter(Antibody.id.in_(ab_ids)).all()} if ab_ids else {}
 
@@ -204,6 +226,7 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
             cancelled_at=o.cancelled_at,
             cancel_note=o.cancel_note,
             created_at=o.created_at,
+            document_count=doc_counts.get(o.id, 0),
             receipts=[
                 ReagentOrderReceiptOut(
                     id=r.id,
@@ -235,7 +258,7 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     antibody_id = body.antibody_id
     ab = None
     if body.new_antibody:
-        ab = antibody_service.create_antibody(db, user.lab_id, user, body.new_antibody, note="Added with an order")
+        ab = antibody_service.create_antibody(db, user.lab_id, user, body.new_antibody, note=NEW_REAGENT_NOTE)
         antibody_id = ab.id
     elif antibody_id:
         ab = _get_antibody(db, user.lab_id, antibody_id)
@@ -318,6 +341,7 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
     order.approved_at = _now()
     order.rejection_note = note.strip()
     _audit(db, user, order, "reagent_order.rejected", before, order.rejection_note)
+    _archive_unused_new_reagent(db, user, order)
     return order
 
 
@@ -374,7 +398,61 @@ def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None)
     order.cancelled_at = _now()
     order.cancel_note = note.strip() if note and note.strip() else None
     _audit(db, user, order, "reagent_order.cancelled", before, order.cancel_note)
+    _archive_unused_new_reagent(db, user, order)
     return order
+
+
+def _archive_unused_new_reagent(db: Session, user: User, order: ReagentOrder) -> None:
+    """Archive a reagent that was added with this order once the order is rejected or cancelled.
+
+    Without this, a refused request for a new reagent would leave an empty
+    reagent on the inventory list with a low-stock alert. It only applies when
+    the reagent was created with an order ("+ New reagent"), has no lots, and
+    no other order is open for it. Archiving is reversible from Inventory and
+    is audited as antibody.archived.
+    """
+    if not order.antibody_id:
+        return
+    created_with_order = (
+        db.query(AuditLog.id)
+        .filter(
+            AuditLog.lab_id == order.lab_id,
+            AuditLog.entity_id == order.antibody_id,
+            AuditLog.action == "antibody.created",
+            AuditLog.note == NEW_REAGENT_NOTE,
+        )
+        .first()
+    )
+    if not created_with_order:
+        return
+    has_lots = db.query(Lot.id).filter(Lot.lab_id == order.lab_id, Lot.antibody_id == order.antibody_id).first()
+    other_open = (
+        db.query(ReagentOrder.id)
+        .filter(
+            ReagentOrder.lab_id == order.lab_id,
+            ReagentOrder.antibody_id == order.antibody_id,
+            ReagentOrder.id != order.id,
+            ReagentOrder.status.in_(OPEN_STATUSES),
+        )
+        .first()
+    )
+    ab = _get_antibody(db, order.lab_id, order.antibody_id)
+    if has_lots or other_open or not ab.is_active:
+        return
+    before = snapshot_antibody(ab)
+    ab.is_active = False
+    log_audit(
+        db,
+        lab_id=ab.lab_id,
+        user_id=user.id,
+        action="antibody.archived",
+        entity_type="antibody",
+        entity_id=ab.id,
+        before_state=before,
+        after_state=snapshot_antibody(ab),
+        note=f"Its order was {order.status.value}, so the new reagent added with it was archived",
+        is_support_action=is_support(user),
+    )
 
 
 def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: UUID, quantity: int) -> ReagentOrder:
