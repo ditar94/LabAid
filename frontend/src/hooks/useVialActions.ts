@@ -18,6 +18,12 @@ export interface UseVialActionsReturn {
   openTarget: StorageCell | null;
   /** True while an API call is in flight. */
   openLoading: boolean;
+  /**
+   * The server's reason when it asked for confirmation (409) that the dialog
+   * didn't anticipate, e.g. a lot that expired by the server's date but not
+   * the browser's. The dialog shows it and offers to open anyway.
+   */
+  openConfirmMessage: string | null;
   /** Set or clear the target cell (null hides the dialog). */
   setOpenTarget: (cell: StorageCell | null) => void;
   /** Open the targeted vial. `force` bypasses QC warnings. */
@@ -42,9 +48,16 @@ export function useVialActions({
   onError,
 }: UseVialActionsOptions = {}): UseVialActionsReturn {
   // The cell the user tapped — shown in OpenVialDialog
-  const [openTarget, setOpenTarget] = useState<StorageCell | null>(null);
+  const [openTarget, setOpenTargetState] = useState<StorageCell | null>(null);
   // Loading spinner while API call is in flight
   const [openLoading, setOpenLoading] = useState(false);
+  const [openConfirmMessage, setOpenConfirmMessage] = useState<string | null>(null);
+
+  // Any new target (or closing the dialog) clears a confirmation from the previous one
+  const setOpenTarget = useCallback((cell: StorageCell | null) => {
+    setOpenConfirmMessage(null);
+    setOpenTargetState(cell);
+  }, []);
 
   // ── Open a sealed vial (POST /vials/:id/open) ─────────────────────────
   const handleOpenVial = useCallback(
@@ -59,13 +72,18 @@ export function useVialActions({
         setOpenTarget(null);
         await onRefresh?.();
       } catch (err: any) {
-        onError?.(err.response?.data?.detail || "Failed to open vial");
-        setOpenTarget(null);
+        if (!force && err.response?.status === 409) {
+          // Keep the dialog open so the user can confirm with the server's reason in view
+          setOpenConfirmMessage(err.response.data?.detail || "This vial needs confirmation before opening.");
+        } else {
+          onError?.(err.response?.data?.detail || "Failed to open vial");
+          setOpenTarget(null);
+        }
       } finally {
         setOpenLoading(false);
       }
     },
-    [openTarget, onRefresh, onSuccess, onError]
+    [openTarget, setOpenTarget, onRefresh, onSuccess, onError]
   );
 
   // ── Deplete an opened vial (POST /vials/:id/deplete) ──────────────────
@@ -85,7 +103,7 @@ export function useVialActions({
         setOpenLoading(false);
       }
     },
-    [openTarget, onRefresh, onSuccess, onError]
+    [openTarget, setOpenTarget, onRefresh, onSuccess, onError]
   );
 
   // ── Convenience click handler for grid cells ──────────────────────────
@@ -93,11 +111,12 @@ export function useVialActions({
   const handleCellClick = useCallback((cell: StorageCell) => {
     if (!cell.vial || (cell.vial.status !== "sealed" && cell.vial.status !== "opened")) return;
     setOpenTarget(cell);
-  }, []);
+  }, [setOpenTarget]);
 
   return {
     openTarget,
     openLoading,
+    openConfirmMessage,
     setOpenTarget,
     handleOpenVial,
     handleDepleteVial,
