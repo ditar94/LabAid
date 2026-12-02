@@ -58,6 +58,7 @@ def receive_vials(
     quantity: int,
     storage_unit_id: UUID | None,
     user: User,
+    commit: bool = True,
 ) -> list[Vial]:
     """Create ``quantity`` sealed vials for a lot and place them in storage.
 
@@ -66,7 +67,9 @@ def receive_vials(
     chosen, they go to the lab's temporary storage, which grows to fit, or
     stay unplaced if the lab has none.
     One ``vial.received`` audit entry is written on the lot for the whole
-    batch, naming the cells used.
+    batch, naming the cells used. Pass ``commit=False`` when the vials are
+    part of a larger change (receiving against an order) that must save or
+    fail as a whole.
     """
     lot = (
         db.query(Lot)
@@ -193,7 +196,8 @@ def receive_vials(
         note=f"Received {quantity} vial{'s' if quantity != 1 else ''}{storage_note}",
     )
 
-    db.commit()
+    if commit:
+        db.commit()
     return vials
 
 

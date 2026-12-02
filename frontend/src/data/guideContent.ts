@@ -486,11 +486,9 @@ Once an antibody has an open order, the Dashboard and Inventory show "Requested"
       {
         id: "receive-order",
         title: "How to Receive an Order",
-        body: `When the box arrives, receive it the usual way on the Scan / Search page (see "How to Receive Vials into Inventory").
+        body: `When the box arrives, go to the Orders page and click "Receive" on the order. Enter the lot number and expiration date from the vial (or tap a lot you've received before), how many vials arrived, and where they're stored. Click "Receive into inventory": the vials are added to inventory and counted toward the order in one step.
 
-After the vials are received, LabAid checks for an open order for that antibody. If there is exactly one, the vials are counted toward it right away and a banner confirms it. If they weren't for that order, click "Undo" on the banner. If the antibody has more than one open order, the banner asks which one the vials are for.
-
-If you missed the prompt, you can count them later from the Orders page: click "Receive" on the order, choose the lot you already received, and enter how many of its vials belong to this order. This only records the delivery against the order. It does not add vials to inventory, so always receive them on Scan / Search first.
+You can also receive the usual way on the Scan / Search page (see "How to Receive Vials into Inventory"). Afterwards, LabAid checks for an open order for that antibody. If there is exactly one, the vials are counted toward it right away and a banner confirms it. If they weren't for that order, click "Undo" on the banner. If the antibody has more than one open order, the banner asks which one the vials are for.
 
 Partial deliveries are fine. The order shows "2 of 5 received" and stays open until everything has arrived.`,
       },

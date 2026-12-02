@@ -1,8 +1,8 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
 import api from "../api/client";
-import type { Antibody, Lot, ReagentOrder, ReagentOrderReceipt } from "../api/types";
+import type { ReagentOrder, ReagentOrderReceipt } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
@@ -10,7 +10,7 @@ import { Modal } from "../components/Modal";
 import DatePicker from "../components/DatePicker";
 import EmptyState from "../components/EmptyState";
 import OrderFormModal from "../components/OrderFormModal";
-import SearchableSelect from "../components/SearchableSelect";
+import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import { formatDate } from "../utils/format";
 import {
   ORDER_STATUS_BADGE,
@@ -37,14 +37,13 @@ function receiptsByLot(receipts: ReagentOrderReceipt[]): string {
   return [...totals.values()].map((t) => `${t.label} (${t.quantity})`).join(", ");
 }
 
-type ActionKind = "reject" | "order" | "backorder" | "cancel" | "receive";
+type ActionKind = "reject" | "order" | "backorder" | "cancel";
 
 const ACTION_TITLE: Record<ActionKind, string> = {
   reject: "Reject Request",
   order: "Mark as Ordered",
   backorder: "Mark as Backordered",
   cancel: "Cancel Order",
-  receive: "Receive Against Order",
 };
 
 const ACTION_DONE: Record<ActionKind, string> = {
@@ -52,7 +51,6 @@ const ACTION_DONE: Record<ActionKind, string> = {
   order: "Marked as ordered",
   backorder: "Marked as backordered",
   cancel: "Order cancelled",
-  receive: "Vials counted toward the order",
 };
 
 const errorDetail = (err: unknown, fallback: string) => {
@@ -61,35 +59,14 @@ const errorDetail = (err: unknown, fallback: string) => {
 };
 
 function OrderActionModal({ order, kind, onClose }: { order: ReagentOrder; kind: ActionKind; onClose: () => void }) {
-  const { selectedLab } = useSharedData();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
   const [note, setNote] = useState("");
   const [poNumber, setPoNumber] = useState(order.po_number ?? "");
   const [vendorOrderNumber, setVendorOrderNumber] = useState(order.vendor_order_number ?? "");
   const [expectedDate, setExpectedDate] = useState(order.expected_date ?? "");
-  const [antibodyId, setAntibodyId] = useState(order.antibody_id ?? "");
-  const [lotId, setLotId] = useState("");
-  const [quantity, setQuantity] = useState(String(Math.max(1, order.quantity - order.quantity_received)));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const { data: antibodies = [] } = useQuery({
-    queryKey: ["antibodies", selectedLab],
-    queryFn: () => api.get<Antibody[]>("/antibodies/", { params: { lab_id: selectedLab } }).then((r) => r.data),
-    enabled: kind === "receive" && !order.antibody_id && !!selectedLab,
-  });
-  const { data: lots = [] } = useQuery({
-    queryKey: ["lots", selectedLab],
-    queryFn: () => api.get<Lot[]>("/lots/", { params: { lab_id: selectedLab } }).then((r) => r.data),
-    enabled: kind === "receive" && !!selectedLab,
-  });
-  const antibodyLots = useMemo(
-    () => lots
-      .filter((l) => l.antibody_id === antibodyId && !l.is_archived)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    [lots, antibodyId],
-  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -106,10 +83,8 @@ function OrderActionModal({ order, kind, onClose }: { order: ReagentOrder; kind:
         });
       } else if (kind === "backorder") {
         await api.post(`/orders/${order.id}/backorder`, { expected_date: expectedDate || null });
-      } else if (kind === "cancel") {
-        await api.post(`/orders/${order.id}/cancel`, { cancel_note: note.trim() || null });
       } else {
-        await api.post(`/orders/${order.id}/receive`, { lot_id: lotId, quantity: parseInt(quantity, 10) });
+        await api.post(`/orders/${order.id}/cancel`, { cancel_note: note.trim() || null });
       }
       addToast(ACTION_DONE[kind], "success");
       queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -151,45 +126,6 @@ function OrderActionModal({ order, kind, onClose }: { order: ReagentOrder; kind:
               <DatePicker value={expectedDate} onChange={setExpectedDate} placeholderText="Expected date" />
             </div>
           )}
-          {kind === "receive" && (
-            <>
-              <p className="text-muted text-sm">
-                Receive the vials on Scan / Search first, then pick the lot here to count them toward this order.
-              </p>
-              {!order.antibody_id && (
-                <div className="form-group">
-                  <label>Antibody</label>
-                  <SearchableSelect
-                    options={antibodies.map((ab) => ({
-                      value: ab.id,
-                      label: ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join("-") || "Unnamed",
-                    }))}
-                    value={antibodyId}
-                    onChange={(id) => { setAntibodyId(id); setLotId(""); }}
-                    placeholder="Search antibodies..."
-                    ariaLabel="Antibody"
-                  />
-                </div>
-              )}
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="order-lot">Lot</label>
-                  <select id="order-lot" value={lotId} onChange={(e) => setLotId(e.target.value)} required>
-                    <option value="">{antibodyLots.length ? "Choose a lot" : "No lots yet"}</option>
-                    {antibodyLots.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.lot_number} (received {formatDate(l.created_at)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label htmlFor="order-receive-qty">Vials</label>
-                  <input id="order-receive-qty" type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
-                </div>
-              </div>
-            </>
-          )}
           {error && <p className="error">{error}</p>}
           <div className="action-btns">
             <button type="submit" className={kind === "reject" || kind === "cancel" ? "btn-danger" : undefined} disabled={saving}>
@@ -212,6 +148,7 @@ export default function OrdersPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ReagentOrder | null>(null);
   const [action, setAction] = useState<{ order: ReagentOrder; kind: ActionKind } | null>(null);
+  const [receiving, setReceiving] = useState<ReagentOrder | null>(null);
 
   const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canWrite = isApprover || user?.role === "tech";
@@ -364,7 +301,7 @@ export default function OrdersPage() {
                   <button className="btn-chip btn-chip-secondary" onClick={() => setAction({ order: o, kind: "backorder" })}>Backordered</button>
                 )}
                 {isReceivableOrder(o) && (
-                  <button className="btn-chip btn-chip-primary" onClick={() => setAction({ order: o, kind: "receive" })}>Receive</button>
+                  <button className="btn-chip btn-chip-primary" onClick={() => setReceiving(o)}>Receive</button>
                 )}
                 {canEditOrder(o) && (
                   <button className="btn-chip btn-chip-secondary" onClick={() => setEditing(o)}>Edit</button>
@@ -380,6 +317,7 @@ export default function OrdersPage() {
 
       {showForm && <OrderFormModal onClose={() => setShowForm(false)} />}
       {editing && <OrderFormModal order={editing} onClose={() => setEditing(null)} />}
+      {receiving && <ReceiveOrderModal order={receiving} onClose={() => setReceiving(null)} />}
       {action && <OrderActionModal order={action.order} kind={action.kind} onClose={() => setAction(null)} />}
     </div>
   );
