@@ -356,17 +356,28 @@ export default forwardRef(function StorageWorkspace(
   // RENDER — conditional on workspaceMode, no intermediate flags
   // ═══════════════════════════════════════════════════════════════════════
 
+  const dismiss = onClose && <button className="sv-dismiss" onClick={onClose} aria-label="Close"><X size={16} /></button>;
+  const actions = resolvedHeaderActions && (
+    <div className="sv-header-actions">
+      {resolvedHeaderActions}
+    </div>
+  );
+  // Without a title, the close button shares the actions' row; on a row of its
+  // own it left an empty band above Stock and Move.
   const header = (resolvedHeaderActions || onClose || lotTitle) ? (
     <div className={`sv-header${workspaceMode === "move" ? " sv-header--active" : ""}`}>
-      {(onClose || lotTitle) && (
-        <div className="sv-header-row">
-          {lotTitle && <h3 className="sv-header-title">{lotTitle}</h3>}
-          {onClose && <button className="sv-dismiss" onClick={onClose} aria-label="Close"><X size={16} /></button>}
-        </div>
-      )}
-      {resolvedHeaderActions && (
-        <div className="sv-header-actions">
-          {resolvedHeaderActions}
+      {lotTitle ? (
+        <>
+          <div className="sv-header-row">
+            <h3 className="sv-header-title">{lotTitle}</h3>
+            {dismiss}
+          </div>
+          {actions}
+        </>
+      ) : (
+        <div className="sv-header-row sv-header-row--actions">
+          {actions}
+          {dismiss}
         </div>
       )}
     </div>

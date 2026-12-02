@@ -3176,35 +3176,35 @@ td.action-btns > * {
 /* ── Cell Popout Detail Card ─────────────────────────────────────────── */
 
 .cell-popout {
-  position: absolute;
-  z-index: 100;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-sm) 0.6rem;
   min-width: 160px;
-  max-width: 220px;
+  max-width: 240px;
   box-shadow: var(--shadow-lg);
+  overflow-wrap: anywhere;
+}
+
+/* Desktop: portaled to <body> and placed beside the cell by placePopout().
+   Above .modal-overlay (1200) so grids inside modals aren't covered. */
+.cell-popout.floating {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden; /* until placed */
+  z-index: 1250;
   pointer-events: none;
-  opacity: 0;
-  transform: scale(0.88) translateY(4px);
-  transition: opacity 0.2s ease,
-              transform 0.3s var(--ease-spring);
+  animation: popout-in 0.2s var(--ease-spring);
 }
 
-.cell-popout.pop-right { left: 100%; margin-left: 4px; }
-.cell-popout.pop-left  { right: 100%; margin-right: 4px; }
-.cell-popout.pop-down  { top: -4px; }
-.cell-popout.pop-up    { bottom: -4px; }
-
-.storage-grid:not(.has-expanded) .grid-cell:hover > .cell-popout {
-  opacity: 1;
-  transform: scale(1) translateY(0);
+.cell-popout.floating.open {
+  pointer-events: auto;
 }
 
-.grid-cell.expanded > .cell-popout {
-  opacity: 1;
-  transform: scale(1) translateY(0);
+@keyframes popout-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .popout-header {
@@ -3212,8 +3212,12 @@ td.action-btns > * {
   font-weight: 700;
   margin-bottom: 0.3rem;
   line-height: 1.2;
-  word-wrap: break-word;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* Keep long kit names clear of the close button. */
+.cell-popout.open .popout-header {
+  padding-right: 1.4rem;
 }
 
 .popout-row {
@@ -3271,10 +3275,6 @@ td.action-btns > * {
 .popout-close:hover {
   background: var(--bg-emphasis);
   color: var(--text);
-}
-
-.grid-cell.expanded > .cell-popout {
-  pointer-events: auto;
 }
 
 .popout-actions {
@@ -3341,18 +3341,12 @@ td.action-btns > * {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  z-index: 1001;
+  z-index: 1251;
   min-width: min(260px, calc(100% - 2rem));
   max-width: calc(100% - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
-  opacity: 1;
   pointer-events: auto;
-  transition: none;
-  /* Reset desktop absolute positioning */
-  right: auto;
-  bottom: auto;
-  margin: 0;
 }
 
 .cell-popout.mobile .popout-close {
@@ -4077,6 +4071,15 @@ h2 .temp-badge {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.sv-header-row--actions {
+  gap: var(--space-sm);
+}
+.sv-header-row--actions .sv-header-actions {
+  flex: 1;
+}
+.sv-header-row--actions .sv-dismiss {
+  margin-left: 0;
 }
 .sv-header-actions {
   display: flex;
@@ -8269,7 +8272,7 @@ textarea:focus-visible {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.4);
-    z-index: 1000;
+    z-index: 1250;
   }
 
   /* ── Inline form: fix color input and button on mobile ─────────── */
