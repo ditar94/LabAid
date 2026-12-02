@@ -25,6 +25,7 @@ export interface LotListProps {
   onDeplete?: (lot: Lot) => void;
   onOpenDocs?: (lot: Lot) => void;
   onArchive?: (lot: Lot) => void;
+  onFailQC?: (lot: Lot) => void;
   onEditLot?: (lot: Lot) => void;
   onConsolidate?: (lot: Lot) => void;
   onLotClick?: (lot: Lot) => void;
@@ -61,6 +62,7 @@ export default function LotTable({
   onDeplete,
   onOpenDocs,
   onArchive,
+  onFailQC,
   onEditLot,
   onConsolidate,
   onLotClick,
@@ -207,7 +209,7 @@ export default function LotTable({
                     </button>
                   )}
                   {extraActions?.(lot)}
-                  <ActionMenu items={buildLotActions({ lot, onEditLot, onDeplete, onOpenDocs, onArchive, onConsolidate })} />
+                  <ActionMenu items={buildLotActions({ lot, onEditLot, onDeplete, onOpenDocs, onArchive, onFailQC: canQC ? onFailQC : undefined, onConsolidate })} />
                 </div>
               </td>
             )}

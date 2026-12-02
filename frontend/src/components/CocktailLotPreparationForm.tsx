@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import api from "../api/client";
 import type { CocktailRecipe, Lot } from "../api/types";
 import { Modal } from "./Modal";
+import { todayISO } from "../utils/format";
 
 interface SourceSelection {
   component_id: string;
@@ -23,13 +24,6 @@ interface Props {
   loading?: boolean;
 }
 
-function todayISO(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 function addDays(dateStr: string, days: number): string {
   const d = new Date(dateStr + "T00:00:00");

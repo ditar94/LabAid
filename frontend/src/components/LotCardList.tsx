@@ -23,6 +23,7 @@ export default function LotCardList({
   onDeplete,
   onOpenDocs,
   onArchive,
+  onFailQC,
   onEditLot,
   onConsolidate,
   onLotClick,
@@ -162,7 +163,7 @@ export default function LotCardList({
           {/* Action menu to the right of lot card */}
           {!hideActions && (
             <span className="lot-card-action-rail" onClick={(e) => e.stopPropagation()}>
-              <ActionMenu items={buildLotActions({ lot, onEditLot, onDeplete, onOpenDocs, onArchive, onConsolidate })} />
+              <ActionMenu items={buildLotActions({ lot, onEditLot, onDeplete, onOpenDocs, onArchive, onFailQC: canQC ? onFailQC : undefined, onConsolidate })} />
             </span>
           )}
         </div>

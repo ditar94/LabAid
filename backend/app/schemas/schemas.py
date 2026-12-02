@@ -401,6 +401,8 @@ class LotUpdate(BaseModel):
 
 class LotUpdateQC(BaseModel):
     qc_status: QCStatus
+    # Why the lot passed or failed, kept in the audit log. Required to fail a lot.
+    note: str | None = Field(None, max_length=1000)
 
 
 # ── Antibody Search ───────────────────────────────────────────────────────
