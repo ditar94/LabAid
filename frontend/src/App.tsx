@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SharedDataProvider } from "./context/SharedDataContext";
 import { ToastProvider } from "./context/ToastContext";
 import Layout from "./components/Layout";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import "./App.css";
 
@@ -30,40 +30,53 @@ import SetupPage from "./pages/SetupPage";
 import DashboardPage from "./pages/DashboardPage";
 
 // Lazy-loaded pages — each becomes a separate chunk
-const LabSetupWizardPage = lazy(() => import("./pages/LabSetupWizardPage"));
-const ChangePasswordPage = lazy(() => import("./pages/ChangePasswordPage"));
-const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
-const SetPasswordPage = lazy(() => import("./pages/SetPasswordPage"));
-const InventoryPage = lazy(() => import("./pages/InventoryPage"));
-const StockCountPage = lazy(() => import("./pages/StockCountPage"));
-const scanSearchImport = () => import("./pages/ScanSearchPage");
-const ScanSearchPage = lazy(scanSearchImport);
+const pageImporters: Array<() => Promise<unknown>> = [];
 
-/** Preload the most-likely-next chunks after login so they're instant. */
-export function preloadAppChunks() {
-  scanSearchImport();
+/** `lazy()` that also remembers the importer so `preloadAppChunks` can fetch it early. */
+function lazyPage<T extends ComponentType>(importer: () => Promise<{ default: T }>) {
+  pageImporters.push(importer);
+  return lazy(importer);
 }
-const StoragePage = lazy(() => import("./pages/StoragePage"));
-const AuditPage = lazy(() => import("./pages/AuditPage"));
-const UsersPage = lazy(() => import("./pages/UsersPage"));
-const LabsPage = lazy(() => import("./pages/LabsPage"));
-const FluorochromesPage = lazy(() => import("./pages/FluorochromesPage"));
-const TicketsPage = lazy(() => import("./pages/TicketsPage"));
-const SettingsPage = lazy(() => import("./pages/SettingsPage"));
-const BillingPage = lazy(() => import("./pages/BillingPage"));
-const GlobalSearchPage = lazy(() => import("./pages/GlobalSearchPage"));
-const ReportsPage = lazy(() => import("./pages/ReportsPage"));
-const CocktailsPage = lazy(() => import("./pages/CocktailsPage"));
-const OrdersPage = lazy(() => import("./pages/OrdersPage"));
-const SuppliesPage = lazy(() => import("./pages/SuppliesPage"));
-const SupplyCountPage = lazy(() => import("./pages/SupplyCountPage"));
-const TermsPage = lazy(() => import("./pages/TermsPage"));
-const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
-const DemoPage = lazy(() => import("./pages/DemoPage"));
-const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
-const SSOCallbackPage = lazy(() => import("./pages/SSOCallbackPage"));
-const ConfirmDeletionPage = lazy(() => import("./pages/ConfirmDeletionPage"));
-const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
+
+/**
+ * Download every page chunk in the background once someone is signed in.
+ *
+ * Without this, the first click on a page waits for its chunk, and a slow
+ * response from the host (we have seen 20 s stalls) made sidebar links look
+ * dead. Repeat calls are cheap: the browser caches each module import.
+ */
+export function preloadAppChunks() {
+  for (const importer of pageImporters) importer().catch(() => {});
+}
+
+const LabSetupWizardPage = lazyPage(() => import("./pages/LabSetupWizardPage"));
+const ChangePasswordPage = lazyPage(() => import("./pages/ChangePasswordPage"));
+const ForgotPasswordPage = lazyPage(() => import("./pages/ForgotPasswordPage"));
+const SetPasswordPage = lazyPage(() => import("./pages/SetPasswordPage"));
+const InventoryPage = lazyPage(() => import("./pages/InventoryPage"));
+const StockCountPage = lazyPage(() => import("./pages/StockCountPage"));
+const ScanSearchPage = lazyPage(() => import("./pages/ScanSearchPage"));
+const StoragePage = lazyPage(() => import("./pages/StoragePage"));
+const AuditPage = lazyPage(() => import("./pages/AuditPage"));
+const UsersPage = lazyPage(() => import("./pages/UsersPage"));
+const LabsPage = lazyPage(() => import("./pages/LabsPage"));
+const FluorochromesPage = lazyPage(() => import("./pages/FluorochromesPage"));
+const TicketsPage = lazyPage(() => import("./pages/TicketsPage"));
+const SettingsPage = lazyPage(() => import("./pages/SettingsPage"));
+const BillingPage = lazyPage(() => import("./pages/BillingPage"));
+const GlobalSearchPage = lazyPage(() => import("./pages/GlobalSearchPage"));
+const ReportsPage = lazyPage(() => import("./pages/ReportsPage"));
+const CocktailsPage = lazyPage(() => import("./pages/CocktailsPage"));
+const OrdersPage = lazyPage(() => import("./pages/OrdersPage"));
+const SuppliesPage = lazyPage(() => import("./pages/SuppliesPage"));
+const SupplyCountPage = lazyPage(() => import("./pages/SupplyCountPage"));
+const TermsPage = lazyPage(() => import("./pages/TermsPage"));
+const PrivacyPage = lazyPage(() => import("./pages/PrivacyPage"));
+const DemoPage = lazyPage(() => import("./pages/DemoPage"));
+const AnalyticsPage = lazyPage(() => import("./pages/AnalyticsPage"));
+const SSOCallbackPage = lazyPage(() => import("./pages/SSOCallbackPage"));
+const ConfirmDeletionPage = lazyPage(() => import("./pages/ConfirmDeletionPage"));
+const NotFoundPage = lazyPage(() => import("./pages/NotFoundPage"));
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading, labSettings } = useAuth();
@@ -163,7 +176,10 @@ export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        {/* Apply each navigation at once instead of in a React transition. In a
+            transition, the old page and sidebar highlight stay on screen until
+            the new page's chunk loads, so a slow download made clicks look ignored. */}
+        <BrowserRouter useTransitions={false}>
           <AuthProvider>
             <SharedDataProvider>
               <ToastProvider>

@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { version } from "../../package.json";
+import { preloadAppChunks } from "../App";
 
 const TermsModal = lazy(() => import("./TermsModal"));
 const PrivacyModal = lazy(() => import("./PrivacyModal"));
@@ -61,6 +62,12 @@ export default function Layout() {
   const [canScrollDown, setCanScrollDown] = useState(false);
   const navLinksRef = useRef<HTMLDivElement>(null);
   const { theme, cycleTheme } = useTheme();
+
+  // Fetch every page's code up front so sidebar clicks never wait on the
+  // network. Covers page reloads too, which skip the login-time preload.
+  useEffect(() => {
+    preloadAppChunks();
+  }, []);
 
   // Lock page scroll when mobile sidebar is open
   useEffect(() => {
@@ -487,7 +494,16 @@ export default function Layout() {
           </div>
         )}
         <RouteErrorBoundary>
-          <Outlet />
+          {/* Keeps the sidebar and banners on screen while a page's code loads. */}
+          <Suspense
+            fallback={
+              <div className="page-loading text-muted" role="status">
+                Loading…
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </RouteErrorBoundary>
       </main>
       {showTerms && (

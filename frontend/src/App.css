@@ -7625,6 +7625,12 @@ tr.lot-separator-row td {
   min-height: 100vh;
 }
 
+/* Delayed so a page whose code is already cached never flashes it. */
+.page-loading {
+  padding: var(--space-xl) 0;
+  animation: fadeIn 0.2s ease 0.3s both;
+}
+
 /* ── Shimmer Placeholder (first-load state for data) ─────────────────── */
 
 .shimmer {
