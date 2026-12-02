@@ -121,48 +121,50 @@ export default function SupplyCountPage() {
       {[...grouped.entries()].map(([location, rows]) => (
         <section key={location} className="supply-count-group">
           <h3 className="supply-detail-heading">{location}</h3>
-          <table className="supply-table supply-count-table">
-            <colgroup>
-              <col className="supply-count-col-item" />
-              <col className="supply-count-col-lot" />
-              <col className="supply-count-col-num" />
-              <col className="supply-count-col-num" />
-              <col className="supply-count-col-num" />
-            </colgroup>
-            <thead>
-              <tr><th>Item</th><th>Lot / Expiry</th><th>In LabAid</th><th>Counted</th><th>Change</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const raw = (counts[r.key] ?? "").trim();
-                const diff = raw === "" ? null : parseInt(raw, 10) - r.expected;
-                return (
-                  <tr key={r.key}>
-                    <td>
-                      {r.supply.name}
-                      {r.supply.catalog_number && <div className="supply-table-note">Cat # {r.supply.catalog_number}</div>}
-                    </td>
-                    <td>{r.lot || "—"}</td>
-                    <td>{r.expected} {pluralize(r.supply.unit_name, r.expected)}</td>
-                    <td>
-                      <input
-                        type="number"
-                        min={0}
-                        inputMode="numeric"
-                        className="supply-count-input"
-                        aria-label={`Counted ${r.supply.name}${r.lot ? ` ${r.lot}` : ""}`}
-                        value={counts[r.key] ?? ""}
-                        onChange={(e) => setCounts((c) => ({ ...c, [r.key]: e.target.value }))}
-                      />
-                    </td>
-                    <td className={diff == null || diff === 0 ? "supply-count-same" : diff < 0 ? "supply-count-short" : "supply-count-over"}>
-                      {diff == null ? "" : diff === 0 ? "matches" : diff > 0 ? `+${diff}` : diff}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="supply-count-list" role="table" aria-label={`Counts for ${location}`}>
+            <div className="supply-count-row supply-count-head" role="row">
+              <span role="columnheader">Item</span>
+              <span role="columnheader">Lot / Expiry</span>
+              <span role="columnheader">In LabAid</span>
+              <span role="columnheader">Counted</span>
+              <span role="columnheader">Change</span>
+            </div>
+            {rows.map((r) => {
+              const raw = (counts[r.key] ?? "").trim();
+              const diff = raw === "" ? null : parseInt(raw, 10) - r.expected;
+              return (
+                <div key={r.key} className="supply-count-row" role="row">
+                  <div className="supply-count-item" role="cell">
+                    {r.supply.name}
+                    {r.supply.catalog_number && <div className="supply-table-note">Cat # {r.supply.catalog_number}</div>}
+                  </div>
+                  <div className={`supply-count-lot${r.lot ? "" : " supply-count-lot-empty"}`} role="cell">{r.lot || "—"}</div>
+                  <div className="supply-count-expected" role="cell">
+                    <span className="supply-count-label">In LabAid: </span>
+                    {r.expected} {pluralize(r.supply.unit_name, r.expected)}
+                  </div>
+                  <div className="supply-count-entry" role="cell">
+                    <input
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      className="supply-count-input"
+                      aria-label={`Counted ${r.supply.name}${r.lot ? ` ${r.lot}` : ""}`}
+                      value={counts[r.key] ?? ""}
+                      onChange={(e) => setCounts((c) => ({ ...c, [r.key]: e.target.value }))}
+                    />
+                  </div>
+                  <div
+                    className={`supply-count-change ${diff == null || diff === 0 ? "supply-count-same" : diff < 0 ? "supply-count-short" : "supply-count-over"}`}
+                    role="cell"
+                    aria-live="polite"
+                  >
+                    {diff == null ? "" : diff === 0 ? "matches" : diff > 0 ? `+${diff}` : diff}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       ))}
 

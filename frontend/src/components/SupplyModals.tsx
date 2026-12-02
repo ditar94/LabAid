@@ -10,6 +10,7 @@ import type { Supply, SupplyBatch, SupplyMovement, SupplyMovementKind } from "..
 import { useToast } from "../context/ToastContext";
 import { Modal } from "./Modal";
 import DatePicker from "./DatePicker";
+import SearchableSelect from "./SearchableSelect";
 import StockSummary from "./StockSummary";
 import { formatDate, formatDateTime } from "../utils/format";
 import { batchLabel, errorDetail } from "../utils/supplies";
@@ -22,7 +23,7 @@ const textOrNull = (v: string) => v.trim() || null;
 
 export function SupplyFormModal({ supply, categories, locations, onClose }: {
   supply?: Supply;
-  /** Existing categories and locations, suggested as the user types. */
+  /** Existing categories (suggested as the user types) and the lab's saved locations. */
   categories: string[];
   locations: string[];
   onClose: () => void;
@@ -101,10 +102,15 @@ export function SupplyFormModal({ supply, categories, locations, onClose }: {
             </div>
             <div className="form-group">
               <label htmlFor="supply-location">Location</label>
-              <input id="supply-location" list="supply-locations" value={v.location} onChange={(e) => set("location", e.target.value)} placeholder="e.g. Room 210, shelf B" />
-              <datalist id="supply-locations">
-                {locations.map((l) => <option key={l} value={l} />)}
-              </datalist>
+              <SearchableSelect
+                id="supply-location"
+                ariaLabel="Location"
+                allowCreate
+                value={v.location}
+                onChange={(value) => set("location", value)}
+                options={[{ value: "", label: "No location" }, ...locations.map((l) => ({ value: l, label: l }))]}
+                placeholder="Pick or add a location"
+              />
             </div>
           </div>
           <div className="form-row">
@@ -199,7 +205,9 @@ export function SupplyStockModal({ supply, action, batch, onClose }: {
   const [expirationDate, setExpirationDate] = useState("");
   const [noExpiry, setNoExpiry] = useState(false);
   const [batchId, setBatchId] = useState("");
-  const [note, setNote] = useState("");
+  // An expired lot is almost always discarded because it expired, so start
+  // the required reason there and let the tech change it.
+  const [note, setNote] = useState(action === "discard" && batch?.is_expired ? "Expired" : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const usable = supply.batches.filter((b) => !b.is_expired);

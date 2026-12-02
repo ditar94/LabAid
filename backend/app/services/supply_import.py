@@ -211,6 +211,10 @@ def import_supplies(db: Session, user: User, lab_id, raw: bytes, apply: bool) ->
         else:
             seen[name.lower()] = row.number
         supply = existing.get(name.lower()) if name else None
+        # Match the lab's saved spelling now, so a sheet typed in another case
+        # neither reports a location change nor renames the location.
+        if "location" in values:
+            values["location"] = supply_service.canonical_location(db, lab_id, values["location"])
         # A pack size only means something with a pack name; a sheet that gives
         # just a count per pack for an item bought singly would be confusing.
         pack = values.get("package_name", supply.package_name if supply else None)

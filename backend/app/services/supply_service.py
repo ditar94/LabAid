@@ -300,8 +300,27 @@ def count_sheet_rows(db: Session, lab_id: UUID) -> list[dict]:
 # ── Catalog changes ────────────────────────────────────────────────────────
 
 
+def canonical_location(db: Session, lab_id: UUID, location: str | None, exclude_id: UUID | None = None) -> str | None:
+    """The lab's saved spelling of a location, so "fridge 2 " files under "Fridge 2".
+
+    Locations match ignoring case and extra spaces. A new location keeps the
+    spelling it was typed with (spaces tidied). ``exclude_id`` leaves out the
+    supply being edited, so fixing the case of a location only it uses sticks.
+    """
+    cleaned = " ".join((location or "").split())
+    if not cleaned:
+        return None
+    q = db.query(Supply.location).filter(Supply.lab_id == lab_id, func.lower(Supply.location) == cleaned.lower())
+    if exclude_id is not None:
+        q = q.filter(Supply.id != exclude_id)
+    existing = q.order_by(Supply.created_at).first()
+    return existing[0] if existing else cleaned
+
+
 def create_supply(db: Session, user: User, body: SupplyCreate) -> Supply:
-    supply = Supply(lab_id=user.lab_id, **body.model_dump())
+    values = body.model_dump()
+    values["location"] = canonical_location(db, user.lab_id, values.get("location"))
+    supply = Supply(lab_id=user.lab_id, **values)
     db.add(supply)
     db.flush()
     _audit(db, user, supply, "supply.created", None)
@@ -320,6 +339,8 @@ def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -
             status_code=409,
             detail="This supply has stock in several lots. Use up or discard all but one lot before turning off expiry tracking.",
         )
+    if "location" in changes:
+        changes["location"] = canonical_location(db, supply.lab_id, changes["location"], exclude_id=supply.id)
     before = snapshot_supply(supply)
     for field, value in changes.items():
         setattr(supply, field, value)
