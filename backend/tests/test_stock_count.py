@@ -17,6 +17,7 @@ from app.models.models import (
     Vial,
     VialStatus,
 )
+from app.core.security import create_access_token
 from tests.test_orders import _headers, _make_user
 
 
@@ -61,8 +62,8 @@ def _sealed(db, lot):
     return db.query(Vial).filter(Vial.lot_id == lot.id, Vial.status == VialStatus.SEALED).all()
 
 
-def _save(client, user, entries, note=None):
-    return client.post("/api/stock-count/", headers=_headers(user), json={"entries": entries, "note": note})
+def _save(client, user, entries, note="Monthly count", headers=None):
+    return client.post("/api/stock-count/", headers=headers or _headers(user), json={"entries": entries, "note": note})
 
 
 def _entry(lot, unit, counted):
@@ -199,6 +200,55 @@ class TestSaveCounts:
         assert res.status_code == 404
         db.expire_all()
         assert len(_sealed(db, mine)) == 2 and len(_sealed(db, theirs)) == 2
+
+    def test_differences_need_a_reason(self, client, db, lab, tech):
+        fridge = _fridge(db, lab)
+        lot = _lot(db, lab, fridge, sealed=3)
+
+        res = _save(client, tech, [_entry(lot, fridge, 1)], note="  ")
+
+        assert res.status_code == 400
+        db.expire_all()
+        assert len(_sealed(db, lot)) == 3
+        assert db.query(AuditLog).filter(AuditLog.action == "lot.counted").count() == 0
+
+    def test_matching_count_needs_no_reason(self, client, db, lab, tech):
+        fridge = _fridge(db, lab)
+        lot = _lot(db, lab, fridge, sealed=2)
+
+        assert _save(client, tech, [_entry(lot, fridge, 2)], note=None).status_code == 200
+
+    def test_shortfall_does_not_count_as_opened(self, client, db, lab, tech):
+        fridge = _fridge(db, lab)
+        lot = _lot(db, lab, fridge, sealed=2)
+
+        _save(client, tech, [_entry(lot, fridge, 0)])
+
+        db.expire_all()
+        gone = db.query(Vial).filter(Vial.lot_id == lot.id).all()
+        assert all(v.status == VialStatus.DEPLETED and v.opened_at is None and v.opened_by is None for v in gone)
+
+    def test_support_count_is_flagged(self, client, db, lab, super_admin):
+        fridge = _fridge(db, lab)
+        lot = _lot(db, lab, fridge, sealed=2)
+        token = create_access_token({
+            "sub": str(super_admin.id), "lab_id": str(lab.id),
+            "role": super_admin.role.value, "impersonating": True,
+        })
+
+        res = _save(client, None, [_entry(lot, fridge, 1)], headers={"Authorization": f"Bearer {token}"})
+
+        assert res.status_code == 200
+        rows = db.query(AuditLog).filter(AuditLog.action.in_(["lot.counted", "vial.depleted"])).all()
+        assert {r.action for r in rows} == {"lot.counted", "vial.depleted"}
+        assert all(r.is_support_action for r in rows)
+
+    def test_super_admin_without_a_lab_refused(self, client, super_admin):
+        headers = {"Authorization": f"Bearer {create_access_token({'sub': str(super_admin.id), 'role': 'super_admin'})}"}
+        assert client.get("/api/stock-count/sheet", headers=headers).status_code == 400
+        assert client.get("/api/stock-count/sheet.pdf", headers=headers).status_code == 400
+        assert client.post("/api/stock-count/", headers=headers, json={"entries": [
+            {"lot_id": str(uuid.uuid4()), "storage_unit_id": None, "counted": 0}]}).status_code == 400
 
     def test_duplicate_rows_refused(self, client, db, lab, tech):
         fridge = _fridge(db, lab)

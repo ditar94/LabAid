@@ -5,7 +5,9 @@ The rules live in ``services/stock_count_service.py``.
 
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -24,12 +26,19 @@ _VIEW_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, Us
 _COUNT_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)
 
 
+def _lab_id(user: User) -> UUID:
+    """The caller's lab, refusing a super admin who hasn't picked one."""
+    if not user.lab_id:
+        raise HTTPException(status_code=400, detail="Select a lab to count its stock")
+    return user.lab_id
+
+
 @router.get("/sheet")
 def get_count_sheet(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_VIEW_ROLES)),
 ):
-    return count_sheet(db, current_user.lab_id)
+    return count_sheet(db, _lab_id(current_user))
 
 
 @router.get("/sheet.pdf")
@@ -38,9 +47,9 @@ def get_count_sheet_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_VIEW_ROLES)),
 ):
-    lab = db.query(Lab).filter(Lab.id == current_user.lab_id).first()
+    lab = db.query(Lab).filter(Lab.id == _lab_id(current_user)).first()
     pdf = render_antibody_count_sheet_pdf(
-        count_sheet(db, current_user.lab_id), lab.name if lab else "Lab",
+        count_sheet(db, lab.id), lab.name,
         pulled_by=current_user.full_name, tz=tz,
     )
     return Response(
@@ -57,6 +66,7 @@ def save_counts(
     current_user: User = Depends(require_role(*_COUNT_ROLES)),
 ):
     """Apply a stock count. Vials not found lower stock, so the low-stock check runs afterwards."""
+    _lab_id(current_user)
     changed, to_temporary, lowered = apply_counts(db, current_user, body.entries, body.note)
     if lowered:
         background_tasks.add_task(send_order_emails, order_service.flag_low_stock(db, current_user, lowered))

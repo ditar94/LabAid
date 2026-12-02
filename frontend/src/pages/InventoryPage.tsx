@@ -18,7 +18,7 @@ import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
 import DocumentModal from "../components/DocumentModal";
 import { todayISO } from "../utils/format";
-import { downloadCountSheet } from "../utils/downloadFile";
+import { downloadCountSheet } from "../utils/download";
 import { isUsableStockLot } from "../utils/lotActions";
 
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm

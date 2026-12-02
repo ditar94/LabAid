@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.models import Antibody, Lot, StorageCell, StorageUnit, User, Vial, VialStatus
-from app.services.audit import log_audit, snapshot_vial
+from app.services.audit import is_support, log_audit, snapshot_vial
 from app.services.report_service import stock_status
 from app.services.vial_service import receive_vials
 
@@ -102,11 +102,13 @@ def apply_counts(db: Session, user: User, entries: list, note: str | None) -> tu
 
     ``entries`` are (lot_id, storage_unit_id, counted). A shortfall marks
     that many sealed vials in the unit depleted, starting from the last
-    cells, since which tube is missing can't be known. A surplus receives
+    cells, since which tube is missing can't be known. Their opened time is
+    left blank so usage reports don't count them as used today. A surplus receives
     the extra vials into the unit's empty cells. Extras that don't fit, or
     that were counted with no unit, go to temporary storage, since the count
     must not fail because a box is full: the vials are on the shelf either
-    way. The whole count saves or fails together. Returns how many rows
+    way. Any difference needs a ``note`` giving the reason. Lots left off the
+    count are untouched. The whole count saves or fails together. Returns how many rows
     changed, how many vials went to temporary storage, and the antibodies
     whose stock went down, for the caller's low-stock check.
     """
@@ -115,6 +117,9 @@ def apply_counts(db: Session, user: User, entries: list, note: str | None) -> tu
         raise HTTPException(status_code=400, detail="Each lot and location can only be counted once.")
     note = (note or "").strip() or None
     grouped = _sealed_by_unit(db, user.lab_id)
+    # Every change to stock needs a reason on record, so a skipped shelf can't quietly zero out real vials.
+    if not note and any(e.counted != len(grouped.get((e.lot_id, e.storage_unit_id), [])) for e in entries):
+        raise HTTPException(status_code=400, detail="Give a reason for the differences before saving.")
     now = datetime.now(timezone.utc)
     changed = 0
     overflow = 0
@@ -134,8 +139,6 @@ def apply_counts(db: Session, user: User, entries: list, note: str | None) -> tu
             for vial, _ in vials[:-diff]:
                 before = snapshot_vial(vial, db=db)
                 vial.status = VialStatus.DEPLETED
-                vial.opened_at = vial.opened_at or now
-                vial.opened_by = vial.opened_by or user.id
                 vial.depleted_at = now
                 vial.depleted_by = user.id
                 vial.location_cell_id = None
@@ -143,6 +146,7 @@ def apply_counts(db: Session, user: User, entries: list, note: str | None) -> tu
                     db, lab_id=user.lab_id, user_id=user.id, action="vial.depleted",
                     entity_type="vial", entity_id=vial.id,
                     before_state=before, after_state=snapshot_vial(vial, db=db), note=SHORTFALL_NOTE,
+                    is_support_action=is_support(user),
                 )
             lowered.add(lot.antibody_id)
         elif diff > 0:
@@ -164,7 +168,7 @@ def apply_counts(db: Session, user: User, entries: list, note: str | None) -> tu
             entity_type="lot", entity_id=lot.id,
             before_state={"sealed": expected, "storage_unit_id": str(entry.storage_unit_id) if entry.storage_unit_id else None},
             after_state={"sealed": entry.counted, "storage_unit_id": str(entry.storage_unit_id) if entry.storage_unit_id else None},
-            note=note,
+            note=note, is_support_action=is_support(user),
         )
 
     db.commit()

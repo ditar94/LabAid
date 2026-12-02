@@ -2459,6 +2459,20 @@ td.action-btns > * {
   font-weight: 600;
 }
 
+.stock-count-review {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-sm) 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.stock-count-review li {
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border);
+}
+
 .stock-count-actions {
   display: flex;
   flex-wrap: wrap;

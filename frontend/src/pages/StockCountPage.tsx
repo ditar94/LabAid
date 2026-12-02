@@ -1,8 +1,9 @@
 // ── StockCountPage — enter a physical count of sealed antibody vials ─────────
 // Mirrors the printed count sheet: one row per lot per storage unit, grouped
-// by unit. Leaving "Counted" blank skips the row. Saving brings LabAid in line
-// (vials not found are marked depleted, extra vials are received) and logs
-// every counted row.
+// by unit. Leaving "Counted" blank skips the row and leaves it unchanged.
+// Before saving, the user reviews every difference and gives a reason; saving
+// brings LabAid in line (vials not found are marked depleted, extra vials are
+// received) and logs every counted row.
 
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -13,7 +14,8 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { Modal } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
-import { downloadCountSheet } from "../utils/downloadFile";
+import { downloadCountSheet } from "../utils/download";
+import { errorDetail } from "../utils/supplies";
 
 interface CountRow {
   lot_id: string;
@@ -96,8 +98,8 @@ export default function StockCountPage() {
       setNote("");
       setConfirming(false);
       queryClient.invalidateQueries();
-    } catch (err: any) {
-      addToast(err.response?.data?.detail || "Couldn't save the count", "danger");
+    } catch (err) {
+      addToast(errorDetail(err, "Couldn't save the count"), "danger");
     } finally {
       setSaving(false);
     }
@@ -122,8 +124,8 @@ export default function StockCountPage() {
       </div>
 
       <p className="text-muted stock-count-intro">
-        Count the sealed vials in each location and enter the number. Leave a row blank to skip it.
-        Saving marks vials that weren't found as depleted and receives any extra vials.
+        Count the sealed vials in each location and enter the number. Rows left blank aren't changed.
+        You'll review every difference and give a reason before anything is saved.
       </p>
 
       {isLoading ? null : rows.length === 0 ? (
@@ -186,32 +188,65 @@ export default function StockCountPage() {
 
       {canSave && rows.length > 0 && (
         <div className="stock-count-actions">
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Note (optional), e.g. Monthly count"
-            maxLength={500}
-          />
+          <span className="text-muted">
+            {entered.length} of {rows.length} row{rows.length === 1 ? "" : "s"} counted
+          </span>
           <button type="button" disabled={entered.length === 0} onClick={() => setConfirming(true)}>
-            Save counts
+            Review and save
           </button>
         </div>
       )}
 
       {confirming && (
-        <Modal onClose={() => setConfirming(false)} ariaLabel="Confirm count">
+        <Modal onClose={() => setConfirming(false)} ariaLabel="Review count">
           <div className="modal-content">
-            <h2>Save count?</h2>
+            <h2>Review count</h2>
             <p>
-              {entered.length} row{entered.length === 1 ? "" : "s"} counted.{" "}
-              {changes.length === 0
-                ? "Everything matches LabAid."
-                : `${changes.length} lot${changes.length === 1 ? "" : "s"} will change.`}
+              {entered.length} row{entered.length === 1 ? "" : "s"} counted
+              {rows.length > entered.length && `, ${rows.length - entered.length} left blank and unchanged`}.{" "}
+              {changes.length === 0 && "Everything matches LabAid."}
             </p>
-            {missing > 0 && <p>{missing} vial{missing === 1 ? "" : "s"} not found will be marked depleted.</p>}
-            {extra > 0 && <p>{extra} extra vial{extra === 1 ? "" : "s"} will be received into stock.</p>}
+            {changes.length > 0 && (
+              <>
+                <ul className="stock-count-review">
+                  {changes.map(({ row, counted }) => {
+                    const diff = counted - row.in_labaid;
+                    return (
+                      <li key={rowKey(row)}>
+                        <strong>{row.antibody}</strong>, lot {row.lot_number}, {row.location}
+                        <div className="text-muted">
+                          LabAid has {row.in_labaid}, counted {counted}:{" "}
+                          <span className={diff < 0 ? "stock-count-short" : "stock-count-extra"}>
+                            {diff < 0 ? `${-diff} will be marked depleted` : `${diff} will be received`}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {missing > 0 && <p>{missing} vial{missing === 1 ? "" : "s"} not found will be marked depleted.</p>}
+                {extra > 0 && <p>{extra} extra vial{extra === 1 ? "" : "s"} will be received into stock.</p>}
+              </>
+            )}
+            <div className="form-group">
+              <label htmlFor="stock-count-note">
+                {changes.length > 0 ? "Reason for the differences" : "Note (optional)"}
+              </label>
+              <input
+                id="stock-count-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={changes.length > 0 ? "e.g. Monthly count, missing vials not on the shelf" : "e.g. Monthly count"}
+                maxLength={500}
+              />
+            </div>
             <div className="action-btns">
-              <button type="button" onClick={handleSave} disabled={saving}>
+              <button
+                type="button"
+                className={changes.length > 0 ? "btn-danger" : undefined}
+                onClick={handleSave}
+                disabled={saving || (changes.length > 0 && !note.trim())}
+              >
                 {saving ? "Saving..." : "Save counts"}
               </button>
               <button type="button" className="btn-secondary" onClick={() => setConfirming(false)}>
