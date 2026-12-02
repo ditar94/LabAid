@@ -20,6 +20,9 @@ from app.models.models import (
     CocktailRecipeComponent,
     Lot,
     LotDocument,
+    QCStatus,
+    StorageCell,
+    StorageUnit,
     User,
     Vial,
     VialStatus,
@@ -796,3 +799,103 @@ def get_cocktail_lot_range(
         q = q.filter(CocktailLot.recipe_id == recipe_id)
     row = q.one()
     return row[0], row[1]
+
+
+# ── On-Hand Inventory ────────────────────────────────────────────────────
+
+
+def _on_hand_status(lot: Lot, today: date) -> str:
+    """Whether the lot's sealed vials count as usable stock, and if not, why.
+
+    Mirrors ``order_service.usable_lot_filters``: archived, failed and
+    expired lots don't count. A pending lot counts but can't be opened
+    without an override, so it gets its own label.
+    """
+    if lot.is_archived:
+        return "Archived"
+    if lot.qc_status == QCStatus.FAILED:
+        return "Failed QC"
+    if lot.expiration_date and lot.expiration_date < today:
+        return "Expired"
+    if lot.qc_status == QCStatus.PENDING:
+        return "Pending QC"
+    return "Usable"
+
+
+def get_on_hand_data(
+    db: Session,
+    *,
+    lab_id: UUID,
+    antibody_id: UUID | None = None,
+    today: date | None = None,
+) -> list[dict]:
+    """One row per lot with vials still on hand (sealed or opened), as of today.
+
+    Rows are sorted by antibody, then earliest expiry first (the order the
+    lab should use them), with undated lots last. Each row lists where the
+    sealed vials are stored, so an inspector or a stock count can find them.
+    """
+    today = today or date.today()
+    query = (
+        db.query(Vial, Lot)
+        .join(Lot, Lot.id == Vial.lot_id)
+        .filter(Lot.lab_id == lab_id, Vial.status.in_((VialStatus.SEALED, VialStatus.OPENED)))
+    )
+    if antibody_id:
+        query = query.filter(Lot.antibody_id == antibody_id)
+    pairs = query.all()
+    if not pairs:
+        return []
+
+    vials_by_lot: dict[UUID, list[Vial]] = {}
+    lots_by_id: dict[UUID, Lot] = {}
+    for v, lot in pairs:
+        vials_by_lot.setdefault(lot.id, []).append(v)
+        lots_by_id[lot.id] = lot
+    lots = list(lots_by_id.values())
+
+    # The cells come from this lab's vials, so the lookup needs no further lab filter.
+    cell_ids = {v.location_cell_id for v, _ in pairs if v.location_cell_id}
+    cell_locations: dict[UUID, tuple[str, tuple[int, int], str]] = {}
+    if cell_ids:
+        rows = (
+            db.query(StorageCell.id, StorageCell.row, StorageCell.col, StorageCell.label, StorageUnit.name)
+            .join(StorageUnit, StorageUnit.id == StorageCell.storage_unit_id)
+            .filter(StorageCell.id.in_(cell_ids))
+            .all()
+        )
+        cell_locations = {r.id: (r.name, (r.row, r.col), r.label or "") for r in rows}
+
+    ab_ids = {lot.antibody_id for lot in lots}
+    ab_map = _antibody_name_map(db, ab_ids)
+    ab_full = _antibody_full_map(db, ab_ids)
+
+    def sort_key(lot: Lot):
+        return (ab_full.get(lot.antibody_id, ""), lot.expiration_date is None, lot.expiration_date or date.max)
+
+    result = []
+    for lot in sorted(lots, key=sort_key):
+        lot_vials = vials_by_lot[lot.id]
+        cells_by_unit: dict[str, list[tuple[tuple[int, int], str]]] = {}
+        for v in lot_vials:
+            if v.status == VialStatus.SEALED and v.location_cell_id in cell_locations:
+                unit, position, label = cell_locations[v.location_cell_id]
+                cells_by_unit.setdefault(unit, []).append((position, label))
+        # Grid order (A2 before A10), the order someone pulling the vials would scan the box.
+        location = "; ".join(
+            f"{unit}: {', '.join(label for _, label in sorted(cells))}" for unit, cells in sorted(cells_by_unit.items())
+        )
+        days_left = (lot.expiration_date - today).days if lot.expiration_date else None
+        result.append({
+            "antibody": ab_map.get(lot.antibody_id, ""),
+            "antibody_full": ab_full.get(lot.antibody_id, ""),
+            "lot_number": lot.lot_number,
+            "expiration": _fmt_date(lot.expiration_date),
+            "days_to_expiry": "" if days_left is None else days_left,
+            "qc_status": lot.qc_status.value.title(),
+            "status": _on_hand_status(lot, today),
+            "sealed": sum(1 for v in lot_vials if v.status == VialStatus.SEALED),
+            "opened": sum(1 for v in lot_vials if v.status == VialStatus.OPENED),
+            "location": location,
+        })
+    return result

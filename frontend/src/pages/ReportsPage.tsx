@@ -17,11 +17,12 @@ import {
   Download,
   BarChart3,
   FlaskConical,
+  Package,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
 import { formatAuditAction } from "../utils/format";
 
-type ReportType = "lot-activity" | "usage" | "usage-trend" | "cocktail-lots" | "admin-activity" | "audit-trail";
+type ReportType = "on-hand" | "lot-activity" | "usage" | "usage-trend" | "cocktail-lots" | "admin-activity" | "audit-trail";
 
 type ReportRow = Record<string, string | number | null>;
 
@@ -39,8 +40,22 @@ const REPORT_CARDS: {
   needsAntibody: boolean;
   needsLot: boolean;
   needsRecipe?: boolean;
+  /** A snapshot of today, so there is no date range to pick. */
+  snapshot?: boolean;
   dateLabel: string;
 }[] = [
+  {
+    type: "on-hand",
+    title: "On-Hand Inventory",
+    description:
+      "What's on the shelf now: every lot with vials left, its expiration date, QC status and storage location.",
+    icon: Package,
+    formats: ["csv", "pdf"],
+    needsAntibody: true,
+    needsLot: false,
+    snapshot: true,
+    dateLabel: "",
+  },
   {
     type: "lot-activity",
     title: "Lot Activity",
@@ -197,10 +212,11 @@ export default function ReportsPage() {
   };
 
   const isAllAntibodies = (activeReport === "lot-activity" || activeReport === "usage" || activeReport === "usage-trend") && !filterAntibody;
+  const card = activeReport ? REPORT_CARDS.find((c) => c.type === activeReport) : null;
 
   const buildParams = (): Record<string, string> => {
     const params: Record<string, string> = {};
-    if (dateRange) {
+    if (dateRange && !card?.snapshot) {
       const { date_from, date_to } = dateRangeToParams(dateRange);
       params.date_from = date_from;
       params.date_to = date_to;
@@ -209,7 +225,7 @@ export default function ReportsPage() {
     if (actionFilter && activeReport === "audit-trail") params.action = actionFilter;
     if (
       filterAntibody &&
-      (activeReport === "lot-activity" || activeReport === "usage" || activeReport === "usage-trend")
+      (activeReport === "on-hand" || activeReport === "lot-activity" || activeReport === "usage" || activeReport === "usage-trend")
     )
       params.antibody_id = filterAntibody;
     if (
@@ -321,8 +337,6 @@ export default function ReportsPage() {
 
   const supportsExport = activeReport === "lot-activity" || activeReport === "usage" || activeReport === "cocktail-lots";
 
-  const card = activeReport ? REPORT_CARDS.find((c) => c.type === activeReport) : null;
-
   const renderConfig = () => {
     if (!activeReport || !card) return null;
 
@@ -401,14 +415,16 @@ export default function ReportsPage() {
               </select>
             </label>
           )}
-          <label>
-            <span>{card.dateLabel}</span>
-            <MonthPicker
-              value={dateRange}
-              onChange={setDateRange}
-              onClear={() => setDateRange(null)}
-            />
-          </label>
+          {!card.snapshot && (
+            <label>
+              <span>{card.dateLabel}</span>
+              <MonthPicker
+                value={dateRange}
+                onChange={setDateRange}
+                onClear={() => setDateRange(null)}
+              />
+            </label>
+          )}
           {isAuditTrail && (
             <>
               <label>
@@ -514,6 +530,60 @@ export default function ReportsPage() {
     }
 
     const heading = `Preview (${total} row${total !== 1 ? "s" : ""}${total > rows.length ? `, showing first ${rows.length}` : ""})`;
+
+    if (activeReport === "on-hand") {
+      const groups: Record<string, ReportRow[]> = {};
+      for (const r of rows) {
+        const ab = r.antibody_full || r.antibody || "Unknown";
+        (groups[ab] ??= []).push(r);
+      }
+      const statusBadge: Record<string, string> = {
+        Usable: "badge-green",
+        "Pending QC": "badge-yellow",
+        Expired: "badge-red",
+        "Failed QC": "badge-red",
+      };
+      return (
+        <div className="report-preview">
+          <h3>{heading}</h3>
+          {Object.entries(groups).map(([abName, groupRows]) => (
+            <div key={abName} style={{ marginBottom: 20 }}>
+              <h4 style={{ fontSize: "0.85rem", margin: "12px 0 6px", color: "var(--text-secondary)" }}>{abName}</h4>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Lot #</th>
+                      <th>Expiration</th>
+                      <th>Days Left</th>
+                      <th>QC Status</th>
+                      <th>Status</th>
+                      <th>Sealed</th>
+                      <th>Opened</th>
+                      <th>Location</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groupRows.map((r: ReportRow, i: number) => (
+                      <tr key={i}>
+                        <td>{r.lot_number}</td>
+                        <td>{r.expiration || "\u2014"}</td>
+                        <td>{r.days_to_expiry === "" ? "\u2014" : r.days_to_expiry}</td>
+                        <td>{r.qc_status}</td>
+                        <td><span className={`badge ${statusBadge[String(r.status)] ?? ""}`}>{r.status}</span></td>
+                        <td>{r.sealed}</td>
+                        <td>{r.opened}</td>
+                        <td>{r.location || "\u2014"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
 
     if (activeReport === "lot-activity") {
       // Group by antibody when "All Antibodies" selected

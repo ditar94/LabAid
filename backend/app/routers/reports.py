@@ -17,6 +17,7 @@ from app.services.csv_renderer import (
     render_audit_trail_csv,
     render_cocktail_lot_csv,
     render_lot_activity_csv,
+    render_on_hand_csv,
     render_usage_csv,
     render_usage_trend_csv,
     render_admin_activity_csv,
@@ -25,6 +26,7 @@ from app.services.pdf_renderer import (
     render_audit_trail_pdf,
     render_cocktail_lot_pdf,
     render_lot_activity_pdf,
+    render_on_hand_pdf,
     render_usage_pdf,
     render_usage_trend_pdf,
     render_admin_activity_pdf,
@@ -35,6 +37,7 @@ from app.services.report_service import (
     get_cocktail_lot_range,
     get_lot_activity_data,
     get_lot_activity_range,
+    get_on_hand_data,
     get_usage_data,
     get_usage_range,
     get_usage_trend_data,
@@ -587,6 +590,53 @@ def audit_trail_pdf(
     return _file_response(
         render_audit_trail_pdf(data, lab_name, pulled_by=current_user.full_name, tz=tz),
         "application/pdf", _report_filename("AuditTrail", "", "pdf", date_from, date_to),
+    )
+
+
+# ── On-Hand Inventory ────────────────────────────────────────────────────
+# A snapshot of what is on the shelf right now, so there is no date range.
+
+
+def _on_hand_filename(antibody_name: str, ext: str) -> str:
+    ab_part = _slug(antibody_name) if antibody_name else "AllAntibodies"
+    return f"OnHandInventory_{ab_part}_{date.today().isoformat()}.{ext}"
+
+
+@router.get("/on-hand/preview")
+def on_hand_preview(
+    antibody_id: UUID | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
+    return {"rows": data[:PREVIEW_LIMIT], "total": len(data)}
+
+
+@router.get("/on-hand/csv")
+def on_hand_csv(
+    antibody_id: UUID | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
+    csv_bytes = render_on_hand_csv(data, include_antibody=not antibody_id)
+    csv_bytes = _csv_with_metadata(csv_bytes, "On-Hand Inventory", _lab_name(db, current_user.lab_id), current_user.full_name, tz)
+    return _file_response(csv_bytes, "text/csv", _on_hand_filename(_antibody_display(db, antibody_id), "csv"))
+
+
+@router.get("/on-hand/pdf")
+def on_hand_pdf(
+    antibody_id: UUID | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
+    lab_name = _lab_name(db, current_user.lab_id)
+    return _file_response(
+        render_on_hand_pdf(data, lab_name, pulled_by=current_user.full_name, tz=tz),
+        "application/pdf", _on_hand_filename(_antibody_display(db, antibody_id), "pdf"),
     )
 
 

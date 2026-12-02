@@ -795,6 +795,7 @@ The log loads 100 entries at a time. Click "Load more" at the bottom to see olde
 
 Available reports:
 
+On-Hand Inventory — Every lot with vials left right now: expiration date, days left, QC status, whether it counts as usable stock, and where the sealed vials are stored. Filter by antibody.
 Lot Activity — Per-lot milestones: received date, QC approval, opened dates. Filter by antibody, lot, and date range.
 
 Usage by Lot — Consumption analytics per lot: vials received vs consumed, average usage rate per week, and lot status.
