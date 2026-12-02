@@ -15,12 +15,13 @@ import { downloadFile } from "../utils/download";
 import { formatDate } from "../utils/format";
 import {
   ORDER_STATUS_BADGE,
-  ORDER_STATUS_LABEL,
   formatDay,
   isOpenOrder,
   isReceivableOrder,
   orderItemLabel,
   orderQuantityText,
+  orderStatusHint,
+  orderStatusLabel,
 } from "../utils/orders";
 
 /** "Dana Admin, 12/1/2026", leaving out whichever part is missing. */
@@ -61,7 +62,8 @@ export default function OrdersPage() {
 
   const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canWrite = isApprover || user?.role === "tech";
-  const canPlace = isApprover || (canWrite && labSettings.order_approval_required === false);
+  const approvalRequired = labSettings.order_approval_required !== false;
+  const canPlace = isApprover || (canWrite && !approvalRequired);
 
   const { data: orders = [], isSuccess } = useQuery({
     queryKey: ["orders", selectedLab],
@@ -156,7 +158,9 @@ export default function OrdersPage() {
           <div key={o.id} className="dash-card order-card" data-testid="order-card">
             <div className="dash-card-title">
               {orderItemLabel(o)}
-              <span className={`badge ${ORDER_STATUS_BADGE[o.status]}`}>{ORDER_STATUS_LABEL[o.status]}</span>
+              <span className={`badge ${ORDER_STATUS_BADGE[o.status]}`} title={orderStatusHint(o.status, approvalRequired)}>
+                {orderStatusLabel(o.status, approvalRequired)}
+              </span>
             </div>
             <div className="order-card-grid">
               <div className="dash-card-row"><span>Quantity</span><span>{o.quantity_received > 0 ? `${o.quantity_received} of ${orderQuantityText(o, o.quantity)} received` : orderQuantityText(o, o.quantity)}</span></div>

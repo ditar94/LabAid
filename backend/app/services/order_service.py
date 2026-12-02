@@ -290,7 +290,11 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
     vendor = body.vendor
     catalog_number = body.catalog_number
     antibody_id = body.antibody_id
-    supply = supply_service.get_supply(db, user.lab_id, body.supply_id) if body.supply_id else None
+    supply = None
+    if body.supply_id:
+        if not supply_service.supplies_enabled(db.get(Lab, user.lab_id)):
+            raise HTTPException(status_code=403, detail="Supplies are turned off for this lab")
+        supply = supply_service.get_supply(db, user.lab_id, body.supply_id)
     if supply:
         vendor = vendor or supply.vendor
         catalog_number = catalog_number or supply.catalog_number
@@ -954,7 +958,8 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
     if not ids:
         return []
     lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
-    if not lab or not (lab.settings or {}).get("flag_low_stock", True):
+    # A lab that switched supplies off gets no supply requests, including from the hourly check.
+    if not lab or not (lab.settings or {}).get("flag_low_stock", True) or not supply_service.supplies_enabled(lab):
         return []
     approval_required = (lab.settings or {}).get("order_approval_required", True)
 
@@ -1131,6 +1136,11 @@ def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:
             "received": o.received_at.date().isoformat() if o.received_at else "",
             "lead_days": "" if lead_days is None else str(lead_days),
             "notes": o.notes or "",
+            "ordered_by": o.ordered_by_name or "",
+            "vendor_order_number": o.vendor_order_number or "",
+            "expected": o.expected_date.isoformat() if o.expected_date else "",
+            "lots": ", ".join(sorted({r.lot_number for r in o.receipts if r.lot_number})),
+            "documents": o.document_count,
         })
     return rows
 
@@ -1162,4 +1172,45 @@ def order_history(db: Session, lab_id: UUID, date_from: date | None, date_to: da
         q = q.filter(ReagentOrder.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc))
     if date_to:
         q = q.filter(ReagentOrder.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
+    return _order_rows(db, q.order_by(ReagentOrder.created_at.desc()).all())
+
+
+def orders_report(
+    db: Session,
+    lab_id: UUID,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    antibody_id: UUID | None = None,
+    vendor: str | None = None,
+    status: str | None = None,
+) -> list[dict]:
+    """Orders for the Reports tab, newest first, filtered by request date, antibody, vendor and status.
+
+    Dates are whole UTC days; ``date_to`` is exclusive, matching the
+    Reports tab's month picker, which sends the first day of the month after
+    the last one chosen. ``vendor`` matches
+    ignoring case. ``status`` is a ReagentOrderStatus value, or "open" for
+    every order not yet finished. An unknown status is refused.
+    """
+    q = (
+        db.query(ReagentOrder)
+        .options(selectinload(ReagentOrder.receipts))
+        .filter(ReagentOrder.lab_id == lab_id)
+    )
+    if date_from:
+        q = q.filter(ReagentOrder.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc))
+    if date_to:
+        q = q.filter(ReagentOrder.created_at < datetime.combine(date_to, time.min, tzinfo=timezone.utc))
+    if antibody_id:
+        q = q.filter(ReagentOrder.antibody_id == antibody_id)
+    if vendor and vendor.strip():
+        q = q.filter(func.lower(ReagentOrder.vendor) == vendor.strip().lower())
+    if status == "open":
+        q = q.filter(ReagentOrder.status.in_(OPEN_STATUSES))
+    elif status:
+        try:
+            q = q.filter(ReagentOrder.status == ReagentOrderStatus(status))
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Unknown status: {status}")
     return _order_rows(db, q.order_by(ReagentOrder.created_at.desc()).all())

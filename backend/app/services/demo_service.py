@@ -19,6 +19,7 @@ from app.models.models import (
     CocktailLotStatus,
     CocktailRecipe,
     CocktailRecipeComponent,
+    Designation,
     Fluorochrome,
     Lab,
     Lot,
@@ -27,6 +28,7 @@ from app.models.models import (
     ReagentOrder,
     ReagentOrderReceipt,
     ReagentOrderStatus,
+    ReagentComponent,
     StorageCell,
     StorageUnit,
     Supply,
@@ -300,6 +302,11 @@ def wipe_demo_lab(db: Session, lab: Lab) -> None:
     db.flush()
 
 
+def _normalized(value: str | None) -> str | None:
+    """Upper-case with spaces and dashes removed, as antibody matching expects."""
+    return value.upper().replace("-", "").replace(" ", "") if value else None
+
+
 def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
     assert lab.is_demo, "seed_demo_lab called on non-demo lab"
     lab_id = lab.id
@@ -379,6 +386,42 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
                 {"lot_number": "SX25-11890", "vial_count": 3, "interval_days": 30, "lot_offset_days": None},
             ],
         },
+        # IVD multi-color kits: one tube holds several antibodies, so the
+        # reagent is named by product and lists its markers as components.
+        # The lab brought TBNK in-house about four months ago and uses a
+        # 50-test vial roughly every week.
+        {
+            "designation": Designation.IVD, "name": "Multitest 6-Color TBNK", "short_code": "TBNK",
+            "color": "#0ea5e9", "vendor": "BD Biosciences", "catalog_number": "644611",
+            "storage": "ivd", "stability_days": None,
+            "low_stock_threshold": 3, "approved_low_threshold": 2, "reorder_quantity": 4,
+            "created_offset_days": 610,
+            "components": [
+                ("CD3", "FITC", "SK7"), ("CD16+CD56", "PE", "B73.1/NCAM16.2"),
+                ("CD45", "PerCP-Cy5.5", "2D1"), ("CD4", "PE-Cy7", "SK3"),
+                ("CD19", "APC", "SJ25C1"), ("CD8", "APC-Cy7", "SK1"),
+            ],
+            "lots": [
+                {"lot_number": "5096147", "vial_count": 4, "interval_days": 7, "lot_offset_days": 2},
+                {"lot_number": "5168230", "vial_count": 4, "interval_days": 7, "lot_offset_days": None},
+                {"lot_number": "5240518", "vial_count": 4, "interval_days": 7, "lot_offset_days": None},
+                {"lot_number": "5302894", "vial_count": 4, "interval_days": 7, "lot_offset_days": None},
+            ],
+        },
+        {
+            "designation": Designation.IVD, "name": "Multitest CD3/CD8/CD45/CD4", "short_code": "MT4",
+            "color": "#f59e0b", "vendor": "BD Biosciences", "catalog_number": "342417",
+            "storage": "ivd", "stability_days": None,
+            "low_stock_threshold": 2, "approved_low_threshold": 1, "reorder_quantity": 3,
+            "created_offset_days": 400,
+            "components": [("CD3", "FITC", "SK7"), ("CD8", "PE", "SK1"), ("CD45", "PerCP", "2D1"), ("CD4", "APC", "SK3")],
+            "lots": [
+                {"lot_number": "4311902", "vial_count": 3, "interval_days": 30, "lot_offset_days": 3},
+                {"lot_number": "4620475", "vial_count": 3, "interval_days": 30, "lot_offset_days": None},
+                {"lot_number": "5011386", "vial_count": 3, "interval_days": 30, "lot_offset_days": None},
+                {"lot_number": "5277014", "vial_count": 4, "interval_days": 30, "lot_offset_days": None},
+            ],
+        },
     ]
 
     # ── Lab settings (origin) ──
@@ -402,8 +445,8 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
     # ── Fluorochromes ──
     fluoro_map = {}
     for i, ab_cfg in enumerate(ANTIBODIES):
-        fname = ab_cfg["fluorochrome"]
-        if fname in fluoro_map:
+        fname = ab_cfg.get("fluorochrome")
+        if not fname or fname in fluoro_map:
             continue
         f = Fluorochrome(lab_id=lab_id, name=fname, color=ab_cfg["fluoro_color"])
         db.add(f)
@@ -451,30 +494,66 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
     db.add(temp_cell)
     db.flush()
 
+    # ── IVD kit fridge 3×4: kits are boxed and shelved apart from single antibodies ──
+    kit_fridge = StorageUnit(
+        lab_id=lab_id, name="IVD Kit Fridge (4°C)",
+        rows=3, cols=4, temperature="4°C",
+    )
+    db.add(kit_fridge)
+    db.flush()
+    kit_cells = []
+    for r in range(3):
+        for c in range(4):
+            cell = StorageCell(
+                storage_unit_id=kit_fridge.id, row=r, col=c,
+                label=f"{chr(65 + r)}{c + 1}",
+            )
+            db.add(cell)
+            kit_cells.append(cell)
+    db.flush()
+    _audit(
+        "storage_unit.created", "storage_unit", kit_fridge.id,
+        _work_hour(origin + timedelta(days=ANTIBODIES[-2]["created_offset_days"])),
+        after_state=json.dumps({"name": kit_fridge.name, "rows": 3, "cols": 4}),
+    )
+
     # Track which fridge cells are currently occupied (for realistic placement)
     free_cells = list(cells)  # mutable copy
+    free_kit_cells = list(kit_cells)
+    unit_names = {None: fridge.name, "ivd": kit_fridge.name}
 
     # ── Process each antibody ──
     ab_map = {}  # target -> Antibody object (for cocktail references)
     lot_map = {}  # target -> list of approved Lot objects
     for ab_cfg in ANTIBODIES:
         ab_created = _work_hour(origin + timedelta(days=ab_cfg["created_offset_days"]))
+        key = ab_cfg.get("target") or ab_cfg["name"]
+        storage = ab_cfg.get("storage")
+        unit_cells = free_kit_cells if storage == "ivd" else free_cells
+        received_note = f"→ {unit_names[storage]}"
 
         ab = Antibody(
             lab_id=lab_id,
-            target=ab_cfg["target"], fluorochrome=ab_cfg["fluorochrome"],
-            clone=ab_cfg["clone"], vendor=ab_cfg["vendor"],
+            designation=ab_cfg.get("designation", Designation.RUO),
+            target=ab_cfg.get("target"), fluorochrome=ab_cfg.get("fluorochrome"),
+            clone=ab_cfg.get("clone"), vendor=ab_cfg["vendor"],
             catalog_number=ab_cfg["catalog_number"],
+            name=ab_cfg.get("name"), short_code=ab_cfg.get("short_code"), color=ab_cfg.get("color"),
             stability_days=ab_cfg["stability_days"],
             low_stock_threshold=ab_cfg["low_stock_threshold"],
             approved_low_threshold=ab_cfg["approved_low_threshold"],
-            target_normalized=ab_cfg["target"].upper().replace("-", "").replace(" ", ""),
-            fluorochrome_normalized=ab_cfg["fluorochrome"].upper().replace("-", "").replace(" ", ""),
+            reorder_quantity=ab_cfg.get("reorder_quantity"),
+            target_normalized=_normalized(ab_cfg.get("target")),
+            fluorochrome_normalized=_normalized(ab_cfg.get("fluorochrome")),
         )
         db.add(ab)
         db.flush()
-        ab_map[ab_cfg["target"]] = ab
-        lot_map[ab_cfg["target"]] = []
+        for ordinal, (target, fluoro, clone) in enumerate(ab_cfg.get("components", [])):
+            db.add(ReagentComponent(antibody_id=ab.id, target=target, fluorochrome=fluoro, clone=clone, ordinal=ordinal))
+        db.flush()
+        db.refresh(ab)
+        ab_map[key] = ab
+        lot_map[key] = []
 
         _audit(
             "antibody.created", "antibody", ab.id, ab_created,
@@ -522,8 +601,8 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
                 vial_objs = []
                 for vi in range(vial_count):
                     cell_id = None
-                    if free_cells:
-                        cell_id = free_cells.pop(0).id
+                    if unit_cells:
+                        cell_id = unit_cells.pop(0).id
                     v = Vial(
                         lot_id=lot.id, lab_id=lab_id,
                         status="sealed",
@@ -544,7 +623,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
                         "quantity": vial_count,
                         "vial_ids": [str(v.id) for v in vial_objs],
                     }),
-                    note=f"Received {vial_count} vials → Reagent Fridge (4°C)",
+                    note=f"Received {vial_count} vials {received_note}",
                 )
                 continue
 
@@ -563,7 +642,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             )
             db.add(lot)
             db.flush()
-            lot_map[ab_cfg["target"]].append(lot)
+            lot_map[key].append(lot)
 
             _audit("lot.created", "lot", lot.id, lot_created,
                    after_state=json.dumps(snapshot_lot(lot)))
@@ -579,8 +658,9 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             for vi in range(vial_count):
                 open_time = _work_hour(cursor)
                 deplete_time = _work_hour(open_time + timedelta(days=interval))
-                stab_exp = (open_time.date() + timedelta(days=ab_cfg["stability_days"]))
-                open_exp = min(stab_exp, exp_date)
+                # Kits without an opened-vial stability limit last until the lot expires
+                stability = ab_cfg["stability_days"]
+                open_exp = min(open_time.date() + timedelta(days=stability), exp_date) if stability else exp_date
 
                 if open_time >= now:
                     # Future: stays sealed
@@ -601,8 +681,8 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             sealed_cells = []
             for vi, vs in enumerate(vial_schedule):
                 cell_id = None
-                if vs["status"] == "sealed" and free_cells:
-                    c = free_cells[0]
+                if vs["status"] == "sealed" and unit_cells:
+                    c = unit_cells[0]
                     cell_id = c.id
                     sealed_cells.append(c)
                     # Don't remove from free_cells yet — we'll manage below
@@ -622,8 +702,8 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
                 vial_objs.append(v)
 
                 # Allocate cell only for sealed vials
-                if vs["status"] == "sealed" and free_cells:
-                    free_cells.pop(0)
+                if vs["status"] == "sealed" and unit_cells:
+                    unit_cells.pop(0)
 
             db.flush()
 
@@ -638,7 +718,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
                     "quantity": vial_count,
                     "vial_ids": [str(v.id) for v in vial_objs],
                 }),
-                note=f"Received {vial_count} vials → Reagent Fridge (4°C)",
+                note=f"Received {vial_count} vials {received_note}",
             )
 
             # Audit: QC doc uploaded
@@ -808,7 +888,10 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
 
 
 # Demo list prices per vial, so the order history shows realistic spend.
-_DEMO_UNIT_PRICES = {"CD45": "385.00", "CD3": "295.00", "CD4": "340.00", "CD8": "310.00"}
+_DEMO_UNIT_PRICES = {
+    "CD45": "385.00", "CD3": "295.00", "CD4": "340.00", "CD8": "310.00",
+    "Multitest 6-Color TBNK": "1180.00", "Multitest CD3/CD8/CD45/CD4": "720.00",
+}
 
 # Open orders for low-stock antibodies take these statuses in turn, so a
 # visitor sees each stage of an order.
@@ -838,7 +921,7 @@ def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, w
     def _new_order(ab, quantity, requested_at, **fields):
         order = ReagentOrder(
             lab_id=lab.id, antibody_id=ab.id, vendor=ab.vendor, catalog_number=ab.catalog_number,
-            quantity=quantity, unit_price=Decimal(_DEMO_UNIT_PRICES.get(ab.target, "300.00")),
+            quantity=quantity, unit_price=Decimal(_DEMO_UNIT_PRICES.get(ab.target or ab.name, "300.00")),
             requested_by=user.id, created_at=requested_at, **fields,
         )
         db.add(order)
@@ -932,6 +1015,16 @@ _DEMO_SUPPLIES = [
      "bottle", "case", 10, 4, 1, 2, None, [("2785634", 300, 7)]),
     ("CS&T beads", "QC beads", "BD Biosciences", "656504", "Cytometer room, fridge 2",
      "kit", None, 1, 1, 1, 0, None, [("5133871", 75, 1)]),
+    ("CompBeads anti-mouse Ig, kappa", "QC beads", "BD Biosciences", "552843", "Cytometer room, fridge 2",
+     "kit", None, 1, 1, 1, 0, None, [("5047721", 210, 2)]),
+    ("Trucount absolute counting tubes", "Counting beads", "BD Biosciences", "340334", "Room 212, shelf 2",
+     "tube", "box", 50, 25, 2, 0, None, [("5203318", 140, 38), ("4877120", 20, 12)]),
+    ("FACSFlow sheath fluid, 20 L", "Cytometer fluids", "BD Biosciences", "342003", "Cytometer room, floor",
+     "cubitainer", None, 1, 3, 4, 1, 2, None),
+    ("FACSClean solution, 5 L", "Cytometer fluids", "BD Biosciences", "340345", "Cytometer room, shelf",
+     "bottle", None, 1, 1, 2, 0, 3, None),
+    ("10 mL serological pipettes", "Pipettes", "Corning", "4488", "Room 210, shelf B",
+     "pack", "case", 4, 4, 1, 1, 11, None),
 ]
 
 

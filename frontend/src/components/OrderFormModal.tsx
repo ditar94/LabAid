@@ -15,7 +15,7 @@ import AntibodyForm, { EMPTY_AB_FORM, NEW_FLUORO_VALUE, type AntibodyFormValues 
 import DatePicker from "./DatePicker";
 import { Modal } from "./Modal";
 import SearchableSelect from "./SearchableSelect";
-import { ORDER_STATUS_LABEL } from "../utils/orders";
+import { orderStatusLabel } from "../utils/orders";
 import { pluralize } from "../utils/stock";
 
 interface Props {
@@ -85,7 +85,8 @@ export default function OrderFormModal({ order, antibody, supply, suggestedQuant
   });
 
   const isApprover = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
-  const canPlace = isApprover || labSettings.order_approval_required === false;
+  const approvalRequired = labSettings.order_approval_required !== false;
+  const canPlace = isApprover || !approvalRequired;
   // Orders made before "+ New reagent" existed may name an item with no reagent; keep editing them as text.
   const isLegacyItem = !!order && !order.antibody_id && !order.supply_id;
   // Supplies can be ordered only where the lab uses them; an existing supply order stays editable.
@@ -253,7 +254,7 @@ export default function OrderFormModal({ order, antibody, supply, suggestedQuant
                 />
                 {chosenSupply?.open_order && (
                   <span className="field-hint">
-                    Already on the orders list ({ORDER_STATUS_LABEL[chosenSupply.open_order]}). Only add another if you need more.
+                    Already on the orders list ({orderStatusLabel(chosenSupply.open_order, approvalRequired).toLowerCase()}). Only add another if you need more.
                   </span>
                 )}
               </div>

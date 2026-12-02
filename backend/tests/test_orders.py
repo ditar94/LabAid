@@ -1291,3 +1291,66 @@ class TestOrderDocuments:
     def test_supervisor_can_delete_a_techs_upload(self, client, order, tech_headers, auth_headers):
         doc_id = _upload(client, tech_headers, order.id).json()["id"]
         assert client.delete(f"/api/orders/documents/{doc_id}", headers=auth_headers).status_code == 200
+
+
+class TestOrdersReport:
+    """The Orders report in the Reports tab: filters, lab scoping, roles and safe CSV."""
+
+    def _items(self, client, headers, query=""):
+        res = client.get(f"/api/reports/orders/preview{query}", headers=headers)
+        assert res.status_code == 200, res.text
+        return sorted(r["item"] for r in res.json()["rows"])
+
+    def test_date_to_is_exclusive_like_the_month_picker(self, client, db, lab, admin_user, auth_headers):
+        for name, created in [
+            ("Feb 28 late", _utc(2026, 2, 28, 23, 59, 59)),
+            ("Mar 1 start", _utc(2026, 3, 1, 0, 0, 0)),
+            ("Mar 31 late", _utc(2026, 3, 31, 23, 59, 59)),
+            ("Apr 1 start", _utc(2026, 4, 1, 0, 0, 0)),
+        ]:
+            _make_order(db, lab, admin_user, item_name=name, created_at=created)
+        assert self._items(client, auth_headers, "?date_from=2026-03-01&date_to=2026-04-01") == ["Mar 1 start", "Mar 31 late"]
+
+    def test_filters_by_vendor_status_and_antibody(self, client, db, lab, admin_user, auth_headers, antibody):
+        _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, item_name="Tubes", vendor="Corning")
+        _make_order(db, lab, admin_user, ReagentOrderStatus.RECEIVED, item_name="Beads", vendor="corning")
+        _make_order(db, lab, admin_user, ReagentOrderStatus.CANCELLED, antibody_id=antibody.id, vendor="BioLegend")
+
+        assert self._items(client, auth_headers, "?vendor=CORNING") == ["Beads", "Tubes"]
+        assert self._items(client, auth_headers, "?status=open") == ["Tubes"]
+        assert self._items(client, auth_headers, "?status=received") == ["Beads"]
+        assert self._items(client, auth_headers, f"?antibody_id={antibody.id}") == ["CD3-FITC"]
+
+    def test_unknown_status_is_refused(self, client, auth_headers):
+        assert client.get("/api/reports/orders/preview?status=lost", headers=auth_headers).status_code == 400
+
+    def test_excludes_other_labs(self, client, db, lab, admin_user, auth_headers, other_lab, other_tech):
+        _make_order(db, lab, admin_user, item_name="Ours")
+        _make_order(db, other_lab, other_tech, item_name="Theirs")
+        assert self._items(client, auth_headers) == ["Ours"]
+        assert self._items(client, _headers(other_tech)) == ["Theirs"]
+
+    def test_read_only_can_run_it(self, client, db, lab, admin_user):
+        _make_order(db, lab, admin_user, item_name="Ours")
+        viewer = _headers(_make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com"))
+        assert self._items(client, viewer) == ["Ours"]
+        assert client.get("/api/reports/orders/pdf", headers=viewer).status_code == 200
+
+    def test_csv_lists_lots_and_neutralizes_formulas(self, client, db, lab, admin_user, auth_headers, antibody):
+        order = _make_order(
+            db, lab, admin_user, ReagentOrderStatus.ORDERED, item_name="=cmd|' /C calc'!A0", vendor="+Acme",
+            po_number="PO-7", quantity=2,
+        )
+        db.add(ReagentOrderReceipt(order_id=order.id, lot_id=_make_lot(db, lab, antibody, "SX-1").id, quantity=1, received_by=admin_user.id))
+        db.commit()
+
+        res = client.get("/api/reports/orders/csv", headers=auth_headers)
+        assert res.status_code == 200
+        assert "Orders_AllAntibodies" in res.headers["content-disposition"]
+        rows = _csv_rows(res)
+        header_idx = next(i for i, r in enumerate(rows) if r[:2] == ["Requested", "Item"])
+        row = dict(zip(rows[header_idx], rows[header_idx + 1]))
+        assert row["Item"] == "'=cmd|' /C calc'!A0"
+        assert row["Vendor"] == "'+Acme"
+        assert row["PO #"] == "PO-7"
+        assert row["Lots"] == "SX-1"

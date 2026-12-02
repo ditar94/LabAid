@@ -510,7 +510,12 @@ From the Orders page:
 
 Supervisors and lab admins can record an order as placed right away. Techs can too when the lab doesn't require approval; otherwise a tech's order waits for a supervisor or lab admin.
 
-Once an antibody has an open order, the Dashboard and Inventory show "Requested" or "On Order" instead of asking you to reorder it again.`,
+Once an antibody has an open order, the Dashboard and Inventory show where it stands instead of asking you to reorder it again:
+• Awaiting approval: a tech asked for it and a supervisor or lab admin still has to approve it. Nothing has been bought yet. (In labs that don't require approval this reads "Not ordered yet".)
+• Approved, not ordered yet: approved, but nobody has placed it with the vendor yet.
+• Ordered: placed with the vendor and on its way, with the expected arrival date when one was entered.
+• Backordered: the vendor is out of stock and will ship it later.
+Hover over a status to see what it means.`,
       },
       {
         id: "approve-place-order",
@@ -843,6 +848,8 @@ Lot Activity — Per-lot milestones: received date, QC approval, opened dates. F
 Usage by Lot — Consumption analytics per lot: vials received vs consumed, average usage rate per week, and lot status.
 
 Usage by Month — Monthly consumption trend: vials opened, active lots, and average usage rate per week for each month.
+
+Orders — Every reagent order with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by antibody, vendor, status (or all open orders) and requested date.
 
 Cocktail Lots — Cocktail lot traceability: recipe, source lots, preparation and expiration dates, QC status, and renewals. Filter by cocktail recipe.
 

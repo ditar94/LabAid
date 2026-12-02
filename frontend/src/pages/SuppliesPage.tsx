@@ -20,10 +20,10 @@ import {
 import { downloadFile } from "../utils/download";
 import { errorDetail } from "../utils/supplies";
 import { pluralize } from "../utils/stock";
-import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, isReceivableOrder, isReceivableStatus } from "../utils/orders";
+import { ORDER_STATUS_BADGE, isReceivableOrder, isReceivableStatus, orderStatusHint, orderStatusLabel } from "../utils/orders";
 
 export default function SuppliesPage() {
-  const { user } = useAuth();
+  const { user, labSettings } = useAuth();
   const { selectedLab } = useSharedData();
   const queryClient = useQueryClient();
   const { addToast } = useToast();
@@ -40,6 +40,7 @@ export default function SuppliesPage() {
 
   const canManage = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const canChangeStock = canManage || user?.role === "tech";
+  const approvalRequired = labSettings.order_approval_required !== false;
 
   const { data: supplies = [], isSuccess } = useQuery({
     queryKey: ["supplies", selectedLab, showArchived],
@@ -190,8 +191,11 @@ export default function SuppliesPage() {
             {s.location && <div className="supply-card-meta">{s.location}</div>}
             <StockSummary count={s.on_hand} unit={s.unit_name} reorderAt={s.low_stock_threshold} />
             {s.open_order && (
-              <span className={`badge ${ORDER_STATUS_BADGE[s.open_order]} supply-card-order`}>
-                {ORDER_STATUS_LABEL[s.open_order]}
+              <span
+                className={`badge ${ORDER_STATUS_BADGE[s.open_order]} supply-card-order`}
+                title={orderStatusHint(s.open_order, approvalRequired)}
+              >
+                {orderStatusLabel(s.open_order, approvalRequired)}
               </span>
             )}
             {s.expired_quantity > 0 && (

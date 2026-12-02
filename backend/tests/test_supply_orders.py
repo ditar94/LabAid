@@ -312,3 +312,13 @@ def test_supply_shows_its_furthest_along_open_order(client, db, lab, auth_header
     _order(client, auth_headers, supply)
     res = client.get(f"/api/supplies/{supply.id}", headers=auth_headers)
     assert res.json()["open_order"] == "ordered"
+
+
+def test_no_supply_orders_when_the_lab_turned_supplies_off(client, db, lab, admin_user, auth_headers, sent):
+    supply = _supply(db, lab, stock=1, threshold=5)
+    lab.settings = {"supplies_enabled": False}
+    db.commit()
+    res = client.post("/api/orders/", json={"supply_id": str(supply.id), "quantity": 1}, headers=auth_headers)
+    assert res.status_code == 403
+    order_service.flag_low_supplies(db, admin_user, [supply.id])
+    assert _open_orders(db, supply) == []

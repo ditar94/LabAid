@@ -22,6 +22,8 @@ const DEFAULT_FLUORO_COLOR = "#9ca3af";
 /** Props for a single inventory badge (Reorder, Needs QC, Expiring, etc.). */
 export interface AntibodyBadge {
   label: string;
+  /** Tooltip explaining the badge. */
+  title?: string;
   color: "red" | "yellow" | string;
 }
 
@@ -221,6 +223,7 @@ export default memo(function AntibodyCard({
               key={i}
               className={`badge badge-${b.color}`}
               style={{ fontSize: "0.75em" }}
+              title={b.title}
             >
               {b.label}
             </span>

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Antibody, Fluorochrome, Lot, ReagentOrder, StorageGrid as StorageGridData, VialCounts } from "../api/types";
+import type { Antibody, Fluorochrome, Lot, ReagentOrder, ReagentOrderStatus, StorageGrid as StorageGridData, VialCounts } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -20,11 +20,26 @@ import DocumentModal from "../components/DocumentModal";
 import { todayISO } from "../utils/format";
 import { downloadCountSheet } from "../utils/download";
 import { isUsableStockLot } from "../utils/lotActions";
+import { orderStatusHint, orderStatusLabel } from "../utils/orders";
+
+/** How far an open order has got, so the inventory badge reports the most advanced one. */
+const OPEN_ORDER_PROGRESS: Record<ReagentOrderStatus, number> = {
+  requested: 0,
+  approved: 1,
+  backordered: 2,
+  ordered: 3,
+  // Finished orders never reach the badge: only open orders are loaded.
+  received: -1,
+  rejected: -1,
+  cancelled: -1,
+};
 
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm
 
 type InventoryBadge = {
   label: string;
+  /** Tooltip explaining the badge. */
+  title?: string;
   color: "red" | "yellow" | "blue";
   /** Stock is below the reorder point and nothing is on order yet. */
   needsReorder?: boolean;
@@ -338,6 +353,7 @@ export default function InventoryPage() {
   }, [lotsByAntibody]);
 
   const expiryWarnDays = labSettings.expiry_warn_days ?? 30;
+  const approvalRequired = labSettings.order_approval_required !== false;
 
   // Usable sealed vials per antibody (approved or pending QC, not expired or
   // failed): the number low-stock flagging uses, shown on each card.
@@ -353,10 +369,12 @@ export default function InventoryPage() {
   }, [lotsByAntibody]);
 
   const antibodyBadges = useMemo(() => {
-    // Antibody id -> whether any open order for it is past the request stage (approved or later).
-    const openOrderPlaced = new Map<string, boolean>();
+    // Antibody id -> its furthest-along open order, so one already bought wins over a fresh request.
+    const openOrderStatus = new Map<string, ReagentOrderStatus>();
     for (const o of openOrders) {
-      if (o.antibody_id) openOrderPlaced.set(o.antibody_id, openOrderPlaced.get(o.antibody_id) || o.status !== "requested");
+      if (!o.antibody_id) continue;
+      const current = openOrderStatus.get(o.antibody_id);
+      if (!current || OPEN_ORDER_PROGRESS[o.status] > OPEN_ORDER_PROGRESS[current]) openOrderStatus.set(o.antibody_id, o.status);
     }
     const map = new Map<string, InventoryBadge[]>();
     const today = todayISO();
@@ -378,9 +396,13 @@ export default function InventoryPage() {
       // Order state for low stock. The card's stock summary already says
       // Low or Out, so the badge only says what to do about it.
       if (ab.low_stock_threshold != null && totalSealed < ab.low_stock_threshold) {
-        const placed = openOrderPlaced.get(ab.id);
-        if (placed !== undefined) {
-          badges.push({ label: placed ? "On Order" : "Requested", color: "blue" });
+        const orderStatus = openOrderStatus.get(ab.id);
+        if (orderStatus) {
+          badges.push({
+            label: orderStatusLabel(orderStatus, approvalRequired),
+            title: orderStatusHint(orderStatus, approvalRequired),
+            color: "blue",
+          });
         } else {
           badges.push({ label: "Reorder", color: "red", needsReorder: true });
         }
@@ -429,7 +451,7 @@ export default function InventoryPage() {
       }
     }
     return map;
-  }, [allInventoryRows, lotsByAntibody, usableSealedByAntibody, expiryWarnDays, openOrders]);
+  }, [allInventoryRows, lotsByAntibody, usableSealedByAntibody, expiryWarnDays, openOrders, approvalRequired]);
 
   const inventoryRows = useMemo(() => {
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1245,7 +1267,7 @@ export default function InventoryPage() {
                           </span>
                           <span className={`badge badge-designation-${ab.designation}`} style={{ fontSize: "0.7em" }}>{ab.designation.toUpperCase()}</span>
                           {badges?.map((b, i) => (
-                            <span key={i} className={`badge badge-${b.color}`} style={{ fontSize: "0.7em" }}>{b.label}</span>
+                            <span key={i} className={`badge badge-${b.color}`} style={{ fontSize: "0.7em" }} title={b.title}>{b.label}</span>
                           ))}
                         </div>
                       </td>
