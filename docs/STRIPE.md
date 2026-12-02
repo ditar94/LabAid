@@ -1,6 +1,6 @@
 # Stripe on Render
 
-> Last updated: 2026-12-01
+> Last updated: 2026-12-02
 
 ## Current State
 
@@ -56,6 +56,28 @@ Handled today:
 Staging uses its own test-mode objects, entered on the `labaid-staging` service: the products "LabAid Standard" ($1,800/yr) and "LabAid Enterprise" ($5,400/yr), a webhook at the staging address with the events above, and a default Customer Portal configuration matching production's (payment method, invoice history, email/address/tax ID updates, cancel at period end, no plan switching). If any of these is recreated, update the matching staging variable.
 
 Checkout's card form sits behind a captcha, so automated checks stop at the `cs_test_` checkout page. To exercise the webhook end to end, create a subscription in test mode for a staging lab's Stripe customer (card `pm_card_visa`) and confirm its events show as delivered.
+
+### How a lab's billing status moves
+
+Verified end to end on December 2, 2026 with Stripe test clocks (real Stripe events replayed into a local LabAid) and on staging:
+
+| What happens in Stripe | Lab status | Writes allowed |
+|------------------------|------------|----------------|
+| Signup creates a 7-day trial subscription, no card | `trial` | Yes |
+| Trial ends with no card (Stripe cancels it) | `cancelled`, reason `trial_expired` | No |
+| Checkout completes (old trial subscription is cancelled) | `active` | Yes |
+| Card renewal paid | `active`, new period end | Yes |
+| Card renewal fails | `past_due` while Stripe retries (up to about a month) | Yes |
+| All retries fail (Stripe cancels) | `cancelled`, reason `payment_failed` | No |
+| Customer cancels in the portal | `active` with `cancel_at_period_end`, then `cancelled` at period end | Yes, then No |
+| Trial or cancelled lab chooses invoice billing | `invoice_pending` | Yes |
+| Invoice paid (or marked paid for a check) | `active` | Yes |
+| Invoice renewal sent | `invoice_pending` | Yes |
+| Invoice past its 30-day due date | `past_due` (reminders don't change it) | Yes |
+| Invoice never paid (Stripe cancels) | `cancelled`, reason `invoice_uncollectible`; invoice billing then needs a super admin to clear the block | No |
+| Enterprise upgrade | Card is charged the prorated difference at once (refused if the card declines); invoice labs get the invoice by email | Yes |
+
+To repeat the time-based checks, create the customer on a test clock (`test_clock=` on customer create) before the lab's trial subscription, then advance the clock. Test clocks can't be attached to an existing customer.
 
 ### Verify
 

@@ -544,7 +544,7 @@ def preview_upgrade(lab: Lab) -> dict:
             "subscription": lab.stripe_subscription_id,
             "subscription_details": {
                 "items": [{"id": item_id, "price": settings.STRIPE_ENTERPRISE_PRICE_ID}],
-                "proration_behavior": "create_prorations",
+                "proration_behavior": "always_invoice",
             },
         },
     )
@@ -568,9 +568,14 @@ def preview_upgrade(lab: Lab) -> dict:
 
 
 def upgrade_plan(db: Session, lab: Lab, user_id: UUID) -> str:
-    """Upgrade the subscription to Enterprise with proration.
+    """Upgrade the subscription to Enterprise and bill the prorated difference now.
 
-    ``Lab.plan_tier`` is updated by the resulting webhook, not here.
+    ``always_invoice`` invoices the difference immediately; plain proration
+    would leave it pending until the next yearly renewal. A card lab is
+    charged on the spot and the upgrade is refused if the charge fails, so a
+    declined card can't leave the lab on Enterprise unpaid. An invoice lab
+    gets the invoice by email. ``Lab.plan_tier`` is updated by the resulting
+    webhook, not here.
     """
     if not settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise ValueError("Enterprise pricing is not configured")
@@ -589,13 +594,16 @@ def upgrade_plan(db: Session, lab: Lab, user_id: UUID) -> str:
     if not item_id:
         raise ValueError("Could not determine subscription item")
 
+    params: dict = {
+        "items": [{"id": item_id, "price": settings.STRIPE_ENTERPRISE_PRICE_ID}],
+        "proration_behavior": "always_invoice",
+        "metadata": {"plan_tier": "enterprise", "lab_id": str(lab.id)},
+    }
+    if sub.collection_method == "charge_automatically":
+        params["payment_behavior"] = "error_if_incomplete"
     client.subscriptions.update(
         lab.stripe_subscription_id,
-        params={
-            "items": [{"id": item_id, "price": settings.STRIPE_ENTERPRISE_PRICE_ID}],
-            "proration_behavior": "create_prorations",
-            "metadata": {"plan_tier": "enterprise", "lab_id": str(lab.id)},
-        },
+        params=params,
         options={"idempotency_key": f"upgrade_{lab.id}_enterprise_{int(time.time() // 300)}"},
     )
 
