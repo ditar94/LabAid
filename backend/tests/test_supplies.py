@@ -303,3 +303,33 @@ def test_delete_lab_supplies_only_touches_that_lab(client, db, lab, auth_headers
     assert db.query(SupplyMovement).filter(SupplyMovement.lab_id == lab.id).count() == 0
     assert db.query(Supply).count() == 1
     assert db.query(SupplyMovement).count() == 1
+
+
+def test_discard_guards(client, db, auth_headers, tech_headers, other_lab_headers):
+    supply = _create(client, auth_headers, name="Buffer", tracks_expiry=True)
+    out = _receive(client, auth_headers, supply["id"], quantity=3, lot_number="A", no_expiration_date=True)
+    url = f"/api/supplies/{supply['id']}/discard"
+    body = {"batch_id": out["batches"][0]["id"], "quantity": 4, "reason": "Spilled"}
+    assert client.post(url, json=body, headers=tech_headers).status_code == 409
+    assert client.post(url, json={**body, "quantity": 1}, headers=other_lab_headers).status_code == 404
+    assert client.post(url, json={**body, "reason": ""}, headers=tech_headers).status_code == 422
+
+    # Leftover stock of an archived supply can still be cleared out.
+    client.post(f"/api/supplies/{supply['id']}/archive", headers=auth_headers)
+    resp = client.post(url, json={**body, "quantity": 1}, headers=tech_headers)
+    assert resp.status_code == 200
+    assert resp.json()["on_hand"] == 2
+
+
+def test_turning_off_expiry_keeps_the_remaining_lot_counting(client, db, auth_headers, tech_headers):
+    supply = _create(client, auth_headers, name="Buffer", tracks_expiry=True)
+    soon = (date.today() + timedelta(days=5)).isoformat()
+    _receive(client, auth_headers, supply["id"], quantity=4, lot_number="A", expiration_date=soon)
+    resp = client.patch(f"/api/supplies/{supply['id']}", json={"tracks_expiry": False}, headers=auth_headers)
+    assert resp.status_code == 200
+    batch = resp.json()["batches"][0]
+    assert batch["lot_number"] is None and batch["expiration_date"] is None
+
+    out = _receive(client, auth_headers, supply["id"], quantity=1)
+    assert out["on_hand"] == 5
+    assert len(out["batches"]) == 1

@@ -122,24 +122,33 @@ def _move(db: Session, user: User, supply: Supply, batch: SupplyBatch | None,
 # ── Reads ──────────────────────────────────────────────────────────────────
 
 
-def get_supply(db: Session, lab_id: UUID, supply_id: UUID) -> Supply:
-    supply = (
+def get_supply(db: Session, lab_id: UUID, supply_id: UUID, for_update: bool = False) -> Supply:
+    """Load a lab's supply with its batches.
+
+    Stock changes pass ``for_update`` to lock the supply row first, so two techs
+    using the same item at once can't both read the old count and overwrite
+    each other. The batches load after the lock, so they're current.
+    """
+    q = (
         db.query(Supply)
         .options(selectinload(Supply.batches))
         .filter(Supply.id == supply_id, Supply.lab_id == lab_id)
-        .first()
     )
+    if for_update:
+        q = q.with_for_update(of=Supply).populate_existing()
+    supply = q.first()
     if not supply:
         raise HTTPException(status_code=404, detail="Supply not found")
     return supply
 
 
-def _last_counted(db: Session, supply_ids: list[UUID]) -> dict[UUID, datetime]:
+def _last_counted(db: Session, lab_id: UUID, supply_ids: list[UUID]) -> dict[UUID, datetime]:
     if not supply_ids:
         return {}
     rows = (
         db.query(SupplyMovement.supply_id, func.max(SupplyMovement.created_at))
         .filter(
+            SupplyMovement.lab_id == lab_id,
             SupplyMovement.supply_id.in_(supply_ids),
             SupplyMovement.kind == SupplyMovementKind.COUNTED.value,
         )
@@ -152,7 +161,7 @@ def _last_counted(db: Session, supply_ids: list[UUID]) -> dict[UUID, datetime]:
 def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
     """Build API rows with stock totals and the batches still on the shelf."""
     today = _today()
-    counted = _last_counted(db, [s.id for s in supplies])
+    counted = _last_counted(db, supplies[0].lab_id, [s.id for s in supplies]) if supplies else {}
     result = []
     for s in supplies:
         stocked = sorted((b for b in s.batches if b.quantity > 0), key=_use_order)
@@ -188,7 +197,7 @@ def list_movements(db: Session, supply: Supply, limit: int) -> list[SupplyMoveme
     rows = (
         db.query(SupplyMovement)
         .options(selectinload(SupplyMovement.user))
-        .filter(SupplyMovement.supply_id == supply.id)
+        .filter(SupplyMovement.lab_id == supply.lab_id, SupplyMovement.supply_id == supply.id)
         .order_by(SupplyMovement.created_at.desc())
         .limit(limit)
         .all()
@@ -254,16 +263,21 @@ def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -
     for field in _REQUIRED_FIELDS:
         if field in changes and changes[field] is None:
             raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ').capitalize()} can't be blank")
-    if changes.get("tracks_expiry") is False and supply.tracks_expiry:
-        dated = [b for b in supply.batches if b.quantity > 0]
-        if len(dated) > 1:
-            raise HTTPException(
-                status_code=409,
-                detail="This supply has stock in several lots. Use up or discard all but one lot before turning off expiry tracking.",
-            )
+    stopping_tracking = changes.get("tracks_expiry") is False and supply.tracks_expiry
+    stocked = [b for b in supply.batches if b.quantity > 0]
+    if stopping_tracking and len(stocked) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail="This supply has stock in several lots. Use up or discard all but one lot before turning off expiry tracking.",
+        )
     before = snapshot_supply(supply)
     for field, value in changes.items():
         setattr(supply, field, value)
+    if stopping_tracking and stocked:
+        # The remaining lot becomes the supply's single lot-less batch, so its
+        # stock keeps counting instead of dropping out when the old date passes.
+        stocked[0].lot_number = None
+        stocked[0].expiration_date = None
     _audit(db, user, supply, "supply.updated", before)
     return supply
 
@@ -375,6 +389,7 @@ def use(db: Session, user: User, supply: Supply, body: SupplyUse) -> Supply:
 
 
 def discard(db: Session, user: User, supply: Supply, body: SupplyDiscard) -> Supply:
+    """Throw out units from one lot. Allowed on archived supplies, so leftover stock can be cleared."""
     batch = _get_batch(supply, body.batch_id)
     quantity = batch.quantity if body.quantity is None else body.quantity
     if quantity > batch.quantity:
@@ -394,8 +409,9 @@ def record_counts(db: Session, user: User, lab_id: UUID, entries: list[SupplyCou
     """
     touched: dict[UUID, Supply] = {}
     befores: dict[UUID, dict] = {}
-    for entry in entries:
-        supply = touched.get(entry.supply_id) or get_supply(db, lab_id, entry.supply_id)
+    # Lock supplies in a fixed order so two overlapping counts can't deadlock.
+    for entry in sorted(entries, key=lambda e: str(e.supply_id)):
+        supply = touched.get(entry.supply_id) or get_supply(db, lab_id, entry.supply_id, for_update=True)
         _require_active(supply)
         if supply.id not in befores:
             befores[supply.id] = snapshot_supply(supply)

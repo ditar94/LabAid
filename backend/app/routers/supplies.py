@@ -129,7 +129,7 @@ def update_supply(
     current_user: User = Depends(require_role(*_CATALOG_ROLES)),
 ):
     lab = _lab(db, current_user)
-    supply = supply_service.get_supply(db, lab.id, supply_id)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.update_supply(db, current_user, supply, body))
 
 
@@ -163,7 +163,7 @@ def receive_supply(
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
-    supply = supply_service.get_supply(db, lab.id, supply_id)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.receive(db, current_user, supply, body))
 
 
@@ -175,7 +175,7 @@ def use_supply(
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
-    supply = supply_service.get_supply(db, lab.id, supply_id)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.use(db, current_user, supply, body))
 
 
@@ -187,5 +187,5 @@ def discard_supply(
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
     lab = _lab(db, current_user)
-    supply = supply_service.get_supply(db, lab.id, supply_id)
+    supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.discard(db, current_user, supply, body))
