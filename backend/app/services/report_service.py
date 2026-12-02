@@ -143,6 +143,19 @@ def get_lot_activity_data(
         if entity_id not in received_by_lot:
             received_by_lot[entity_id] = user_id
 
+    # Batch: the note on each lot's latest QC decision (why it passed or failed)
+    qc_audit = (
+        db.query(AuditLog.entity_id, AuditLog.note)
+        .filter(
+            AuditLog.lab_id == lab_id,
+            AuditLog.entity_id.in_(lot_ids),
+            AuditLog.action.in_(("lot.qc_approved", "lot.qc_failed", "lot.qc_pending")),
+        )
+        .order_by(AuditLog.created_at.asc())
+        .all()
+    )
+    qc_note_by_lot = {entity_id: note or "" for entity_id, note in qc_audit}
+
     # Batch: QC approved-by user
     approver_ids = {l.qc_approved_by for l in lots if l.qc_approved_by}
     all_user_ids = set(received_by_lot.values()) | approver_ids
@@ -167,6 +180,8 @@ def get_lot_activity_data(
             "received": _fmt_date(min(received_dates)) if received_dates else "",
             "received_by": user_map.get(received_by_lot.get(lot.id), ""),
             "qc_doc": "Yes" if lot.id in qc_doc_lot_ids else "No",
+            "qc_status": lot.qc_status.value.title(),
+            "qc_note": qc_note_by_lot.get(lot.id, ""),
             "qc_approved": _fmt_date(lot.qc_approved_at),
             "qc_approved_by": user_map.get(lot.qc_approved_by, "") if lot.qc_approved_by else "",
             "first_opened": _fmt_date(min(opened_dates)) if opened_dates else "",
