@@ -3349,9 +3349,14 @@ td.action-btns > * {
   pointer-events: auto;
 }
 
+.cell-popout.mobile.open .popout-header {
+  padding-right: 2.25rem;
+}
+
 .cell-popout.mobile .popout-close {
   width: 32px;
   height: 32px;
+  min-height: 32px;
   font-size: 18px;
   top: 6px;
   right: 6px;
