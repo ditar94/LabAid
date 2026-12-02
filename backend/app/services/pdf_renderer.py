@@ -346,6 +346,20 @@ def render_on_hand_pdf(data: list[dict], lab_name: str,
     )
 
 
+def render_supply_count_sheet_pdf(data: list[dict], lab_name: str,
+                                  pulled_by: str = "", tz: str | None = None) -> bytes:
+    """Printable shelf count for supplies, grouped by location, with a blank Counted column."""
+    columns = [
+        ("Item", 62), ("Catalog #", 28), ("Lot / Expiry", 40), ("Unit", 16),
+        ("In LabAid", 18), ("Counted", 26),
+    ]
+    return _render_grouped_table(
+        "Supply Count Sheet", lab_name, pulled_by, columns, data,
+        lambda r: [r["name"], r["catalog_number"], r["lot"], r["unit_name"], str(r["expected"]), ""],
+        group_key="location", tz=tz,
+    )
+
+
 def render_qc_stamp_overlay(filename: str, uploaded_at: str = "",
                              lot_number: str = "",
                              period: str = "",

@@ -726,3 +726,90 @@ class VendorCatalog(Base):
         Index('idx_vendor_catalog_gtin', 'gtin', unique=True, postgresql_where=text("gtin IS NOT NULL")),
         Index('idx_vendor_catalog_catalog_number', 'catalog_number', unique=True, postgresql_where=text("catalog_number IS NOT NULL")),
     )
+
+
+# ── General Lab Supplies ─────────────────────────────────────────────────
+
+
+class SupplyMovementKind(str, enum.Enum):
+    RECEIVED = "received"
+    USED = "used"
+    COUNTED = "counted"
+    DISCARDED = "discarded"
+
+
+class Supply(Base):
+    """A non-antibody item the lab stocks: gloves, tips, tubes, buffers.
+
+    Stock is counted in the unit techs use (``unit_name``, e.g. "box"). Items
+    are often bought in a bigger pack (``package_name``, e.g. "case") holding
+    ``units_per_package`` units, so ordering and receiving convert between the
+    two while everyone on the bench sees one number.
+    """
+    __tablename__ = "supplies"
+    __table_args__ = (
+        Index("ix_supplies_lab_barcode", "lab_id", "barcode"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    category = Column(String(100), nullable=True)
+    vendor = Column(String(200), nullable=True)
+    catalog_number = Column(String(100), nullable=True)
+    barcode = Column(String(255), nullable=True)
+    location = Column(String(200), nullable=True)
+    unit_name = Column(String(30), nullable=False, default="each", server_default="each")
+    package_name = Column(String(30), nullable=True)
+    units_per_package = Column(Integer, nullable=False, default=1, server_default="1")
+    low_stock_threshold = Column(Integer, nullable=True)  # in units
+    reorder_quantity = Column(Integer, nullable=True)  # in packages
+    tracks_expiry = Column(Boolean, nullable=False, default=False, server_default="false")
+    notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    batches = relationship("SupplyBatch", back_populates="supply", order_by="SupplyBatch.received_at")
+
+
+class SupplyBatch(Base):
+    """Units of a supply on the shelf.
+
+    An expiry-tracked supply gets one batch per lot received, so each lot keeps
+    its own expiry and techs use the soonest-expiring first. Any other supply
+    keeps a single batch with no lot, so its count is one number.
+    """
+    __tablename__ = "supply_batches"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
+    supply_id = Column(UUID(as_uuid=True), ForeignKey("supplies.id"), nullable=False, index=True)
+    lot_number = Column(String(100), nullable=True)
+    expiration_date = Column(Date, nullable=True)
+    quantity = Column(Integer, nullable=False, default=0, server_default="0")
+    received_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    supply = relationship("Supply", back_populates="batches")
+
+
+class SupplyMovement(Base):
+    """One change to a supply's stock, kept so labs can see usage over time.
+
+    ``quantity`` is the signed change in units (negative for use and discards).
+    """
+    __tablename__ = "supply_movements"
+    __table_args__ = (
+        Index("ix_supply_movements_supply_created", "supply_id", "created_at"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False, index=True)
+    supply_id = Column(UUID(as_uuid=True), ForeignKey("supplies.id"), nullable=False)
+    batch_id = Column(UUID(as_uuid=True), ForeignKey("supply_batches.id"), nullable=True)
+    kind = Column(String(20), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    note = Column(Text, nullable=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")

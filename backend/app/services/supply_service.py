@@ -1,0 +1,424 @@
+"""General lab supplies: catalog items, stock on hand, and every stock change.
+
+Supplies are counted in the unit techs use (a box). Receiving can be entered
+in the purchase pack (a case) and is converted here, so stock, low-stock
+amounts and usage are always in one unit.
+
+Stock lives in batches. A supply that tracks expiry keeps one batch per lot,
+expired batches stop counting as stock, and use draws from the batch that
+expires first. Any other supply keeps one batch with no lot. Each change adds
+a ``SupplyMovement`` (for usage history) and an audit entry.
+"""
+from datetime import date, datetime, timezone
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.models import (
+    Lab,
+    Supply,
+    SupplyBatch,
+    SupplyMovement,
+    SupplyMovementKind,
+    User,
+)
+from app.schemas.schemas import (
+    SupplyBatchOut,
+    SupplyCountEntry,
+    SupplyCreate,
+    SupplyDiscard,
+    SupplyMovementOut,
+    SupplyOut,
+    SupplyReceive,
+    SupplyUpdate,
+    SupplyUse,
+)
+from app.services.audit import is_support, log_audit
+
+# Fields a PATCH may not clear, because the stock math depends on them.
+_REQUIRED_FIELDS = ("name", "unit_name", "units_per_package", "tracks_expiry")
+
+
+def supplies_enabled(lab: Lab | None) -> bool:
+    """Supplies are on unless the lab switched them off in Settings."""
+    return not lab or (lab.settings or {}).get("supplies_enabled") is not False
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _is_expired(batch: SupplyBatch, today: date) -> bool:
+    return batch.expiration_date is not None and batch.expiration_date < today
+
+
+def _use_order(batch: SupplyBatch):
+    """Soonest expiry first, undated lots after dated ones, then oldest received."""
+    return (
+        batch.expiration_date is None,
+        batch.expiration_date or date.max,
+        batch.received_at or datetime.min.replace(tzinfo=timezone.utc),
+    )
+
+
+def on_hand(supply: Supply, today: date | None = None) -> int:
+    """Usable units: everything on the shelf that hasn't expired."""
+    today = today or _today()
+    return sum(b.quantity for b in supply.batches if not _is_expired(b, today))
+
+
+def snapshot_supply(supply: Supply) -> dict:
+    """Audit snapshot of a supply, with its usable stock at that moment."""
+    return {
+        "id": str(supply.id),
+        "name": supply.name,
+        "category": supply.category,
+        "vendor": supply.vendor,
+        "catalog_number": supply.catalog_number,
+        "barcode": supply.barcode,
+        "location": supply.location,
+        "unit_name": supply.unit_name,
+        "package_name": supply.package_name,
+        "units_per_package": supply.units_per_package,
+        "low_stock_threshold": supply.low_stock_threshold,
+        "reorder_quantity": supply.reorder_quantity,
+        "tracks_expiry": supply.tracks_expiry,
+        "notes": supply.notes,
+        "is_active": supply.is_active,
+        "on_hand": on_hand(supply),
+    }
+
+
+def _audit(db: Session, user: User, supply: Supply, action: str, before: dict | None, note: str | None = None):
+    log_audit(
+        db,
+        lab_id=supply.lab_id,
+        user_id=user.id,
+        action=action,
+        entity_type="supply",
+        entity_id=supply.id,
+        before_state=before,
+        after_state=snapshot_supply(supply),
+        note=note,
+        is_support_action=is_support(user),
+    )
+
+
+def _move(db: Session, user: User, supply: Supply, batch: SupplyBatch | None,
+          kind: SupplyMovementKind, quantity: int, note: str | None) -> None:
+    db.add(SupplyMovement(
+        lab_id=supply.lab_id,
+        supply_id=supply.id,
+        batch_id=batch.id if batch else None,
+        kind=kind.value,
+        quantity=quantity,
+        note=note,
+        user_id=user.id,
+    ))
+
+
+# ── Reads ──────────────────────────────────────────────────────────────────
+
+
+def get_supply(db: Session, lab_id: UUID, supply_id: UUID) -> Supply:
+    supply = (
+        db.query(Supply)
+        .options(selectinload(Supply.batches))
+        .filter(Supply.id == supply_id, Supply.lab_id == lab_id)
+        .first()
+    )
+    if not supply:
+        raise HTTPException(status_code=404, detail="Supply not found")
+    return supply
+
+
+def _last_counted(db: Session, supply_ids: list[UUID]) -> dict[UUID, datetime]:
+    if not supply_ids:
+        return {}
+    rows = (
+        db.query(SupplyMovement.supply_id, func.max(SupplyMovement.created_at))
+        .filter(
+            SupplyMovement.supply_id.in_(supply_ids),
+            SupplyMovement.kind == SupplyMovementKind.COUNTED.value,
+        )
+        .group_by(SupplyMovement.supply_id)
+        .all()
+    )
+    return dict(rows)
+
+
+def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
+    """Build API rows with stock totals and the batches still on the shelf."""
+    today = _today()
+    counted = _last_counted(db, [s.id for s in supplies])
+    result = []
+    for s in supplies:
+        stocked = sorted((b for b in s.batches if b.quantity > 0), key=_use_order)
+        usable = on_hand(s, today)
+        out = SupplyOut.model_validate(s)
+        out.on_hand = usable
+        out.expired_quantity = sum(b.quantity for b in stocked if _is_expired(b, today))
+        out.is_low = s.low_stock_threshold is not None and usable < s.low_stock_threshold
+        out.last_counted_at = counted.get(s.id)
+        out.batches = [
+            SupplyBatchOut(
+                id=b.id,
+                lot_number=b.lot_number,
+                expiration_date=b.expiration_date,
+                quantity=b.quantity,
+                received_at=b.received_at,
+                is_expired=_is_expired(b, today),
+            )
+            for b in stocked
+        ]
+        result.append(out)
+    return result
+
+
+def list_supplies(db: Session, lab_id: UUID, include_inactive: bool = False) -> list[Supply]:
+    q = db.query(Supply).options(selectinload(Supply.batches)).filter(Supply.lab_id == lab_id)
+    if not include_inactive:
+        q = q.filter(Supply.is_active.is_(True))
+    return q.order_by(func.lower(Supply.name)).all()
+
+
+def list_movements(db: Session, supply: Supply, limit: int) -> list[SupplyMovementOut]:
+    rows = (
+        db.query(SupplyMovement)
+        .options(selectinload(SupplyMovement.user))
+        .filter(SupplyMovement.supply_id == supply.id)
+        .order_by(SupplyMovement.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    lots = {b.id: b.lot_number for b in supply.batches}
+    return [
+        SupplyMovementOut(
+            id=m.id,
+            kind=m.kind,
+            quantity=m.quantity,
+            note=m.note,
+            lot_number=lots.get(m.batch_id),
+            user_name=m.user.full_name if m.user else None,
+            created_at=m.created_at,
+        )
+        for m in rows
+    ]
+
+
+def count_sheet_rows(db: Session, lab_id: UUID) -> list[dict]:
+    """One row per supply (or per lot for expiry-tracked ones), grouped by shelf.
+
+    The sheet lists every active supply, even with nothing on the shelf, so a
+    tech can record stock the system doesn't know about.
+    """
+    today = _today()
+    rows = []
+    for s in list_supplies(db, lab_id):
+        stocked = sorted((b for b in s.batches if b.quantity > 0), key=_use_order)
+        base = {
+            "location": s.location or "No location set",
+            "name": s.name,
+            "catalog_number": s.catalog_number or "",
+            "unit_name": s.unit_name,
+        }
+        if s.tracks_expiry and stocked:
+            for b in stocked:
+                lot = b.lot_number or ""
+                if b.expiration_date:
+                    lot = f"{lot} exp {b.expiration_date.isoformat()}".strip()
+                    if _is_expired(b, today):
+                        lot += " (expired)"
+                rows.append({**base, "lot": lot, "expected": b.quantity})
+        else:
+            rows.append({**base, "lot": "", "expected": sum(b.quantity for b in stocked)})
+    rows.sort(key=lambda r: (r["location"] == "No location set", r["location"].lower(), r["name"].lower()))
+    return rows
+
+
+# ── Catalog changes ────────────────────────────────────────────────────────
+
+
+def create_supply(db: Session, user: User, body: SupplyCreate) -> Supply:
+    supply = Supply(lab_id=user.lab_id, **body.model_dump())
+    db.add(supply)
+    db.flush()
+    _audit(db, user, supply, "supply.created", None)
+    return supply
+
+
+def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -> Supply:
+    changes = body.model_dump(exclude_unset=True)
+    for field in _REQUIRED_FIELDS:
+        if field in changes and changes[field] is None:
+            raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ').capitalize()} can't be blank")
+    if changes.get("tracks_expiry") is False and supply.tracks_expiry:
+        dated = [b for b in supply.batches if b.quantity > 0]
+        if len(dated) > 1:
+            raise HTTPException(
+                status_code=409,
+                detail="This supply has stock in several lots. Use up or discard all but one lot before turning off expiry tracking.",
+            )
+    before = snapshot_supply(supply)
+    for field, value in changes.items():
+        setattr(supply, field, value)
+    _audit(db, user, supply, "supply.updated", before)
+    return supply
+
+
+def set_active(db: Session, user: User, supply: Supply, active: bool) -> Supply:
+    before = snapshot_supply(supply)
+    supply.is_active = active
+    _audit(db, user, supply, "supply.restored" if active else "supply.archived", before)
+    return supply
+
+
+# ── Stock changes ──────────────────────────────────────────────────────────
+
+
+def _require_active(supply: Supply):
+    if not supply.is_active:
+        raise HTTPException(status_code=409, detail="This supply is archived. Restore it first.")
+
+
+def _single_batch(db: Session, supply: Supply) -> SupplyBatch:
+    """The one lot-less batch an untracked supply keeps, created on first need."""
+    for b in supply.batches:
+        if b.lot_number is None and b.expiration_date is None:
+            return b
+    batch = SupplyBatch(lab_id=supply.lab_id, supply_id=supply.id, quantity=0)
+    db.add(batch)
+    supply.batches.append(batch)
+    db.flush()
+    return batch
+
+
+def _get_batch(supply: Supply, batch_id: UUID) -> SupplyBatch:
+    for b in supply.batches:
+        if b.id == batch_id:
+            return b
+    raise HTTPException(status_code=404, detail="Lot not found for this supply")
+
+
+def receive(db: Session, user: User, supply: Supply, body: SupplyReceive) -> Supply:
+    _require_active(supply)
+    units = body.quantity * (supply.units_per_package if body.in_packages else 1)
+    if supply.tracks_expiry:
+        lot = (body.lot_number or "").strip()
+        if not lot:
+            raise HTTPException(status_code=422, detail="Enter the lot number. This supply tracks lots and expiry.")
+        if body.expiration_date is None and not body.no_expiration_date:
+            raise HTTPException(
+                status_code=422,
+                detail="Enter the expiration date, or tick \"No expiry printed\".",
+            )
+        batch = next(
+            (b for b in supply.batches if b.lot_number == lot and b.expiration_date == body.expiration_date),
+            None,
+        )
+        if batch is None:
+            batch = SupplyBatch(
+                lab_id=supply.lab_id, supply_id=supply.id, lot_number=lot,
+                expiration_date=body.expiration_date, quantity=0,
+            )
+            db.add(batch)
+            supply.batches.append(batch)
+            db.flush()
+    else:
+        batch = _single_batch(db, supply)
+    before = snapshot_supply(supply)
+    batch.quantity += units
+    _move(db, user, supply, batch, SupplyMovementKind.RECEIVED, units, body.note)
+    note = body.note
+    if supply.tracks_expiry and body.no_expiration_date:
+        note = "; ".join(filter(None, ["No expiry printed", body.note]))
+    _audit(db, user, supply, "supply.received", before, note)
+    return supply
+
+
+def use(db: Session, user: User, supply: Supply, body: SupplyUse) -> Supply:
+    """Take units off the shelf, soonest-expiring lot first unless one is chosen."""
+    _require_active(supply)
+    today = _today()
+    if body.batch_id:
+        batch = _get_batch(supply, body.batch_id)
+        if _is_expired(batch, today):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Lot {batch.lot_number} expired on {batch.expiration_date.isoformat()}. Discard it instead of using it.",
+            )
+        sources = [batch]
+    else:
+        sources = sorted(
+            (b for b in supply.batches if b.quantity > 0 and not _is_expired(b, today)),
+            key=_use_order,
+        )
+    available = sum(b.quantity for b in sources)
+    if body.quantity > available:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Only {available} on hand. Do a stock count if the shelf has more.",
+        )
+    before = snapshot_supply(supply)
+    remaining = body.quantity
+    for batch in sources:
+        if remaining == 0:
+            break
+        taken = min(batch.quantity, remaining)
+        batch.quantity -= taken
+        remaining -= taken
+        _move(db, user, supply, batch, SupplyMovementKind.USED, -taken, body.note)
+    _audit(db, user, supply, "supply.used", before, body.note)
+    return supply
+
+
+def discard(db: Session, user: User, supply: Supply, body: SupplyDiscard) -> Supply:
+    batch = _get_batch(supply, body.batch_id)
+    quantity = batch.quantity if body.quantity is None else body.quantity
+    if quantity > batch.quantity:
+        raise HTTPException(status_code=409, detail=f"That lot only has {batch.quantity} left")
+    before = snapshot_supply(supply)
+    batch.quantity -= quantity
+    _move(db, user, supply, batch, SupplyMovementKind.DISCARDED, -quantity, body.reason)
+    _audit(db, user, supply, "supply.discarded", before, body.reason)
+    return supply
+
+
+def record_counts(db: Session, user: User, lab_id: UUID, entries: list[SupplyCountEntry], note: str | None) -> list[Supply]:
+    """Apply a shelf count: set each supply (or lot) to what was counted.
+
+    Every entry is recorded, even when the count matches, so the list can show
+    when each item was last counted.
+    """
+    touched: dict[UUID, Supply] = {}
+    befores: dict[UUID, dict] = {}
+    for entry in entries:
+        supply = touched.get(entry.supply_id) or get_supply(db, lab_id, entry.supply_id)
+        _require_active(supply)
+        if supply.id not in befores:
+            befores[supply.id] = snapshot_supply(supply)
+            touched[supply.id] = supply
+        if entry.batch_id:
+            batch = _get_batch(supply, entry.batch_id)
+        elif supply.tracks_expiry:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{supply.name} tracks lots. Count each lot, or receive new lots with their expiry.",
+            )
+        else:
+            batch = _single_batch(db, supply)
+        delta = entry.counted - batch.quantity
+        batch.quantity = entry.counted
+        _move(db, user, supply, batch, SupplyMovementKind.COUNTED, delta, note)
+    for supply_id, supply in touched.items():
+        _audit(db, user, supply, "supply.counted", befores[supply_id], note)
+    return list(touched.values())
+
+
+def delete_lab_supplies(db: Session, lab_id: UUID) -> None:
+    """Hard-delete a lab's supplies. Run before deleting the lab's users, which movements reference."""
+    db.query(SupplyMovement).filter(SupplyMovement.lab_id == lab_id).delete(synchronize_session=False)
+    db.query(SupplyBatch).filter(SupplyBatch.lab_id == lab_id).delete(synchronize_session=False)
+    db.query(Supply).filter(Supply.lab_id == lab_id).delete(synchronize_session=False)
