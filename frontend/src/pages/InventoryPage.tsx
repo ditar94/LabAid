@@ -1125,13 +1125,13 @@ export default function InventoryPage() {
   return (
     <div>
       <div className="page-header">
-        <h1>Inventory</h1>
+        <h1>Reagents</h1>
         <div className="filters">
           <input
             type="search"
             className="inventory-search"
-            placeholder="Search antibodies..."
-            aria-label="Search antibodies"
+            placeholder="Search reagents..."
+            aria-label="Search reagents"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
           />

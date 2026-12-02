@@ -98,7 +98,7 @@ def _html(lab: Lab, expiring_rows: list[str], waiting_rows: list[str]) -> str:
         f"<h2>Daily alerts for {escape(lab.name)}</h2>{sections}"
         f'<p style="text-align:center;margin:32px 0">'
         f'<a href="{settings.APP_URL}/inventory" style="background:#2563eb;color:#fff;padding:12px 28px;'
-        'border-radius:6px;text-decoration:none;font-weight:600">Open Inventory</a></p>'
+        'border-radius:6px;text-decoration:none;font-weight:600">Open Reagents</a></p>'
         '<p style="color:#666;font-size:13px">Each lot is listed once. A lab admin can turn these emails off '
         "or change the expiry warning days in Settings.</p>"
         "</div>"

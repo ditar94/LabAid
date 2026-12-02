@@ -124,7 +124,7 @@ def test_csv_escapes_formulas_and_has_header(client, db, lab, viewer):
     assert res.status_code == 200
     assert "OnHandInventory_AllAntibodies_" in res.headers["content-disposition"]
     text = res.text
-    assert text.startswith("Report,On-Hand Inventory")
+    assert text.startswith("Report,On-Hand Reagents")
     assert "'=HYPERLINK" in text
     assert "Antibody,Lot #,Expiration,Days to Expiry,QC Status,Status,Sealed,Opened,Location" in text
 

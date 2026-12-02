@@ -6,6 +6,8 @@ This is a map of the codebase for engineers new to LabAid. It covers how a reque
 
 LabAid tracks reagent inventory for flow cytometry labs. A lab registers **antibodies** (a target plus a fluorochrome, such as CD45 FITC), receives **lots** of each antibody from a vendor, and tracks each physical **vial** from receipt through opening to depletion. Vials sit in **storage units** (fridges and boxes laid out as grids of cells). Labs can also prepare **cocktails**, which are mixes of several antibodies with their own lots and expiry dates. Every change is written to an immutable **audit log**, which labs rely on for compliance.
 
+In the app, antibodies and IVD kits appear as **Reagents** (route `/inventory`, code names `antibody`/`InventoryPage`) and everything else the lab stocks, such as gloves, tips and buffers, as **Supplies** (`/supplies`). Both sit under an "Inventory" heading in the sidebar. Use these two words in any new UI, email or marketing text rather than "Inventory" for one of them.
+
 LabAid is multi-tenant. Many labs share one deployment and one database, and each lab must only ever see its own data.
 
 ## Repository layout
@@ -94,7 +96,7 @@ A super admin can act inside a customer's lab for support. The JWT then carries 
 
 **Stock counts.** `services/stock_count_service.py` (`routers/stock_count.py`) prints a count sheet of sealed vials per lot per storage unit and applies what was counted: missing vials are marked depleted with a "not found on the shelf" note, extra vials are received into the unit (or temporary storage when it is full), and every counted row writes a `lot.counted` audit entry. A reason is required when any count differs, and the low-stock check runs afterwards.
 
-**Ordering a new reagent.** An order can add a reagent the lab doesn't stock yet (`new_antibody`). It is created through `services/antibody_service.create_antibody`, the same code the Inventory page uses, with the audit note "Added with an order". If that order is rejected or cancelled and the reagent never got a lot, `order_service._archive_unused_new_reagent` archives it.
+**Ordering a new reagent.** An order can add a reagent the lab doesn't stock yet (`new_antibody`). It is created through `services/antibody_service.create_antibody`, the same code the Reagents page (`/inventory`) uses, with the audit note "Added with an order". If that order is rejected or cancelled and the reagent never got a lot, `order_service._archive_unused_new_reagent` archives it.
 
 **Opening and depleting.** `open_vial()` requires the user to select the exact grid cell the vial is in. This guards against picking up the wrong tube. Opening frees the cell and starts the open-vial expiry clock. `deplete_vial()` ends a vial's life. `correct_vial()` lets a supervisor reverse a mistaken open or deplete, and it is audited like any other change.
 

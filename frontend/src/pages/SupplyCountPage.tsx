@@ -74,9 +74,9 @@ export default function SupplyCountPage() {
   if (user?.role === "read_only") {
     return (
       <div>
-        <div className="page-header"><h1>Enter Counts</h1></div>
+        <div className="page-header"><h1>Supply Count</h1></div>
         <p className="page-desc">Read-only users can view supplies but can't record a count. Ask a tech or supervisor to enter it.</p>
-        <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies")}>Back to supplies</button>
+        <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies")}>Back to Supplies</button>
       </div>
     );
   }
@@ -107,9 +107,9 @@ export default function SupplyCountPage() {
   return (
     <div>
       <div className="page-header">
-        <h1>Enter Counts</h1>
+        <h1>Supply Count</h1>
         <div className="filters">
-          <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies")}>Back to supplies</button>
+          <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/supplies")}>Back to Supplies</button>
         </div>
       </div>
       <p className="page-desc">

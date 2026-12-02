@@ -9,7 +9,7 @@ import { useSharedData } from "../context/SharedDataContext";
 import {
   LayoutDashboard,
   ScanLine,
-  Package,
+  TestTubes,
   Boxes,
   Warehouse,
   FlaskConical,
@@ -286,9 +286,10 @@ export default function Layout() {
                 <ScanLine className="nav-icon" />
                 Scan / Search
               </NavLink>
+              <div className="nav-section-label">Inventory</div>
               <NavLink to="/inventory" onClick={handleNavClick} onMouseEnter={prefetchDashboard}>
-                <Package className="nav-icon" />
-                Inventory
+                <TestTubes className="nav-icon" />
+                Reagents
               </NavLink>
               {suppliesEnabled && (
                 <NavLink to="/supplies" onClick={handleNavClick}>

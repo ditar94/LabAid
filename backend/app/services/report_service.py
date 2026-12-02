@@ -816,7 +816,7 @@ def get_cocktail_lot_range(
     return row[0], row[1]
 
 
-# ── On-Hand Inventory ────────────────────────────────────────────────────
+# ── On-Hand Reagents ────────────────────────────────────────────────────
 
 
 def stock_status(lot: Lot, today: date) -> str:

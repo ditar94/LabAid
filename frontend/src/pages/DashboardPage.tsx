@@ -1125,7 +1125,7 @@ export default function DashboardPage() {
       <div className={`dashboard-section-wrapper${selectedCard === "low" ? " open" : ""}`}>
         <div className="dashboard-section-inner">
         <div className="dashboard-section" id="dashboard-section-low">
-          <h2>Low Stock Antibodies</h2>
+          <h2>Low Stock Reagents</h2>
           {lowStock.length === 0 ? (
             <p className="page-desc">No low stock antibodies.</p>
           ) : isMobile ? (

@@ -110,7 +110,7 @@ export default function StockCountPage() {
       <div className="page-header">
         <h1>
           <ClipboardCheck size={22} style={{ marginRight: 8, verticalAlign: -4 }} />
-          Antibody Count
+          Reagent Count
         </h1>
         <div className="filters">
           <button type="button" className="btn-chip btn-chip-secondary" onClick={handlePrint}>
@@ -118,7 +118,7 @@ export default function StockCountPage() {
             Print count sheet
           </button>
           <button type="button" className="btn-chip btn-chip-secondary" onClick={() => navigate("/inventory")}>
-            Back to Inventory
+            Back to Reagents
           </button>
         </div>
       </div>

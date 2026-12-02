@@ -461,7 +461,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
 
     # ── Storage unit: Reagent Fridge 4×4 ──
     fridge = StorageUnit(
-        lab_id=lab_id, name="Reagent Fridge (4°C)",
+        lab_id=lab_id, name="Reagent Fridge",
         rows=4, cols=4, temperature="4°C",
     )
     db.add(fridge)
@@ -497,7 +497,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
 
     # ── IVD kit fridge 3×4: kits are boxed and shelved apart from single antibodies ──
     kit_fridge = StorageUnit(
-        lab_id=lab_id, name="IVD Kit Fridge (4°C)",
+        lab_id=lab_id, name="IVD Kit Fridge",
         rows=3, cols=4, temperature="4°C",
     )
     db.add(kit_fridge)
