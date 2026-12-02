@@ -35,6 +35,7 @@ const ChangePasswordPage = lazy(() => import("./pages/ChangePasswordPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
 const SetPasswordPage = lazy(() => import("./pages/SetPasswordPage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
+const StockCountPage = lazy(() => import("./pages/StockCountPage"));
 const scanSearchImport = () => import("./pages/ScanSearchPage");
 const ScanSearchPage = lazy(scanSearchImport);
 
@@ -127,6 +128,7 @@ function AppRoutes() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/inventory/count" element={<StockCountPage />} />
           <Route path="/receive" element={<Navigate to="/scan-search" replace />} />
           <Route path="/scan" element={<Navigate to="/scan-search" replace />} />
           <Route path="/search" element={<Navigate to="/scan-search" replace />} />
