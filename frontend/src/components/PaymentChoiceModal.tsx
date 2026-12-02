@@ -3,6 +3,7 @@ import { CreditCard, FileText, ArrowLeft, Check } from "lucide-react";
 import { Modal } from "./Modal";
 import { useAuth } from "../context/AuthContext";
 import api from "../api/client";
+import { type BillingInterval, ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
 
 type PlanTier = "standard" | "enterprise";
 type ModalStep = "tier" | "choice" | "invoice-details";
@@ -13,11 +14,10 @@ interface PaymentChoiceModalProps {
   skipTierSelection?: boolean;
 }
 
-const PLAN_INFO: Record<PlanTier, { name: string; price: string; annual: string; features: string[] }> = {
+const PLAN_INFO: Record<PlanTier, { name: string; yearly: number; features: string[] }> = {
   standard: {
     name: "LabAid Standard",
-    price: "$150/mo",
-    annual: "$1,800/year",
+    yearly: STANDARD_YEARLY,
     features: [
       "Barcode scanning on any device",
       "Full vial lifecycle tracking",
@@ -31,8 +31,7 @@ const PLAN_INFO: Record<PlanTier, { name: string; price: string; annual: string;
   },
   enterprise: {
     name: "LabAid Enterprise",
-    price: "$450/mo",
-    annual: "$5,400/year",
+    yearly: ENTERPRISE_YEARLY,
     features: [
       "Everything in Standard",
       "SSO / SAML authentication",
@@ -51,6 +50,8 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<ModalStep>(skipTierSelection ? "choice" : "tier");
   const [planTier, setPlanTier] = useState<PlanTier>("standard");
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>("year");
+  const monthly = billingInterval === "month";
   const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "");
   const [businessName, setBusinessName] = useState(labName || "");
   const [addressLine1, setAddressLine1] = useState("");
@@ -88,6 +89,7 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
         success_url: `${window.location.origin}/billing?billing=success`,
         cancel_url: `${window.location.origin}/billing`,
         plan_tier: skipTierSelection ? undefined : planTier,
+        billing_interval: billingInterval,
       });
       window.location.href = data.url;
     } catch (err: any) {
@@ -121,7 +123,13 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
   };
 
   const selectedPlan = PLAN_INFO[planTier];
-  const enterpriseAvailable = true; // Could gate on a config flag if needed
+  const selectedPrice = monthly ? `${usd(STANDARD_MONTHLY)}/month` : `${usd(selectedPlan.yearly)}/year`;
+
+  // Enterprise is sold yearly only, so choosing monthly falls back to Standard.
+  const chooseInterval = (next: BillingInterval) => {
+    setBillingInterval(next);
+    if (next === "month") setPlanTier("standard");
+  };
 
   return (
     <Modal onClose={onClose} ariaLabel="Choose payment method">
@@ -132,10 +140,30 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
             <p className="text-muted" style={{ margin: "8px 0 20px" }}>
               Select the plan that's right for your lab.
             </p>
+            <div className="view-toggle billing-interval-toggle" role="radiogroup" aria-label="Billing interval">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!monthly}
+                className={`view-toggle-btn${!monthly ? " active" : ""}`}
+                onClick={() => chooseInterval("year")}
+              >
+                Yearly &middot; save {usd(STANDARD_YEARLY_SAVINGS)}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={monthly}
+                className={`view-toggle-btn${monthly ? " active" : ""}`}
+                onClick={() => chooseInterval("month")}
+              >
+                Monthly
+              </button>
+            </div>
             <div className="plan-selector">
               {(["standard", "enterprise"] as PlanTier[]).map((tier) => {
                 const plan = PLAN_INFO[tier];
-                const disabled = tier === "enterprise" && !enterpriseAvailable;
+                const disabled = tier === "enterprise" && monthly;
                 return (
                   <button
                     key={tier}
@@ -145,8 +173,14 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
                     type="button"
                   >
                     <strong>{plan.name}</strong>
-                    <div className="plan-option-price">{plan.price}</div>
-                    <div className="text-muted" style={{ fontSize: "var(--text-sm)" }}>{plan.annual}</div>
+                    <div className="plan-option-price">
+                      {monthly && tier === "standard" ? usd(STANDARD_MONTHLY) : perMonth(plan.yearly)}/mo
+                    </div>
+                    <div className="text-muted" style={{ fontSize: "var(--text-sm)" }}>
+                      {!monthly
+                        ? `${usd(plan.yearly)} billed yearly`
+                        : tier === "standard" ? "Billed monthly, cancel anytime" : "Billed yearly only"}
+                    </div>
                     <ul className="plan-option-features">
                       {plan.features.map((f) => (
                         <li key={f}><Check size={14} /> {f}</li>
@@ -171,7 +205,7 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
             <h2>Choose Payment Method</h2>
             {!skipTierSelection && (
               <p className="text-muted" style={{ margin: "8px 0 4px", fontWeight: 500 }}>
-                {selectedPlan.name} &middot; {selectedPlan.annual}
+                {selectedPlan.name} &middot; {selectedPrice}
               </p>
             )}
             <p className="text-muted" style={{ margin: "8px 0 20px" }}>
@@ -195,13 +229,15 @@ export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelecti
               <button
                 className="payment-option"
                 onClick={() => { setStep("invoice-details"); setError(null); }}
-                disabled={loading !== null || invoiceBlocked}
+                disabled={loading !== null || invoiceBlocked || monthly}
               >
                 <FileText size={28} />
                 <strong>Pay by Invoice</strong>
                 <span className="text-muted">
                   {invoiceBlocked
                     ? "Unavailable — a previous invoice was not paid."
+                    : monthly
+                      ? "Available on yearly billing. Go back to choose yearly."
                     : isTrial
                       ? "Receive a net-30 invoice. Billing starts immediately."
                       : "Receive a net-30 invoice. Pay by card, ACH, or check."}

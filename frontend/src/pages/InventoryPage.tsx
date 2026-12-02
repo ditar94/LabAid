@@ -8,7 +8,10 @@ import { useSharedData } from "../context/SharedDataContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import AntibodyCard from "../components/AntibodyCard";
 import CopyButton from "../components/CopyButton";
-import AntibodyForm, { NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR, EMPTY_AB_FORM } from "../components/AntibodyForm";
+import AntibodyForm, {
+  NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR, EMPTY_AB_FORM,
+} from "../components/AntibodyForm";
+import { kitMarkersFrom, kitMarkersPayload } from "../utils/kitMarkers";
 import ViewToggle from "../components/ViewToggle";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
@@ -600,6 +603,7 @@ export default function InventoryPage() {
           designation: abForm.designation,
           name: abForm.name.trim() || null,
           short_code: isIVD ? (abForm.short_code.trim() || null) : null,
+          components: kitMarkersPayload(abForm),
           color: isIVD ? (abForm.color || null) : null,
           stability_days: abForm.stability_days
             ? parseInt(abForm.stability_days, 10)
@@ -857,6 +861,7 @@ export default function InventoryPage() {
       low_stock_threshold: ab.low_stock_threshold != null ? String(ab.low_stock_threshold) : "",
       approved_low_threshold: ab.approved_low_threshold != null ? String(ab.approved_low_threshold) : "",
       reorder_quantity: ab.reorder_quantity != null ? String(ab.reorder_quantity) : "",
+      components: kitMarkersFrom(ab.components),
     });
     setEditAbId(ab.id);
   };
@@ -903,6 +908,7 @@ export default function InventoryPage() {
         designation: editAbForm.designation,
         name: editAbForm.name.trim() || null,
         short_code: isIVD ? (editAbForm.short_code.trim() || null) : null,
+        components: kitMarkersPayload(editAbForm),
         color: isIVD ? (editAbForm.color || null) : null,
         stability_days: editAbForm.stability_days
           ? parseInt(editAbForm.stability_days, 10)

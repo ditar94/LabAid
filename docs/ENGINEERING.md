@@ -77,7 +77,7 @@ Runs queue rather than cancel each other, so a newer push never interrupts a pro
 
 ## Review checklists
 
-Reviewers work through their own list and report each finding as **blocking** or **suggestion**, with the file, line and a concrete failure scenario.
+Reviewers work through their own list and report each finding as **blocking** or **suggestion**, with the file, line and a concrete failure scenario. The same lists are in `.github/pull_request_template.md`, so every PR description starts with them: the author ticks each item or says why it doesn't apply.
 
 ### Security
 

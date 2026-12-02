@@ -331,6 +331,8 @@ def update_antibody(
                 ordinal=comp.get("ordinal", 0),
             ))
         db.flush()
+        # The before snapshot loaded the old list; reload so the audit entry shows the new markers
+        db.expire(ab, ["components"])
 
     log_audit(
         db,

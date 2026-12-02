@@ -14,12 +14,25 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.models import AuditLog
+from app.models.models import AuditLog, User, UserRole
 
 
 def is_support(user) -> bool:
     """Check if the current action is being performed by an impersonating super admin."""
     return getattr(user, "_is_impersonating", False)
+
+
+def _is_super_admin_outside_own_lab(db: Session, user_id: UUID, lab_id: UUID) -> bool:
+    """Whether ``user_id`` is a super admin acting in a lab that isn't theirs.
+
+    Reads the stored user row. During impersonation the request's user object
+    is detached with the impersonated ``lab_id``, so the row still holds the
+    super admin's real lab. No autoflush, so the lookup can't flush a caller's
+    half-built changes early.
+    """
+    with db.no_autoflush:
+        actor = db.get(User, user_id)
+    return actor is not None and actor.role == UserRole.SUPER_ADMIN and actor.lab_id != lab_id
 
 
 def log_audit(
@@ -38,9 +51,12 @@ def log_audit(
     """Add an audit entry to the session. The caller commits it with its own change.
 
     ``before_state`` and ``after_state`` are snapshot dicts, stored as JSON.
-    Pass ``is_support_action=is_support(user)`` so changes made by an
-    impersonating super admin are marked as support activity.
+    An entry by a super admin in a lab other than their own is always marked
+    as support activity, so a caller that forgets ``is_support_action``
+    can't make a support change look like the lab's own.
     """
+    if not is_support_action:
+        is_support_action = _is_super_admin_outside_own_lab(db, user_id, lab_id)
     entry = AuditLog(
         lab_id=lab_id,
         user_id=user_id,

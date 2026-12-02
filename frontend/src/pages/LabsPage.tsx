@@ -12,6 +12,7 @@ import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { Modal } from "../components/Modal";
 import TableSkeleton from "../components/TableSkeleton";
+import { ENTERPRISE_YEARLY, STANDARD_YEARLY, perMonth, usd } from "../utils/pricing";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
 
@@ -659,9 +660,9 @@ export default function LabsPage() {
                   onClick={() => setSubscribeTier(tier)}
                 >
                   <strong>{tier === "enterprise" ? "Enterprise" : "Standard"}</strong>
-                  <div className="plan-option-price">{tier === "enterprise" ? "$450/mo" : "$150/mo"}</div>
+                  <div className="plan-option-price">{perMonth(tier === "enterprise" ? ENTERPRISE_YEARLY : STANDARD_YEARLY)}/mo</div>
                   <div className="text-muted" style={{ fontSize: "var(--text-sm)" }}>
-                    {tier === "enterprise" ? "$5,400/year" : "$1,800/year"}
+                    {usd(tier === "enterprise" ? ENTERPRISE_YEARLY : STANDARD_YEARLY)}/year
                   </div>
                 </button>
               ))}

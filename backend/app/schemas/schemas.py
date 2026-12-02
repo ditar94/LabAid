@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
@@ -1154,6 +1155,7 @@ class CheckoutRequest(BaseModel):
     success_url: str
     cancel_url: str
     plan_tier: str | None = None
+    billing_interval: Literal["year", "month"] = "year"
 
 
 class CheckoutResponse(BaseModel):
@@ -1182,6 +1184,7 @@ class BillingStatusResponse(BaseModel):
     latest_invoice_status: str | None = None
     cancellation_reason: str | None = None
     plan_tier: str = "standard"
+    billing_interval: str = "year"
 
 
 class UpgradePreviewResponse(BaseModel):

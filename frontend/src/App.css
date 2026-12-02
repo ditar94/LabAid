@@ -2284,6 +2284,20 @@ td.action-btns > * {
 .component-picker-row .btn-icon { flex-shrink: 0; }
 .component-list { display: block; font-size: 0.8em; color: var(--text-muted); margin-top: 2px; }
 
+/* IVD kit markers editor (AntibodyForm) — spans the whole row in the inline create grid */
+.kit-markers { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-xs); margin-bottom: var(--space-sm); }
+.kit-markers-label { font-size: 0.85em; font-weight: 600; }
+.kit-marker-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: var(--space-xs); }
+.kit-marker-row input { min-width: 0; width: 100%; }
+.kit-marker-remove { padding: 0 0.75rem; }
+.kit-markers > .btn-chip { align-self: flex-start; }
+/* A kit lists up to ~10 markers, so let them wrap instead of truncating like the vendor line */
+.inventory-vendor.kit-marker-summary { white-space: normal; overflow: visible; margin-bottom: -2px; }
+.inventory-vendor.kit-marker-summary > span:first-child { white-space: normal; overflow: visible; }
+@media (max-width: 640px) {
+  .kit-marker-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .needs-doc-badge {
   font-size: 0.625rem;
   margin-left: 4px;
@@ -9547,6 +9561,8 @@ textarea:focus-visible {
 /* ── Plan Selector (tier choice) ──────────────────────────────────────── */
 
 .plan-selector { display: flex; gap: 16px; }
+.billing-interval-toggle { margin-bottom: 16px; }
+.billing-interval-toggle .view-toggle-btn { padding: 6px 14px; font-size: var(--text-sm); }
 button.plan-option {
   flex: 1; padding: 20px; border: 2px solid var(--border); border-radius: var(--radius);
   cursor: pointer; text-align: left; background: var(--card-bg); color: var(--text-primary);
