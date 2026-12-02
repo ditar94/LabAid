@@ -112,3 +112,4 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] Tests don't write into the repository or leak state between tests.
 - [ ] Removing any guard the PR adds (lab filter, role check, status check, audit call) makes a test fail.
 - [ ] Coverage stays above the CI floor, and the full suite passes locally and in CI.
+- [ ] If the PR changes a flow the smoke suite covers (`e2e/tests`: signup, inventory, orders, demo, billing), the specs are updated and pass against staging (`BASE_URL=https://labaid-staging.onrender.com npx playwright test` in `e2e/`). They only run after merge, so a stale spec blocks every release.
