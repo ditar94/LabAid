@@ -347,6 +347,23 @@ def render_on_hand_pdf(data: list[dict], lab_name: str,
     )
 
 
+def render_orders_report_pdf(data: list[dict], lab_name: str,
+                             pulled_by: str = "", tz: str | None = None) -> bytes:
+    """Orders report as a flat table, newest request first."""
+    columns = [
+        ("Requested", 20), ("Item", 40), ("Vendor", 26), ("Status", 20), ("Qty", 18),
+        ("PO #", 22), ("Expected", 20), ("Delivered", 20),
+    ]
+    return _render_table(
+        "Orders", lab_name, pulled_by, columns, data,
+        lambda r: [
+            r["requested"], r["item"], r["vendor"], r["status"].title(),
+            f"{r['quantity_received']}/{r['quantity']}", r["po_number"], r["expected"], r["received"],
+        ],
+        tz=tz,
+    )
+
+
 def render_supply_count_sheet_pdf(data: list[dict], lab_name: str,
                                   pulled_by: str = "", tz: str | None = None) -> bytes:
     """Printable shelf count for supplies, grouped by location, with a blank Counted column."""

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Antibody, CocktailLot, CocktailRecipe, Lot } from "../api/types";
+import type { Antibody, CocktailLot, CocktailRecipe, Lot, ReagentOrder, ReagentOrderStatus } from "../api/types";
 import { useAuth } from "../context/AuthContext";
+import { useSharedData } from "../context/SharedDataContext";
 import { useToast } from "../context/ToastContext";
 import MonthPicker, {
   type DateRange,
@@ -18,11 +19,21 @@ import {
   BarChart3,
   FlaskConical,
   Package,
+  ShoppingCart,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
 import { formatAuditAction } from "../utils/format";
+import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, orderStatusHint, orderStatusLabel } from "../utils/orders";
 
-type ReportType = "on-hand" | "lot-activity" | "usage" | "usage-trend" | "cocktail-lots" | "admin-activity" | "audit-trail";
+type ReportType =
+  | "on-hand"
+  | "lot-activity"
+  | "usage"
+  | "usage-trend"
+  | "orders"
+  | "cocktail-lots"
+  | "admin-activity"
+  | "audit-trail";
 
 type ReportRow = Record<string, string | number | null>;
 
@@ -90,6 +101,17 @@ const REPORT_CARDS: {
     dateLabel: "Usage Date",
   },
   {
+    type: "orders",
+    title: "Orders",
+    description:
+      "Every reagent order: who requested and placed it, PO and vendor order numbers, cost, delivery time, lots received and attached documents.",
+    icon: ShoppingCart,
+    formats: ["csv", "pdf"],
+    needsAntibody: true,
+    needsLot: false,
+    dateLabel: "Requested Date",
+  },
+  {
     type: "cocktail-lots",
     title: "Cocktail Lots",
     description:
@@ -141,8 +163,10 @@ const ENTITY_TYPE_OPTIONS = [
 
 export default function ReportsPage() {
   const { user, labSettings } = useAuth();
+  const { selectedLab } = useSharedData();
   const { addToast } = useToast();
   const cocktailsEnabled = labSettings.cocktails_enabled === true;
+  const approvalRequired = labSettings.order_approval_required !== false;
 
   const [activeReport, setActiveReport] = useState<ReportType | null>(null);
 
@@ -154,6 +178,8 @@ export default function ReportsPage() {
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
   const [entityType, setEntityType] = useState("");
   const [actionFilter, setActionFilter] = useState("");
+  const [vendorFilter, setVendorFilter] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState<"" | "open" | ReagentOrderStatus>("");
 
   // Preview state
   const [preview, setPreview] = useState<PreviewData | null>(null);
@@ -197,10 +223,20 @@ export default function ReportsPage() {
     staleTime: 20_000,
   });
 
+  // Shares the Orders page's cache; only the vendor names are used, to fill the vendor filter.
+  const { data: orders = [] } = useQuery({
+    queryKey: ["orders", selectedLab],
+    queryFn: () => api.get<ReagentOrder[]>("/orders/").then((r) => r.data),
+    enabled: !!selectedLab && activeReport === "orders",
+  });
+  const orderVendors = [...new Map(
+    orders.filter((o) => o.vendor).map((o) => [o.vendor!.toLowerCase(), o.vendor!]),
+  ).values()].sort((a, b) => a.localeCompare(b));
+
   // Reset preview when switching reports or changing filters
   useEffect(() => {
     setPreview(null);
-  }, [activeReport, filterAntibody, filterLot, filterRecipe, filterCocktailLot, dateRange, entityType, actionFilter]);
+  }, [activeReport, filterAntibody, filterLot, filterRecipe, filterCocktailLot, dateRange, entityType, actionFilter, vendorFilter, orderStatusFilter]);
 
   const handleCardClick = (type: ReportType) => {
     if (activeReport === type) {
@@ -225,7 +261,7 @@ export default function ReportsPage() {
     if (actionFilter && activeReport === "audit-trail") params.action = actionFilter;
     if (
       filterAntibody &&
-      (activeReport === "on-hand" || activeReport === "lot-activity" || activeReport === "usage" || activeReport === "usage-trend")
+      (activeReport === "on-hand" || activeReport === "lot-activity" || activeReport === "usage" || activeReport === "usage-trend" || activeReport === "orders")
     )
       params.antibody_id = filterAntibody;
     if (
@@ -233,6 +269,8 @@ export default function ReportsPage() {
       (activeReport === "lot-activity" || activeReport === "usage")
     )
       params.lot_id = filterLot;
+    if (vendorFilter && activeReport === "orders") params.vendor = vendorFilter;
+    if (orderStatusFilter && activeReport === "orders") params.status = orderStatusFilter;
     if (filterRecipe && activeReport === "cocktail-lots")
       params.recipe_id = filterRecipe;
     if (filterCocktailLot && activeReport === "cocktail-lots")
@@ -424,6 +462,32 @@ export default function ReportsPage() {
                 onClear={() => setDateRange(null)}
               />
             </label>
+          )}
+          {activeReport === "orders" && (
+            <>
+              <label>
+                <span>Vendor</span>
+                <select value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)}>
+                  <option value="">All vendors</option>
+                  {orderVendors.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Status</span>
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value as typeof orderStatusFilter)}
+                >
+                  <option value="">All statuses</option>
+                  <option value="open">Open (not yet received)</option>
+                  {(Object.keys(ORDER_STATUS_LABEL) as ReagentOrderStatus[]).map((st) => (
+                    <option key={st} value={st}>{orderStatusLabel(st, approvalRequired)}</option>
+                  ))}
+                </select>
+              </label>
+            </>
           )}
           {isAuditTrail && (
             <>
@@ -913,6 +977,60 @@ export default function ReportsPage() {
               </div>
             </div>
           ))}
+        </div>
+      );
+    }
+
+    if (activeReport === "orders") {
+      const dash = (v: ReportRow[string]) => (v === "" || v === null || v === undefined ? "\u2014" : v);
+      return (
+        <div className="report-preview">
+          <h3>{heading}</h3>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Requested</th>
+                  <th>Item</th>
+                  <th>Vendor</th>
+                  <th>Status</th>
+                  <th>Qty</th>
+                  <th>Received</th>
+                  <th>Total</th>
+                  <th>PO #</th>
+                  <th>Ordered</th>
+                  <th>Expected</th>
+                  <th>Delivered</th>
+                  <th>Days</th>
+                  <th>Lots</th>
+                  <th>Docs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r: ReportRow, i: number) => {
+                  const st = String(r.status) as ReagentOrderStatus;
+                  return (
+                    <tr key={i}>
+                      <td style={{ whiteSpace: "nowrap" }}>{r.requested}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{r.item}</td>
+                      <td>{dash(r.vendor)}</td>
+                      <td><span className={`badge ${ORDER_STATUS_BADGE[st] ?? ""}`} title={orderStatusHint(st, approvalRequired)}>{orderStatusLabel(st, approvalRequired)}</span></td>
+                      <td>{r.quantity}</td>
+                      <td>{r.quantity_received}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{r.line_total ? `$${r.line_total}` : "\u2014"}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{dash(r.po_number)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{dash(r.ordered)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{dash(r.expected)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{dash(r.received)}</td>
+                      <td>{dash(r.lead_days)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{dash(r.lots)}</td>
+                      <td>{r.documents || "\u2014"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       );
     }

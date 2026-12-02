@@ -20,6 +20,39 @@ export const ORDER_STATUS_BADGE: Record<ReagentOrderStatus, string> = {
   cancelled: "badge-muted",
 };
 
+/**
+ * The status as people should read it, given whether the lab requires approval.
+ * "Requested" on its own left people unsure whether anything had been bought, so the
+ * two not-yet-bought statuses say so outright.
+ */
+export function orderStatusLabel(status: ReagentOrderStatus, approvalRequired: boolean): string {
+  if (status === "requested") return approvalRequired ? "Awaiting approval" : "Not ordered yet";
+  if (status === "approved") return "Approved, not ordered yet";
+  return ORDER_STATUS_LABEL[status];
+}
+
+/** One sentence on what a status means, shown as a tooltip on its badge. */
+export function orderStatusHint(status: ReagentOrderStatus, approvalRequired: boolean): string {
+  switch (status) {
+    case "requested":
+      return approvalRequired
+        ? "Waiting for a supervisor or lab admin to approve it. Nothing has been bought yet."
+        : "Someone asked for it, but nobody has ordered it from the vendor yet.";
+    case "approved":
+      return "Approved. It still needs to be ordered from the vendor.";
+    case "ordered":
+      return "Ordered from the vendor and on its way.";
+    case "backordered":
+      return "The vendor is out of stock and will ship it later.";
+    case "received":
+      return "Delivered and added to inventory.";
+    case "rejected":
+      return "A supervisor or lab admin turned the request down.";
+    case "cancelled":
+      return "Cancelled before it arrived.";
+  }
+}
+
 const OPEN_STATUSES: ReagentOrderStatus[] = ["requested", "approved", "ordered", "backordered"];
 const RECEIVABLE_STATUSES: ReagentOrderStatus[] = ["approved", "ordered", "backordered"];
 
