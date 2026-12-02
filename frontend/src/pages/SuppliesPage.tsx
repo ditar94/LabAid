@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes } from "lucide-react";
 import api from "../api/client";
@@ -40,7 +40,9 @@ export default function SuppliesPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState<{ supply?: Supply } | null>(null);
   const [importing, setImporting] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  // The Dashboard links to a supply with ?supplyId=, which opens its details.
+  const [detailId, setDetailId] = useState<string | null>(() => searchParams.get("supplyId"));
   const [stockAction, setStockAction] = useState<{ supply: Supply; action: StockAction; batch?: SupplyBatch } | null>(null);
   const [ordering, setOrdering] = useState<Supply | null>(null);
   const [receivingOrder, setReceivingOrder] = useState<ReagentOrder | null>(null);

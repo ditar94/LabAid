@@ -9,6 +9,7 @@ import type {
   CocktailLot,
   AdminDashboardStats,
   ReagentOrder,
+  Supply,
 } from "../api/types";
 import { StorageView } from "../components/storage";
 import type { StorageViewHandle } from "../components/storage";
@@ -42,6 +43,8 @@ import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
+import LowStockSupplies from "../components/LowStockSupplies";
+import { lowSupplies } from "../utils/supplies";
 import { formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 
@@ -99,6 +102,15 @@ export default function DashboardPage() {
     queryFn: () => api.get<Antibody[]>("/antibodies/low-stock", { params: labParams }).then(r => r.data),
     enabled: !!selectedLab,
   });
+
+  // Supplies only exist inside a lab, so a super admin sees them only while impersonating.
+  const suppliesEnabled = labSettings.supplies_enabled !== false && !!user?.lab_id;
+  const { data: supplies = [], isSuccess: suppliesLoaded } = useQuery({
+    queryKey: ["supplies", selectedLab, false],
+    queryFn: () => api.get<Supply[]>("/supplies/", { params: { include_inactive: false } }).then(r => r.data),
+    enabled: !!selectedLab && suppliesEnabled,
+  });
+  const lowSupplyList = useMemo(() => lowSupplies(supplies), [supplies]);
 
   const { data: openOrders = [] } = useQuery({
     queryKey: ["orders", selectedLab, "open"],
@@ -423,7 +435,7 @@ export default function DashboardPage() {
     ...(storageEnabled
       ? [{ key: "temp" as const, label: "Temp Storage", count: tempSummary?.total_vials ?? 0, className: "warn", icon: Thermometer }]
       : []),
-    { key: "low" as const, label: "Low Stock", count: lowStock.length, className: "danger", icon: AlertTriangle },
+    { key: "low" as const, label: "Low Stock", count: lowStock.length + lowSupplyList.length, className: "danger", icon: AlertTriangle },
     { key: "incoming" as const, label: "Incoming Orders", count: incomingOrders(openOrders).length, className: "info", icon: Truck },
     { key: "expiring" as const, label: "Expiring Lots", count: expiringLots.length, className: "warn", icon: CalendarClock },
   ];
@@ -435,12 +447,13 @@ export default function DashboardPage() {
     .find((key) => cards.some((c) => c.key === key && c.count > 0));
   useEffect(() => {
     const loaded = abLoaded && lotsLoaded && lowStockLoaded && tempLoaded
-      && (!isSupervisorPlus || requestsLoaded) && (!cocktailsEnabled || cocktailLotsLoaded);
+      && (!isSupervisorPlus || requestsLoaded) && (!cocktailsEnabled || cocktailLotsLoaded)
+      && (!suppliesEnabled || suppliesLoaded);
     if (!selectedLab || autoOpenedLabRef.current === selectedLab || !loaded) return;
     autoOpenedLabRef.current = selectedLab;
     if (mostUrgentCard) setSelectedCard((current) => current ?? mostUrgentCard);
   }, [selectedLab, abLoaded, lotsLoaded, lowStockLoaded, tempLoaded, requestsLoaded, isSupervisorPlus,
-    cocktailsEnabled, cocktailLotsLoaded, mostUrgentCard]);
+    cocktailsEnabled, cocktailLotsLoaded, suppliesEnabled, suppliesLoaded, mostUrgentCard]);
 
   const navigateToInventory = (antibodyId: string) => {
     const params = new URLSearchParams();
@@ -1205,6 +1218,17 @@ export default function DashboardPage() {
             </table>
           )}
         </div>
+        {suppliesEnabled && (
+          <div className="dashboard-section" id="dashboard-section-low-supplies">
+            <h2>Low Stock Supplies</h2>
+            <LowStockSupplies
+              supplies={lowSupplyList}
+              isMobile={isMobile}
+              approvalRequired={labSettings.order_approval_required !== false}
+              onOpen={(id) => navigate(`/supplies?supplyId=${encodeURIComponent(id)}`)}
+            />
+          </div>
+        )}
         </div>
       </div>
 

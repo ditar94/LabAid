@@ -1,5 +1,5 @@
 /** Small helpers shared by the supplies pages. */
-import type { SupplyBatch } from "../api/types";
+import type { Supply, SupplyBatch } from "../api/types";
 import { formatDate } from "./format";
 
 /** The API's error message, or a fallback. */
@@ -14,4 +14,11 @@ export function batchLabel(b: SupplyBatch): string {
   if (b.expiration_date) parts.push(`exp ${formatDate(b.expiration_date)}`);
   if (b.is_expired) parts.push("expired");
   return parts.join(" · ");
+}
+
+/** Active supplies that are below their reorder level or have run out, emptiest first. */
+export function lowSupplies(supplies: Supply[]): Supply[] {
+  return supplies
+    .filter((s) => s.is_active && (s.is_low || s.on_hand === 0))
+    .sort((a, b) => a.on_hand - b.on_hand || a.name.localeCompare(b.name));
 }
