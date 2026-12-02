@@ -17,6 +17,13 @@ export const DEFAULT_FLUORO_COLOR = "#9ca3af";
 
 // ── Form values type ─────────────────────────────────────────────────────────
 
+/** One antibody inside an IVD kit (e.g. CD3 FITC in a TBNK tube). */
+export interface KitMarker {
+  target: string;
+  fluorochrome: string;
+  clone: string;
+}
+
 export interface AntibodyFormValues {
   designation: Designation | "";  // Empty string = "Select" placeholder
   target: string;
@@ -33,6 +40,8 @@ export interface AntibodyFormValues {
   low_stock_threshold: string;
   approved_low_threshold: string;
   reorder_quantity: string;
+  /** IVD kits only: the antibodies the kit contains, in panel order. */
+  components: KitMarker[];
 }
 
 /** Empty default form values for initializing state */
@@ -52,6 +61,7 @@ export const EMPTY_AB_FORM: AntibodyFormValues = {
   low_stock_threshold: "",
   approved_low_threshold: "",
   reorder_quantity: "",
+  components: [],
 };
 
 // ── Component props ──────────────────────────────────────────────────────────
@@ -106,8 +116,15 @@ export default function AntibodyForm({
   const [touched, setTouched] = useState<Set<string>>(new Set());
 
   // Helper: update a single field
-  const set = (key: keyof AntibodyFormValues, value: string) => {
+  const set = (key: Exclude<keyof AntibodyFormValues, "components">, value: string) => {
     onChange({ ...values, [key]: value });
+  };
+
+  const setMarker = (index: number, key: keyof KitMarker, value: string) => {
+    onChange({
+      ...values,
+      components: values.components.map((m, i) => (i === index ? { ...m, [key]: value } : m)),
+    });
   };
 
   // Helper: mark field as touched
@@ -235,6 +252,61 @@ export default function AntibodyForm({
               />
             )
           )}
+          <div className="kit-markers">
+            <div className="kit-markers-label">
+              Antibodies in this kit
+              <small className="label-optional"> (optional)</small>
+            </div>
+            {values.components.map((m, i) => {
+              // A half-filled row must be finished or removed, so a marker is never saved without its fluorochrome
+              const started = !!(m.target.trim() || m.fluorochrome.trim() || m.clone.trim());
+              return (
+                <div className="kit-marker-row" key={i}>
+                  <input
+                    placeholder="Marker (e.g., CD3)"
+                    aria-label={`Marker ${i + 1}`}
+                    value={m.target}
+                    onChange={(e) => setMarker(i, "target", e.target.value)}
+                    required={started}
+                    maxLength={100}
+                  />
+                  <input
+                    placeholder="Fluorochrome (e.g., FITC)"
+                    aria-label={`Fluorochrome ${i + 1}`}
+                    value={m.fluorochrome}
+                    onChange={(e) => setMarker(i, "fluorochrome", e.target.value)}
+                    required={started}
+                    maxLength={100}
+                  />
+                  <input
+                    placeholder="Clone (optional)"
+                    aria-label={`Clone ${i + 1}`}
+                    value={m.clone}
+                    onChange={(e) => setMarker(i, "clone", e.target.value)}
+                    maxLength={100}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary kit-marker-remove"
+                    aria-label={`Remove marker ${i + 1}`}
+                    onClick={() => onChange({ ...values, components: values.components.filter((_, j) => j !== i) })}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="btn-chip btn-chip-secondary"
+              onClick={() => onChange({
+                ...values,
+                components: [...values.components, { target: "", fluorochrome: "", clone: "" }],
+              })}
+            >
+              + Add marker
+            </button>
+          </div>
         </>
       )}
 
