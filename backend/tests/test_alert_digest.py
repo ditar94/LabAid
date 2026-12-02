@@ -7,6 +7,7 @@ import pytest
 
 from app.core.config import settings
 from app.models.models import Antibody, Lab, Lot, QCStatus, UserRole, Vial, VialStatus
+from app.routers import internal
 from app.services.alert_digest_service import build_alert_digests
 from tests.test_orders import _headers, _make_user
 
@@ -220,8 +221,20 @@ class TestEndpoint:
         assert client.post("/api/internal/alert-digest").status_code == 401
         assert client.post("/api/internal/alert-digest", headers={"Authorization": "Bearer nope"}).status_code == 401
 
+    def test_other_hours_send_nothing(self, client, db, lab, admin_user, monkeypatch):
+        monkeypatch.setattr(settings, "INTERNAL_CRON_SECRET", "s3cret")
+        monkeypatch.setattr(internal, "ALERT_DIGEST_HOUR_UTC", (datetime.now(timezone.utc).hour + 1) % 24)
+        lot = _lot(db, lab, expires_in=200, qc=QCStatus.PENDING)
+
+        res = client.post("/api/internal/alert-digest", headers={"Authorization": "Bearer s3cret"})
+        assert res.status_code == 200
+        assert res.json()["emails"] == 0
+        db.refresh(lot)
+        assert lot.qc_alert_sent_at is None
+
     def test_sends_and_commits(self, client, db, lab, admin_user, monkeypatch):
         monkeypatch.setattr(settings, "INTERNAL_CRON_SECRET", "s3cret")
+        monkeypatch.setattr(internal, "ALERT_DIGEST_HOUR_UTC", datetime.now(timezone.utc).hour)
         sent = []
         monkeypatch.setattr("app.routers.internal.send_order_emails", lambda emails: sent.extend(emails))
         _lot(db, lab, expires_in=200, qc=QCStatus.PENDING)

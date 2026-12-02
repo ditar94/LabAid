@@ -1,6 +1,6 @@
 """Daily alert digest: lots about to expire and lots waiting for QC.
 
-A scheduled job calls ``build_alert_digests`` once a day. Each lab's
+The hourly cron calls ``build_alert_digests`` once a day (its 11:00 UTC run). Each lab's
 supervisors and admins get one email that lists the lots that started
 expiring soon (within the lab's "Expiry warning" days) and the lots that
 arrived and are waiting for QC. Every lot is listed once: the job stamps
@@ -114,8 +114,8 @@ def build_alert_digests(db: Session, today: date | None = None) -> list[OrderEma
     Lots in a skipped lab are not stamped, so they are reported once the lab
     can receive the digest. The caller commits and then sends the emails.
     """
-    today = today or date.today()
     now = datetime.now(timezone.utc)
+    today = today or now.date()
     emails: list[OrderEmail] = []
     labs = db.query(Lab).filter(
         Lab.is_active.is_(True), Lab.deleted_at.is_(None), Lab.is_demo.is_(False),

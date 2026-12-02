@@ -71,14 +71,22 @@ def flag_low_stock_job(request: Request, db: Session = Depends(get_db)):
     return {"emails": len(emails)}
 
 
+# The hourly cron calls alert-digest every hour; only this hour's run sends,
+# so the digest lands in the US morning (6 AM Eastern) without its own billed cron.
+ALERT_DIGEST_HOUR_UTC = 11
+
+
 @router.post("/alert-digest", status_code=200)
 def alert_digest(request: Request, db: Session = Depends(get_db)):
     """Email each lab's supervisors the lots that are expiring soon or waiting for QC.
 
-    Run once a day. Lots are stamped as reported before the emails go out,
-    so a rerun sends nothing new.
+    Sends only during ALERT_DIGEST_HOUR_UTC. Lots are stamped as reported
+    before the emails go out, so a rerun sends nothing new, and a missed day
+    is caught up by the next one.
     """
     _verify_internal_caller(request)
+    if datetime.now(timezone.utc).hour != ALERT_DIGEST_HOUR_UTC:
+        return {"emails": 0, "skipped": "not the digest hour"}
     emails = build_alert_digests(db)
     db.commit()
     send_order_emails(emails)
