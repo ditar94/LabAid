@@ -37,6 +37,7 @@ export default function SuppliesPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [lowOnly, setLowOnly] = useState(false);
+  const [overOnly, setOverOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState<{ supply?: Supply } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -67,13 +68,15 @@ export default function SuppliesPage() {
       if (showArchived ? s.is_active : !s.is_active) return false;
       if (category && s.category !== category) return false;
       if (lowOnly && !(s.is_low || s.on_hand === 0)) return false;
+      if (overOnly && !s.is_over) return false;
       if (!q) return true;
       return [s.name, s.vendor, s.catalog_number, s.location, s.category, s.barcode]
         .some((f) => f?.toLowerCase().includes(q));
     });
-  }, [supplies, search, category, lowOnly, showArchived]);
+  }, [supplies, search, category, lowOnly, overOnly, showArchived]);
 
   const lowCount = supplies.filter((s) => s.is_active && (s.is_low || s.on_hand === 0)).length;
+  const overCount = supplies.filter((s) => s.is_active && s.is_over).length;
   const detail = detailId ? supplies.find((s) => s.id === detailId) ?? null : null;
 
   const takeOne = async (s: Supply) => {
@@ -162,6 +165,16 @@ export default function SuppliesPage() {
         >
           Low or out{lowCount > 0 ? ` (${lowCount})` : ""}
         </button>
+        {(overCount > 0 || overOnly) && (
+          <button
+            type="button"
+            className={`btn-chip ${overOnly ? "btn-chip-primary" : "btn-chip-secondary"}`}
+            aria-pressed={overOnly}
+            onClick={() => setOverOnly(!overOnly)}
+          >
+            Overstocked ({overCount})
+          </button>
+        )}
         {canManage && (
           <button
             type="button"
@@ -202,7 +215,7 @@ export default function SuppliesPage() {
               {[s.category, s.vendor, s.catalog_number && `Cat # ${s.catalog_number}`].filter(Boolean).join(" · ") || " "}
             </div>
             {s.location && <div className="supply-card-meta">{s.location}</div>}
-            <StockSummary count={s.on_hand} unit={s.unit_name} reorderAt={s.low_stock_threshold} />
+            <StockSummary count={s.on_hand} unit={s.unit_name} reorderAt={s.low_stock_threshold} maxAt={s.max_stock} />
             {s.open_order && (
               <span
                 className={`badge ${ORDER_STATUS_BADGE[s.open_order]} supply-card-order`}

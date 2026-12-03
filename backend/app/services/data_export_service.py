@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 # Columns that are internal bookkeeping or secrets, never lab data.
 _HIDDEN_COLUMNS = {
     "lab_id", "file_path", "storage_class",
-    "expiry_alert_sent_at", "qc_alert_sent_at",
+    "expiry_alert_sent_at", "qc_alert_sent_at", "overstock_alert_sent_at",
     "target_normalized", "fluorochrome_normalized", "name_normalized",
     "hashed_password", "invite_token", "invite_token_expires_at",
     "failed_login_attempts", "locked_until", "must_change_password",

@@ -54,6 +54,7 @@ function newReagentPayload(v: AntibodyFormValues): { payload?: Record<string, un
       low_stock_threshold: intOrNull(v.low_stock_threshold),
       approved_low_threshold: intOrNull(v.approved_low_threshold),
       reorder_quantity: intOrNull(v.reorder_quantity),
+      max_stock: intOrNull(v.max_stock),
     },
   };
 }

@@ -24,6 +24,7 @@ import { todayISO } from "../utils/format";
 import { downloadCountSheet } from "../utils/download";
 import { isUsableStockLot } from "../utils/lotActions";
 import { orderStatusHint, orderStatusLabel } from "../utils/orders";
+import { stockStatus } from "../utils/stock";
 
 /** How far an open order has got, so the inventory badge reports the most advanced one. */
 const OPEN_ORDER_PROGRESS: Record<ReagentOrderStatus, number> = {
@@ -126,6 +127,7 @@ export default function InventoryPage() {
   const [designationFilter, setDesignationFilter] = useState<string>("");
   const [searchText, setSearchText] = useState("");
   const [reorderOnly, setReorderOnly] = useState(false);
+  const [overstockOnly, setOverstockOnly] = useState(false);
   const [editAbId, setEditAbId] = useState<string | null>(null);
   const [editAbForm, setEditAbForm] = useState(EMPTY_AB_FORM);
   const [editAbLoading, setEditAbLoading] = useState(false);
@@ -456,12 +458,25 @@ export default function InventoryPage() {
     return map;
   }, [allInventoryRows, lotsByAntibody, usableSealedByAntibody, expiryWarnDays, openOrders, approvalRequired]);
 
+  // Same rule as the card's Overstocked chip and the daily alert email.
+  const overstockedIds = useMemo(
+    () => new Set(
+      allInventoryRows
+        .filter((r) => r.antibody.is_active && stockStatus(
+          usableSealedByAntibody.get(r.antibody.id) ?? 0, r.antibody.low_stock_threshold, r.antibody.max_stock,
+        ) === "over")
+        .map((r) => r.antibody.id),
+    ),
+    [allInventoryRows, usableSealedByAntibody],
+  );
+
   const inventoryRows = useMemo(() => {
     const terms = searchText.toLowerCase().split(/\s+/).filter(Boolean);
     return activeRows.filter((r) => {
       if (reorderOnly && !antibodyBadges.get(r.antibody.id)?.some((b) => b.needsReorder)) {
         return false;
       }
+      if (overstockOnly && !overstockedIds.has(r.antibody.id)) return false;
       if (terms.length === 0) return true;
       const ab = r.antibody;
       const haystack = [ab.name, ab.target, ab.fluorochrome, ab.clone, ab.vendor, ab.catalog_number]
@@ -470,7 +485,7 @@ export default function InventoryPage() {
         .toLowerCase();
       return terms.every((t) => haystack.includes(t));
     });
-  }, [activeRows, antibodyBadges, searchText, reorderOnly]);
+  }, [activeRows, antibodyBadges, searchText, reorderOnly, overstockOnly, overstockedIds]);
 
   useEffect(() => {
     setShowLotForm(false);
@@ -617,6 +632,7 @@ export default function InventoryPage() {
           reorder_quantity: abForm.reorder_quantity
             ? parseInt(abForm.reorder_quantity, 10)
             : null,
+          max_stock: abForm.max_stock ? parseInt(abForm.max_stock, 10) : null,
         },
         { params }
       );
@@ -862,6 +878,7 @@ export default function InventoryPage() {
       low_stock_threshold: ab.low_stock_threshold != null ? String(ab.low_stock_threshold) : "",
       approved_low_threshold: ab.approved_low_threshold != null ? String(ab.approved_low_threshold) : "",
       reorder_quantity: ab.reorder_quantity != null ? String(ab.reorder_quantity) : "",
+      max_stock: ab.max_stock != null ? String(ab.max_stock) : "",
       components: kitMarkersFrom(ab.components),
     });
     setEditAbId(ab.id);
@@ -923,6 +940,7 @@ export default function InventoryPage() {
         reorder_quantity: editAbForm.reorder_quantity
           ? parseInt(editAbForm.reorder_quantity, 10)
           : null,
+        max_stock: editAbForm.max_stock ? parseInt(editAbForm.max_stock, 10) : null,
       });
       setEditAbId(null);
       setMessage("Antibody updated.");
@@ -1078,7 +1096,7 @@ export default function InventoryPage() {
   };
 
   const cardRows = inventoryRows;
-  const hasFilters = !!searchText.trim() || reorderOnly || !!designationFilter;
+  const hasFilters = !!searchText.trim() || reorderOnly || overstockOnly || !!designationFilter;
   const emptyMessage = hasFilters ? "No antibodies match these filters." : "No antibodies yet.";
 
   // Helper to render a single antibody card with dynamic grid positioning
@@ -1166,6 +1184,16 @@ export default function InventoryPage() {
           >
             Needs reorder
           </button>
+          {(overstockedIds.size > 0 || overstockOnly) && (
+            <button
+              type="button"
+              className={`btn-chip ${overstockOnly ? "btn-chip-primary" : "btn-chip-secondary"}`}
+              aria-pressed={overstockOnly}
+              onClick={() => setOverstockOnly(!overstockOnly)}
+            >
+              Overstocked ({overstockedIds.size})
+            </button>
+          )}
           <button
             type="button"
             className="btn-chip btn-chip-secondary"

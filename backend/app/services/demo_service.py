@@ -45,7 +45,9 @@ from app.services.audit import (
     snapshot_lot,
 )
 from app.services.object_storage import object_storage
-from app.services.order_service import delete_lab_orders, pack_size, sealed_stock, supply_reorder_quantity
+from app.services.order_service import (
+    antibody_reorder_quantity, delete_lab_orders, pack_size, sealed_stock, supply_reorder_quantity,
+)
 from app.services import supply_service
 from app.services.supply_service import delete_lab_supplies, pluralize, snapshot_supply
 
@@ -383,6 +385,8 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             "target": "CD45", "fluorochrome": "FITC", "fluoro_color": "#3cb44b",
             "clone": "HI30", "vendor": "Sysmex", "catalog_number": "21-F45-100",
             "stability_days": 90, "low_stock_threshold": 3, "approved_low_threshold": 2,
+            # A new lot arrived while the last one is still full, so CD45 sits over its max.
+            "max_stock": 6,
             "created_offset_days": 0,
             "lots": [
                 {"lot_number": "SX24-02891", "vial_count": 5, "interval_days": 26, "lot_offset_days": 2},
@@ -443,7 +447,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             "designation": Designation.IVD, "name": "Multitest 6-Color TBNK", "short_code": "TBNK",
             "color": "#0ea5e9", "vendor": "BD Biosciences", "catalog_number": "644611",
             "storage": "ivd", "stability_days": None,
-            "low_stock_threshold": 3, "approved_low_threshold": 2, "reorder_quantity": 4,
+            "low_stock_threshold": 3, "approved_low_threshold": 2, "reorder_quantity": 4, "max_stock": 8,
             "created_offset_days": 610,
             "components": [
                 ("CD3", "FITC", "SK7"), ("CD16+CD56", "PE", "B73.1/NCAM16.2"),
@@ -592,6 +596,7 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
             low_stock_threshold=ab_cfg["low_stock_threshold"],
             approved_low_threshold=ab_cfg["approved_low_threshold"],
             reorder_quantity=ab_cfg.get("reorder_quantity"),
+            max_stock=ab_cfg.get("max_stock"),
             target_normalized=_normalized(ab_cfg.get("target")),
             fluorochrome_normalized=_normalized(ab_cfg.get("fluorochrome")),
         )
@@ -1022,7 +1027,7 @@ def _seed_demo_orders(db: Session, lab: Lab, user: User, now: datetime, audit, w
         and (in_stock := sealed_stock(db, ab)) < ab.low_stock_threshold
     ]
     for (ab, in_stock), stage in zip(low, itertools.cycle(_DEMO_OPEN_STAGES)):
-        quantity = ab.reorder_quantity or ab.low_stock_threshold
+        quantity = antibody_reorder_quantity(ab, in_stock)
         flagged_note = f"Flagged for ordering: {in_stock} sealed left, reorder at {ab.low_stock_threshold}"
         if stage == ReagentOrderStatus.REQUESTED:
             requested_at = work_hour(now - timedelta(days=1))
@@ -1070,7 +1075,7 @@ def _seed_demo_supply_orders(db: Session, lab: Lab, user: User, now: datetime, a
         order = ReagentOrder(
             lab_id=lab.id, supply_id=supply.id, units_per_package=pack_size(supply),
             vendor=supply.vendor, catalog_number=supply.catalog_number,
-            quantity=supply_reorder_quantity(supply), requested_by=user.id, created_at=requested_at,
+            quantity=supply_reorder_quantity(supply, in_stock), requested_by=user.id, created_at=requested_at,
             notes=f"Low stock: flagged by LabAid when stock fell to {in_stock} "
                   f"{pluralize(supply.unit_name, in_stock)} (reorder at {supply.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
@@ -1135,6 +1140,12 @@ _DEMO_SUPPLIES = [
 ]
 
 
+# Max stock for a few supplies. The FACS tubes sit over theirs, the way a
+# case bought on a vendor promotion does, so the Supplies tab shows the
+# Overstocked chip.
+_DEMO_MAX_STOCK = {"12 x 75 mm FACS tubes": 24, "200 uL filter tips": 30, "Nitrile gloves, M": 20}
+
+
 def _seed_demo_supplies(db: Session, lab: Lab, user: User, now: datetime, audit, work_hour) -> None:
     """Seed general supplies with weeks of receipts and use, so the Supplies tab has
     real-looking counts, one item running low, and an expired lot to discard."""
@@ -1144,7 +1155,7 @@ def _seed_demo_supplies(db: Session, lab: Lab, user: User, now: datetime, audit,
         supply = Supply(
             lab_id=lab.id, name=name, category=category, vendor=vendor, catalog_number=catalog,
             location=location, unit_name=unit, package_name=pack, units_per_package=per_pack,
-            low_stock_threshold=reorder_at, reorder_quantity=order_qty,
+            low_stock_threshold=reorder_at, reorder_quantity=order_qty, max_stock=_DEMO_MAX_STOCK.get(name),
             tracks_expiry=lots is not None, created_at=start,
         )
         db.add(supply)

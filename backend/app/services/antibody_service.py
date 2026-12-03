@@ -10,6 +10,7 @@ from app.schemas.schemas import AntibodyCreate
 from app.services.audit import is_support, log_audit, snapshot_antibody
 from app.services.barcode_parser import normalize_for_matching, normalize_target
 from app.services.fluorochrome_catalog import normalize_fluorochrome
+from app.services.stock_levels import check_max_stock
 from app.services.vendor_catalog_names import normalize_vendor
 
 DEFAULT_FLUORO_COLOR = "#9ca3af"
@@ -22,6 +23,7 @@ def create_antibody(db: Session, lab_id: UUID, user: User, body: AntibodyCreate,
     with normalized copies for matching across labs, and a fluorochrome the
     lab doesn't have yet is added to its list.
     """
+    check_max_stock(body.low_stock_threshold, body.max_stock)
     target_display = normalize_target(body.target)
     fluoro_display = normalize_fluorochrome(body.fluorochrome)
     vendor_display = normalize_vendor(body.vendor)

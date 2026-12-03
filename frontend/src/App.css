@@ -5472,6 +5472,13 @@ h2 .temp-badge {
   gap: var(--space-sm);
 }
 
+/* A page title's toolbar wraps instead of running off the right edge on tablets and narrow desktops. */
+.page-header .filters {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 .inventory-search {
   width: 220px;
   margin: 0;
@@ -5793,6 +5800,7 @@ h2 .temp-badge {
 /* ── Supplies ─────────────────────────────────────────────────────── */
 
 .supply-filters {
+  flex-wrap: wrap;
   margin-bottom: var(--space-lg);
 }
 
@@ -8040,8 +8048,10 @@ textarea:focus-visible {
     flex-wrap: nowrap;
   }
 
-  .filters {
+  .filters,
+  .page-header .filters {
     flex-wrap: wrap;
+    justify-content: flex-start;
     width: 100%;
   }
 

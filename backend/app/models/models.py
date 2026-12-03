@@ -235,6 +235,8 @@ class Antibody(Base):
     low_stock_threshold = Column(Integer, nullable=True)
     approved_low_threshold = Column(Integer, nullable=True)
     reorder_quantity = Column(Integer, nullable=True)  # vials per automatic order request
+    max_stock = Column(Integer, nullable=True)  # usable sealed vials above this are overstock
+    overstock_alert_sent_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -799,6 +801,8 @@ class Supply(Base):
     units_per_package = Column(Integer, nullable=False, default=1, server_default="1")
     low_stock_threshold = Column(Integer, nullable=True)  # in units
     reorder_quantity = Column(Integer, nullable=True)  # in packages
+    max_stock = Column(Integer, nullable=True)  # in units; more on hand is overstock
+    overstock_alert_sent_at = Column(DateTime(timezone=True), nullable=True)
     tracks_expiry = Column(Boolean, nullable=False, default=False, server_default="false")
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
