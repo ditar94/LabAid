@@ -329,3 +329,52 @@ def test_same_name_uploads_keep_separate_files(client, auth_headers, request, pr
 
     assert first.content == b"first version"
     assert second.content == b"second version"
+
+
+@pytest.mark.parametrize("prefix,owner", [
+    ("/api/documents", "lot"),
+    ("/api/cocktail-documents", "cocktail_lot"),
+])
+def test_browser_type_cannot_make_a_document_a_web_page(client, auth_headers, request, prefix, owner):
+    """A .pdf sent as text/html is stored and served as a PDF, never as HTML."""
+    owner_id = request.getfixturevalue(owner).id
+    res = client.post(
+        f"{prefix}/lots/{owner_id}",
+        files={"file": ("report.pdf", io.BytesIO(b"<script>alert(1)</script>"), "text/html")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["content_type"] == "application/pdf"
+
+    download = client.get(f"{prefix}/{res.json()['id']}", headers=auth_headers)
+    assert download.headers["content-type"].startswith("application/pdf")
+
+
+def test_stored_html_type_is_served_as_a_download(client, auth_headers, lot, db):
+    """Documents saved before this rule with an HTML type are no longer served as HTML."""
+    from app.models.models import LotDocument
+
+    res = client.post(
+        f"/api/documents/lots/{lot.id}",
+        files={"file": ("x.pdf", io.BytesIO(b"<script>alert(1)</script>"), "application/pdf")},
+        headers=auth_headers,
+    )
+    doc = db.get(LotDocument, uuid.UUID(res.json()["id"]))
+    doc.file_name, doc.content_type = "x.html", "text/html"
+    db.commit()
+
+    download = client.get(f"/api/documents/{doc.id}", headers=auth_headers)
+    assert download.headers["content-type"].startswith("application/octet-stream")
+
+
+@pytest.mark.parametrize("file_name,browser_type,expected", [
+    ("scan.PDF", "application/octet-stream", "application/pdf"),
+    ("photo", "image/png", "image/png"),
+    ("photo", "image/svg+xml", "application/octet-stream"),
+    ("page.html", "text/html", "application/octet-stream"),
+    ("notes", "", "application/octet-stream"),
+])
+def test_content_type_comes_from_the_allow_list(file_name, browser_type, expected):
+    from app.routers.documents import _normalize_content_type
+
+    assert _normalize_content_type(file_name, browser_type) == expected

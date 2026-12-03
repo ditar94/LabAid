@@ -9,7 +9,6 @@ document only flags it. The file stays, so a lab admin can restore it.
 import hashlib
 import io
 import logging
-import mimetypes
 import os
 import uuid as uuid_mod
 from uuid import UUID
@@ -55,12 +54,6 @@ ALLOWED_EXTENSIONS = {
     ".csv", ".xlsx", ".xls", ".doc", ".docx",
 }
 
-GENERIC_CONTENT_TYPES = {
-    "",
-    "application/octet-stream",
-    "binary/octet-stream",
-}
-
 EXTENSION_CONTENT_TYPES = {
     ".pdf": "application/pdf",
     ".jpg": "image/jpeg",
@@ -77,20 +70,20 @@ EXTENSION_CONTENT_TYPES = {
 
 
 def _normalize_content_type(file_name: str | None, raw_content_type: str | None) -> str:
-    """Prefer explicit type, but repair generic MIME values using file extension."""
-    content_type = (raw_content_type or "").strip().lower()
-    if content_type and content_type not in GENERIC_CONTENT_TYPES:
-        return content_type
+    """Return the content type to store and serve a document with.
 
+    The type comes from the file extension when it is on the allow list,
+    otherwise from the browser's type only if that is on the allow list,
+    and otherwise is ``application/octet-stream`` (a plain download). The
+    browser's type is never trusted beyond the allow list: a file sent as
+    ``text/html`` or ``image/svg+xml`` would otherwise be served back inline
+    as a web page, running whatever script it holds.
+    """
     ext = os.path.splitext(file_name or "")[1].lower()
     if ext in EXTENSION_CONTENT_TYPES:
         return EXTENSION_CONTENT_TYPES[ext]
-
-    guessed = mimetypes.guess_type(file_name or "")[0]
-    if guessed:
-        return guessed
-
-    if content_type:
+    content_type = (raw_content_type or "").strip().lower()
+    if content_type in ALLOWED_MIME_TYPES:
         return content_type
     return "application/octet-stream"
 
