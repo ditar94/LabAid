@@ -13,6 +13,7 @@ import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 import { Modal } from "../components/Modal";
 import TableSkeleton from "../components/TableSkeleton";
+import { FilterChips } from "../components/ListTools";
 import { ENTERPRISE_YEARLY, STANDARD_YEARLY, perMonth, usd } from "../utils/pricing";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
@@ -79,6 +80,7 @@ export default function LabsPage() {
   const [linkingStripeId, setLinkingStripeId] = useState<string | null>(null);
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sectionFilter, setSectionFilter] = useState("all");
   const { addToast } = useToast();
   const { startImpersonation } = useAuth();
   const navigate = useNavigate();
@@ -363,7 +365,9 @@ export default function LabsPage() {
           { key: "past_due", title: "Past Due", labs: realLabs.filter(l => l.is_active && l.billing_status === "past_due") },
           { key: "cancelled", title: "Cancelled", labs: realLabs.filter(l => l.is_active && l.billing_status === "cancelled") },
           { key: "suspended", title: "Suspended", labs: realLabs.filter(l => !l.is_active) },
-        ].filter(s => s.labs.length > 0);
+        ];
+        const shownSections = sections.filter(s =>
+          s.labs.length > 0 && (sectionFilter === "all" || s.key === sectionFilter));
 
         const renderLabRow = (l: Lab, sectionKey: string) => (
               <tr key={l.id}>
@@ -578,7 +582,26 @@ export default function LabsPage() {
               </tr>
         );
 
-        return sections.map(section => (
+        const chips = (
+          <FilterChips
+            label="Filter labs by billing status"
+            selected={sectionFilter}
+            onSelect={setSectionFilter}
+            chips={[
+              { key: "all", label: "All", count: realLabs.length },
+              ...sections.map(s => ({ key: s.key, label: s.title, count: s.labs.length })),
+            ]}
+          />
+        );
+        if (shownSections.length === 0) {
+          return (
+            <>
+              {chips}
+              <p className="text-muted">No labs match these filters.</p>
+            </>
+          );
+        }
+        return <>{chips}{shownSections.map(section => (
           <div key={section.key} style={{ marginBottom: "var(--space-xl)" }}>
             <h2 style={{ fontSize: "var(--text-base)", marginBottom: "var(--space-sm)" }}>
               {section.title}
@@ -607,7 +630,7 @@ export default function LabsPage() {
             </table>
             </div>
           </div>
-        ));
+        ))}</>;
       })()}
 
       {ssoLab && (

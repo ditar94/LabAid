@@ -1,18 +1,46 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { DemoLab, DemoLead } from "../api/types";
+import type { DemoLab, DemoLead, DemoLeadPage } from "../api/types";
 import { Play, Plus, Send, Copy, Link, UserPlus } from "lucide-react";
 import { formatDateTime } from "../utils/format";
 import { useToast } from "../context/ToastContext";
 import { Modal } from "../components/Modal";
 import ActionMenu from "../components/ActionMenu";
 import type { ActionMenuItem } from "../components/ActionMenu";
+import { FilterChips, ListSearch, Pager } from "../components/ListTools";
 
 type ConfirmAction = {
   type: "reset" | "revoke";
   lab: DemoLab;
 };
+
+const LEAD_PAGE_SIZE = 50;
+
+const LEAD_STATUSES = [
+  { key: "active", label: "Active" },
+  { key: "notified", label: "Notified" },
+  { key: "waitlisted", label: "Waitlisted" },
+  { key: "rerequested", label: "Rerequested" },
+  { key: "completed", label: "Completed" },
+  { key: "claimed", label: "Claimed" },
+];
+
+const LEAD_SORTS = {
+  newest: { label: "Newest first", sort: "created_at", direction: "desc" },
+  oldest: { label: "Oldest first", sort: "created_at", direction: "asc" },
+  recent_login: { label: "Last login", sort: "last_login_at", direction: "desc" },
+  most_logins: { label: "Most logins", sort: "login_count", direction: "desc" },
+  email: { label: "Email A–Z", sort: "email", direction: "asc" },
+} as const;
+
+type LeadSort = keyof typeof LEAD_SORTS;
+
+const LAB_STATUSES = [
+  { key: "in_use", label: "In Use" },
+  { key: "available", label: "Available" },
+  { key: "expired", label: "Expired" },
+];
 
 export default function DemoPage() {
   const queryClient = useQueryClient();
@@ -23,8 +51,14 @@ export default function DemoPage() {
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
   const [extendLabId, setExtendLabId] = useState<string | null>(null);
   const [extendHours, setExtendHours] = useState(24);
-  const [showLeads, setShowLeads] = useState(true);
-  const [leadStatusFilter, setLeadStatusFilter] = useState<string | null>(null);
+  const [tab, setTab] = useState<"leads" | "labs">("leads");
+  const [leadSearch, setLeadSearch] = useState("");
+  const [leadStatus, setLeadStatus] = useState("all");
+  const [includeTests, setIncludeTests] = useState(false);
+  const [leadSort, setLeadSort] = useState<LeadSort>("newest");
+  const [leadOffset, setLeadOffset] = useState(0);
+  const [labSearch, setLabSearch] = useState("");
+  const [labStatus, setLabStatus] = useState("all");
   const [resendLoading, setResendLoading] = useState<string | null>(null);
   const [assignLoading, setAssignLoading] = useState<string | null>(null);
   const [labLinkResult, setLabLinkResult] = useState<{ labId: string; link: string } | null>(null);
@@ -35,21 +69,54 @@ export default function DemoPage() {
     queryFn: () => api.get("/demo/labs").then((r) => r.data),
   });
 
-  const { data: leads = [], isLoading: leadsLoading } = useQuery<DemoLead[]>({
-    queryKey: ["demo-leads"],
-    queryFn: () => api.get("/demo/leads").then((r) => r.data),
+  // Leads grow with every demo request, so the server searches and pages them.
+  const leadParams = {
+    q: leadSearch.trim() || undefined,
+    status: leadStatus === "all" ? undefined : leadStatus,
+    include_tests: includeTests,
+    sort: LEAD_SORTS[leadSort].sort,
+    direction: LEAD_SORTS[leadSort].direction,
+    limit: LEAD_PAGE_SIZE,
+    offset: leadOffset,
+  };
+  const { data: leadPage, isLoading: leadsLoading } = useQuery<DemoLeadPage>({
+    queryKey: ["demo-leads", leadParams],
+    queryFn: () => api.get("/demo/leads", { params: leadParams }).then((r) => r.data),
+    placeholderData: keepPreviousData,
   });
+  const leads = leadPage?.items ?? [];
+  const leadStatusCounts = leadPage?.status_counts ?? {};
+  const leadCount = Object.values(leadStatusCounts).reduce((a, b) => a + b, 0);
+  const leadFiltersOn = !!leadSearch.trim() || leadStatus !== "all" || includeTests;
+
+  // Any change to the filters starts again from the first page.
+  const updateLeadFilter = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setLeadOffset(0);
+  };
+  // Stable so the search box's pause timer isn't restarted by every render.
+  const leadToolsRef = useRef<HTMLDivElement>(null);
+  // The pager sits under the table, so bring the new page's first row into view.
+  const changeLeadPage = (offset: number) => {
+    setLeadOffset(offset);
+    leadToolsRef.current?.scrollIntoView({ block: "start" });
+  };
+  const handleLeadSearch = useCallback((value: string) => {
+    setLeadSearch(value);
+    setLeadOffset(0);
+  }, []);
 
   const hasAvailableLabs = demoLabs.some((l) => l.demo_status === "available");
 
-  const filteredLeads = leadStatusFilter
-    ? leads.filter((l) => l.status === leadStatusFilter)
-    : leads;
-
-  const leadStatusCounts = leads.reduce((acc, l) => {
-    acc[l.status] = (acc[l.status] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
+  const labQuery = labSearch.trim().toLowerCase();
+  const searchedLabs = labQuery
+    ? demoLabs.filter((l) =>
+        l.name.toLowerCase().includes(labQuery) ||
+        (l.demo_assigned_email || "").toLowerCase().includes(labQuery))
+    : demoLabs;
+  const visibleLabs = labStatus === "all"
+    ? searchedLabs
+    : searchedLabs.filter((l) => l.demo_status === labStatus);
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["demo-labs"] });
@@ -236,18 +303,33 @@ export default function DemoPage() {
       <div className="page-header">
         <h1>Demo Management</h1>
         <div className="action-btns">
-          <button
-            className="btn-chip btn-chip-secondary"
-            onClick={() => setShowLeads(!showLeads)}
-          >
-            {showLeads ? "Hide Leads" : "Show Leads"}
-          </button>
           <button className="btn-chip btn-chip-secondary" onClick={handleExpireStale}>
             Expire Stale
           </button>
         </div>
       </div>
 
+      <div className="guide-tabs" role="tablist">
+        <button
+          className={`guide-tab-btn${tab === "leads" ? " active" : ""}`}
+          role="tab"
+          aria-selected={tab === "leads"}
+          onClick={() => setTab("leads")}
+        >
+          Leads{leadPage && !leadFiltersOn ? ` (${leadCount})` : ""}
+        </button>
+        <button
+          className={`guide-tab-btn${tab === "labs" ? " active" : ""}`}
+          role="tab"
+          aria-selected={tab === "labs"}
+          onClick={() => setTab("labs")}
+        >
+          Demo Labs ({demoLabs.length})
+        </button>
+      </div>
+
+      {tab === "labs" && (
+      <>
       {/* Provision form */}
       <div className="inline-form">
         <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -268,6 +350,29 @@ export default function DemoPage() {
         </button>
       </div>
 
+      {demoLabs.length > 0 && (
+        <div className="list-tools">
+          <ListSearch
+            value={labSearch}
+            onChange={setLabSearch}
+            placeholder="Search lab or email..."
+            label="Search demo labs"
+          />
+          <FilterChips
+            label="Filter demo labs by status"
+            selected={labStatus}
+            onSelect={setLabStatus}
+            chips={[
+              { key: "all", label: "All", count: searchedLabs.length },
+              ...LAB_STATUSES.map((st) => ({
+                ...st,
+                count: searchedLabs.filter((l) => l.demo_status === st.key).length,
+              })),
+            ]}
+          />
+        </div>
+      )}
+
       {/* Demo Labs table */}
       {isLoading ? (
         <p className="text-muted">Loading...</p>
@@ -286,7 +391,7 @@ export default function DemoPage() {
               </tr>
             </thead>
             <tbody>
-              {demoLabs.map((lab) => (
+              {visibleLabs.map((lab) => (
                 <tr key={lab.id}>
                   <td>{lab.name}</td>
                   <td>{statusBadge(lab.demo_status)}</td>
@@ -331,10 +436,10 @@ export default function DemoPage() {
                   </td>
                 </tr>
               ))}
-              {demoLabs.length === 0 && (
+              {visibleLabs.length === 0 && (
                 <tr>
                   <td colSpan={7} className="text-muted" style={{ textAlign: "center", padding: "var(--space-xl)" }}>
-                    No demo labs provisioned yet.
+                    {demoLabs.length === 0 ? "No demo labs provisioned yet." : "No demo labs match these filters."}
                   </td>
                 </tr>
               )}
@@ -342,32 +447,49 @@ export default function DemoPage() {
           </table>
         </div>
       )}
+      </>
+      )}
 
       {/* Leads table */}
-      {showLeads && (
+      {tab === "leads" && (
         <>
-          <h2 style={{ marginTop: "var(--space-xl)" }}>Demo Leads</h2>
-          {!leadsLoading && leads.length > 0 && (
-            <div className="action-btns" style={{ marginBottom: "var(--space-sm)", flexWrap: "wrap" }}>
-              <button
-                className={`btn-chip ${!leadStatusFilter ? "btn-chip-primary" : "btn-chip-secondary"}`}
-                onClick={() => setLeadStatusFilter(null)}
-              >
-                All ({leads.length})
-              </button>
-              {["active", "notified", "waitlisted", "rerequested", "completed", "claimed"].map((s) =>
-                (leadStatusCounts[s] || 0) > 0 ? (
-                  <button
-                    key={s}
-                    className={`btn-chip ${leadStatusFilter === s ? "btn-chip-primary" : "btn-chip-secondary"}`}
-                    onClick={() => setLeadStatusFilter(leadStatusFilter === s ? null : s)}
-                  >
-                    {s.charAt(0).toUpperCase() + s.slice(1)} ({leadStatusCounts[s]})
-                  </button>
-                ) : null
-              )}
-            </div>
-          )}
+          <div className="list-tools" ref={leadToolsRef}>
+            <ListSearch
+              value={leadSearch}
+              onChange={handleLeadSearch}
+              placeholder="Search email or source..."
+              label="Search leads"
+              delayMs={300}
+            />
+            <select
+              aria-label="Sort leads"
+              value={leadSort}
+              onChange={(e) => updateLeadFilter(setLeadSort)(e.target.value as LeadSort)}
+            >
+              {Object.entries(LEAD_SORTS).map(([key, o]) => (
+                <option key={key} value={key}>{o.label}</option>
+              ))}
+            </select>
+            {(leadPage?.test_count ?? 0) > 0 && (
+              <label className="list-tools-toggle">
+                <input
+                  type="checkbox"
+                  checked={includeTests}
+                  onChange={(e) => updateLeadFilter(setIncludeTests)(e.target.checked)}
+                />
+                Show test requests ({leadPage?.test_count})
+              </label>
+            )}
+          </div>
+          <FilterChips
+            label="Filter leads by status"
+            selected={leadStatus}
+            onSelect={updateLeadFilter(setLeadStatus)}
+            chips={[
+              { key: "all", label: "All", count: leadCount },
+              ...LEAD_STATUSES.map((st) => ({ ...st, count: leadStatusCounts[st.key] || 0 })),
+            ]}
+          />
           {leadsLoading ? (
             <p className="text-muted">Loading...</p>
           ) : (
@@ -385,7 +507,7 @@ export default function DemoPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredLeads.map((lead) => (
+                  {leads.map((lead) => (
                     <tr key={lead.id}>
                       <td>{lead.email}</td>
                       <td>{leadStatusBadge(lead)}</td>
@@ -419,16 +541,24 @@ export default function DemoPage() {
                       </td>
                     </tr>
                   ))}
-                  {filteredLeads.length === 0 && (
+                  {leads.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-muted" style={{ textAlign: "center", padding: "var(--space-xl)" }}>
-                        No leads yet.
+                        {leadFiltersOn ? "No leads match these filters." : "No leads yet."}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+          )}
+          {leadPage && (
+            <Pager
+              offset={leadOffset}
+              pageSize={LEAD_PAGE_SIZE}
+              total={leadPage.total}
+              onChange={changeLeadPage}
+            />
           )}
         </>
       )}

@@ -1348,6 +1348,16 @@ class DemoLeadOut(BaseModel):
         from_attributes = True
 
 
+class DemoLeadPage(BaseModel):
+    items: list[DemoLeadOut]
+    total: int
+    status_counts: dict[str, int]
+    test_count: int
+
+    class Config:
+        from_attributes = True
+
+
 class DemoExtendRequest(BaseModel):
     hours: int = 24
 
