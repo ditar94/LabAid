@@ -283,25 +283,25 @@ export default function Layout() {
             <div>
               <span className="user-name">{user?.full_name}</span>
               <span className="user-role">{user?.role.replaceAll("_", " ")}</span>
-              {!isSuperAdmin && labName && myLabs.length < 2 && (
+              {!isSuperAdmin && labName && (
                 <span className="user-lab-name">{labName}</span>
               )}
             </div>
           </div>
           {!isSuperAdmin && myLabs.length > 1 && (
-            <label className="lab-switcher">
-              <span className="lab-switcher-label">Lab</span>
-              <select
-                value={myLabs.find((l) => l.is_current)?.lab_id ?? ""}
-                title={myLabs.find((l) => l.is_current)?.lab_name}
-                onChange={(e) => handleSwitchLab(e.target.value)}
-                disabled={switchingLab}
-              >
-                {myLabs.map((l) => (
-                  <option key={l.lab_id} value={l.lab_id}>{l.lab_name}</option>
-                ))}
-              </select>
-            </label>
+            // The current lab is shown in full above, so this only lists the others.
+            <select
+              className="lab-switcher"
+              aria-label="Switch lab"
+              value=""
+              onChange={(e) => e.target.value && handleSwitchLab(e.target.value)}
+              disabled={switchingLab}
+            >
+              <option value="">{switchingLab ? "Switching…" : "Switch lab…"}</option>
+              {myLabs.filter((l) => !l.is_current).map((l) => (
+                <option key={l.lab_id} value={l.lab_id}>{l.lab_name}</option>
+              ))}
+            </select>
           )}
         </div>
         {isImpersonating && (

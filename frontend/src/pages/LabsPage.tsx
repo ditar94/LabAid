@@ -304,7 +304,7 @@ export default function LabsPage() {
             aria-label="Search labs"
             style={{ minWidth: 200 }}
           />
-          <button className="btn-chip" onClick={() => setShowOrgForm(!showOrgForm)}>
+          <button className="btn-chip btn-chip-secondary" onClick={() => setShowOrgForm(!showOrgForm)}>
             {showOrgForm ? "Cancel" : "+ New Organization"}
           </button>
           <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(!showForm)}>

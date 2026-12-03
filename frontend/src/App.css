@@ -1315,23 +1315,11 @@ input.input-error {
   margin-top: 1px;
 }
 
-/* Lab switcher for people with seats in several labs */
+/* Lab switcher for people with seats in several labs. Light control on the
+   dark sidebar: Safari ignores a dark background on a native select, so a
+   light one reads the same in every browser. */
 .lab-switcher {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   margin-top: var(--space-md);
-}
-
-.lab-switcher-label {
-  font-size: var(--text-xs);
-  color: var(--neutral-400);
-  font-weight: 500;
-}
-
-/* Light control on the dark sidebar: Safari ignores a dark background on a
-   native select, so a light one reads the same in every browser. */
-.lab-switcher select {
   width: 100%;
   min-width: 0;
   font-size: var(--text-sm);
