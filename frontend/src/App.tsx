@@ -60,6 +60,7 @@ const StoragePage = lazyPage(() => import("./pages/StoragePage"));
 const AuditPage = lazyPage(() => import("./pages/AuditPage"));
 const UsersPage = lazyPage(() => import("./pages/UsersPage"));
 const LabsPage = lazyPage(() => import("./pages/LabsPage"));
+const OrganizationPage = lazyPage(() => import("./pages/OrganizationPage"));
 const FluorochromesPage = lazyPage(() => import("./pages/FluorochromesPage"));
 const TicketsPage = lazyPage(() => import("./pages/TicketsPage"));
 const SettingsPage = lazyPage(() => import("./pages/SettingsPage"));
@@ -157,6 +158,7 @@ function AppRoutes() {
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/labs" element={<LabsPage />} />
+          <Route path="/all-labs" element={<OrganizationPage />} />
           <Route path="/demos" element={<DemoPage />} />
           <Route path="/fluorochromes" element={<FluorochromesPage />} />
           <Route path="/tickets" element={<TicketsPage />} />
