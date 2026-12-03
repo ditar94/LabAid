@@ -4803,6 +4803,8 @@ h2 .temp-badge {
 
 .form-row .form-group {
   flex: 1;
+  /* Safari won't shrink a flex item below its input's intrinsic width, which pushed the second field past the modal. */
+  min-width: 0;
 }
 
 .register-actions {
@@ -9081,6 +9083,75 @@ textarea:focus-visible {
   font-size: 0.85rem;
   color: var(--text-muted);
   margin-bottom: 12px;
+}
+
+/* ── Spend report preview ── */
+.spend-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.spend-total-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.spend-total-label {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.spend-unpriced {
+  background: var(--warning-50);
+  border: 1px solid var(--warning-100);
+  color: var(--warning-700);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  margin-bottom: 12px;
+}
+
+.spend-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.spend-group {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.spend-group td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.spend-amount {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.spend-bar {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--primary-400);
+}
+
+[data-theme="dark"] .spend-unpriced {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: var(--warning-500);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
