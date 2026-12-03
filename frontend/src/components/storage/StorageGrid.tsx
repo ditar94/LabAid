@@ -173,10 +173,15 @@ export default function StorageGrid({
     // grows without changing which cell it belongs to: place it again.
     const resize = new ResizeObserver(place);
     if (popoutRef.current) resize.observe(popoutRef.current);
+    // An opened vial's cell scales up over a short transition; placed from its
+    // mid-transition size, the card would sit a little off depending on timing.
+    const cellEl = gridRef.current?.querySelector(`[data-cell-id="${popoutCellId}"]`);
+    cellEl?.addEventListener("transitionend", place);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
       resize.disconnect();
+      cellEl?.removeEventListener("transitionend", place);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };

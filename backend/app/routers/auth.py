@@ -628,6 +628,11 @@ def update_user_role(
     if target.id == current_user.id:
         raise HTTPException(status_code=403, detail="Cannot change your own role")
 
+    # Same rule as update_user: otherwise a lab admin could demote a fellow
+    # admin and then deactivate them, which update_user refuses directly.
+    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
+        raise HTTPException(status_code=403, detail="Cannot change the role of a user with equal or higher role")
+
     # Can't assign a role above your own
     if _ROLE_RANK.get(body.role, 0) > _ROLE_RANK[current_user.role]:
         raise HTTPException(status_code=403, detail="Cannot assign a role higher than your own")

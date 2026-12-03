@@ -40,3 +40,21 @@ BASE_URL=https://labaid-staging.onrender.com npx playwright test
 ```
 
 `npm run typecheck` type-checks the suite; pull-request CI runs it so a broken test is caught before merge.
+
+## Visual regression (`visual/`)
+
+A separate suite, run on every PR to `beta` by `.github/workflows/visual.yml`, that compares how LabAid *looks* on the base branch and on the PR. `visual/run.sh <base checkout> <pr checkout>` seeds one lab (`visual/seed_visual_lab.py`: the demo data plus one user per role), copies the database so both builds show identical rows, starts both builds, records reference screenshots from the base, and compares the PR against them.
+
+It photographs every screen for every role at rest, and the popups and dialogs people open most (`visual/screens.spec.ts`). It covers four setups: bench desktop in Chromium and in Safari, iPad Safari and iPhone Safari. Any changed pixel fails the check. The report (artifact `visual-report`) shows expected, actual and diff for each one. When the changes are intended, the reviewer adds the `visual-change-reviewed` label.
+
+To run it locally you need Postgres with a user that can create databases, the backend's Python dependencies, and Chromium and WebKit for Playwright:
+
+```bash
+git worktree add ../labaid-base origin/beta
+VISUAL_PG=postgresql://user:pass@localhost:5432 PYTHON=.venv/bin/python e2e/visual/run.sh ../labaid-base .
+npx --prefix e2e playwright show-report e2e/visual-work/report
+```
+
+Before the comparison, `run.sh` runs `visual/roles.spec.ts` against the PR build: it signs in as each role and checks which menu items and buttons show on every screen (a tech has no Approve button, a lab admin gets no controls on a fellow admin's row). A failure there fails the check outright. Add a row to it for any button only some roles may use.
+
+When you add a screen or a popup, add it to `screens.spec.ts`. The first run after that reports it as new, which the reviewer approves like any other change.

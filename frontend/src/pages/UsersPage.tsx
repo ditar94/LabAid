@@ -19,6 +19,15 @@ const ROLE_LABEL: Record<string, string> = {
   read_only: "Read Only",
 };
 
+/** Same order as _ROLE_RANK in the API's auth router. */
+const ROLE_RANK: Record<string, number> = {
+  read_only: 0,
+  tech: 1,
+  supervisor: 2,
+  lab_admin: 3,
+  super_admin: 4,
+};
+
 /** Supervisors can see the user list and admins can manage it; techs get a plain notice. */
 export default function UsersPage() {
   const { user } = useAuth();
@@ -155,6 +164,9 @@ function UsersContent() {
   }
 
   const canManage = currentUser?.role === "super_admin" || currentUser?.role === "lab_admin";
+  // The API refuses edits to a user of equal or higher rank (a lab admin
+  // can't demote or deactivate a fellow admin), so don't offer them.
+  const outranks = (u: User) => (ROLE_RANK[currentUser?.role ?? ""] ?? 0) > (ROLE_RANK[u.role] ?? 0);
   const [showInactive, setShowInactive] = useState(false);
 
   const { activeUsers, inactiveUsers } = useMemo(() => {
@@ -332,7 +344,7 @@ function UsersContent() {
           </thead>
           <tbody>
             {activeUsers.map((u) => {
-              const canEdit = canManage && u.id !== currentUser?.id && u.role !== "super_admin";
+              const canEdit = canManage && u.id !== currentUser?.id && outranks(u);
               return (
               <tr key={u.id}>
                 <td data-label="Name">
@@ -442,7 +454,7 @@ function UsersContent() {
                 </thead>
                 <tbody>
                   {inactiveUsers.map((u) => {
-                    const canEdit = canManage && u.id !== currentUser?.id && u.role !== "super_admin";
+                    const canEdit = canManage && u.id !== currentUser?.id && outranks(u);
                     return (
                     <tr key={u.id} className="row-inactive">
                       <td>{u.full_name}</td>

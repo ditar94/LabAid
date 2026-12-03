@@ -10,3 +10,8 @@ node_modules/
 
 # Local document uploads (dev fallback when object storage is off)
 backend/uploads/
+visual-work/
+visual-results/
+visual-report/
+visual-baseline/
+.visual-auth/
