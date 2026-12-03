@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>LabAid — Flow Cytometry Inventory Management</title>
-  <meta name="description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta name="description" content="Reagent and supply inventory for flow cytometry core facilities, clinical labs and pharma. QC documents on every lot, a history for every vial, and an audit trail no one can edit." />
   <link rel="canonical" href="https://labaid.io/" />
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="LabAid" />
   <meta property="og:title" content="LabAid — Flow Cytometry Inventory Management" />
-  <meta property="og:description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta property="og:description" content="Reagent and supply inventory for flow cytometry core facilities, clinical labs and pharma. QC documents on every lot, a history for every vial, and an audit trail no one can edit." />
   <meta property="og:url" content="https://labaid.io/" />
   <meta property="og:image" content="https://labaid.io/og-image.png" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="LabAid — Flow Cytometry Inventory Management" />
-  <meta name="twitter:description" content="Track reagents and lab supplies from receiving to depletion. Barcode scanning, expiration tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs." />
+  <meta name="twitter:description" content="Reagent and supply inventory for flow cytometry core facilities, clinical labs and pharma. QC documents on every lot, a history for every vial, and an audit trail no one can edit." />
   <meta name="twitter:image" content="https://labaid.io/og-image.png" />
   <!-- Structured Data -->
   <script type="application/ld+json">
@@ -32,7 +32,7 @@
     "description": "Flow cytometry inventory management software. Track reagents and lab supplies from receiving to depletion with barcode scanning, ordering, expiration tracking, storage mapping, and complete audit trails.",
     "offers": {
       "@type": "Offer",
-      "price": "350",
+      "price": "249",
       "priceCurrency": "USD",
       "priceValidUntil": "2027-12-31",
       "availability": "https://schema.org/InStock"
@@ -407,6 +407,90 @@
     .hero-to-features {
       height: 120px;
       background: linear-gradient(to bottom, var(--navy-900), var(--light-bg));
+    }
+
+    /* ===== WHAT A SPREADSHEET CAN'T DO ===== */
+    .compare {
+      padding: var(--section-pad) 0 0;
+      background: var(--light-bg);
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+    }
+    @media (max-width: 1024px) {
+      .compare-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 768px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+    .compare-card {
+      background: var(--white);
+      border-radius: 20px;
+      padding: 2rem;
+      border: 1px solid var(--slate-200);
+    }
+    .compare-card h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--navy-700);
+      margin-bottom: 1rem;
+      letter-spacing: -0.01em;
+    }
+    .compare-card p {
+      font-size: 0.92rem;
+      line-height: 1.6;
+    }
+    .compare-card p span {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 0.25rem;
+    }
+    .compare-sheet {
+      color: var(--slate-500);
+      padding-bottom: 0.9rem;
+      margin-bottom: 0.9rem;
+      border-bottom: 1px dashed var(--slate-200);
+    }
+    .compare-sheet span { color: var(--slate-400); }
+    .compare-labaid { color: var(--navy-700); }
+    .compare-labaid span { color: var(--indigo-500); }
+    .trust-strip {
+      margin-top: 2.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      background: var(--white);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 20px;
+      padding: 1.5rem 2rem;
+    }
+    .trust-strip svg {
+      flex-shrink: 0;
+      width: 44px;
+      height: 44px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(99, 102, 241, 0.08);
+      color: var(--indigo-500);
+    }
+    .trust-strip strong {
+      display: block;
+      font-size: 1.05rem;
+      color: var(--navy-700);
+      margin-bottom: 0.2rem;
+    }
+    .trust-strip span {
+      font-size: 0.92rem;
+      color: var(--slate-500);
+      line-height: 1.6;
+    }
+    @media (max-width: 768px) {
+      .trust-strip { flex-direction: column; align-items: flex-start; padding: 1.5rem; }
     }
 
     /* ===== FEATURES ===== */
@@ -957,8 +1041,8 @@
     <div class="orb orb-3" aria-hidden="true"></div>
 
     <div class="hero-content">
-      <h1>Inventory Management,<br><span>Simplified</span></h1>
-      <p class="hero-sub">Track reagents and lab supplies from receiving to depletion. Barcode scanning, lot &amp; QC tracking, ordering, storage mapping, and complete audit trails — built for flow cytometry labs.</p>
+      <h1>The inventory record<br><span>a spreadsheet can't&nbsp;keep</span></h1>
+      <p class="hero-sub">Reagent and supply inventory for flow cytometry core facilities, clinical labs and pharma. Every lot keeps its QC documents, every vial keeps who opened it and when, and every change lands in an audit trail no one can edit.</p>
       <div class="hero-actions">
         <a href="/signup" class="btn-outline">Start Free Trial</a>
         <a href="/pricing" class="btn-outline">View Pricing</a>
@@ -986,13 +1070,65 @@
 
   <div class="hero-to-features" aria-hidden="true"></div>
 
+  <!-- WHAT A SPREADSHEET CAN'T DO -->
+  <section class="compare">
+    <div class="section-container">
+      <div class="section-header reveal">
+        <span class="section-label">Why not a spreadsheet?</span>
+        <h2>What Excel can't do for your lab</h2>
+        <p>A shared sheet can list what's in the freezer. It can't show what happened to each lot, who touched it, or the paperwork behind it.</p>
+      </div>
+      <div class="compare-grid">
+        <div class="compare-card reveal reveal-d1">
+          <h3>QC documents stay with the lot</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>Certificates sit in a shared drive folder, if someone saved them.</p>
+          <p class="compare-labaid"><span>In LabAid</span>Upload the certificate to the lot it belongs to. Turn on one setting and a lot can't be approved for use until its QC document is there.</p>
+        </div>
+        <div class="compare-card reveal reveal-d2">
+          <h3>Every vial has a history</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>One count per row, overwritten each time someone updates it.</p>
+          <p class="compare-labaid"><span>In LabAid</span>Each vial is recorded when it arrives, when it was opened and by whom, and when it ran out. Opened vials can get their own after-opening expiry date.</p>
+        </div>
+        <div class="compare-card reveal reveal-d3">
+          <h3>An audit trail no one can edit</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>Anyone can change a cell, and nothing records why.</p>
+          <p class="compare-labaid"><span>In LabAid</span>Every change is logged with who made it, when, and the values before and after. Entries can't be edited or deleted.</p>
+        </div>
+        <div class="compare-card reveal reveal-d1">
+          <h3>Alerts that don't wait for someone to look</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>Conditional formatting only helps if someone opens the file.</p>
+          <p class="compare-labaid"><span>In LabAid</span>Each morning, supervisors get one email listing the lots that just entered your expiry window and the lots still waiting for QC.</p>
+        </div>
+        <div class="compare-card reveal reveal-d2">
+          <h3>Low stock becomes an order</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>Someone has to notice the count is low, then remember to order.</p>
+          <p class="compare-labaid"><span>In LabAid</span>When a reagent or supply drops below its reorder level, an order request appears on the Orders page. Receiving the delivery adds the new lot and vials to stock, and the packing slip is kept with the order.</p>
+        </div>
+        <div class="compare-card reveal reveal-d3">
+          <h3>Inspection-ready in minutes</h3>
+          <p class="compare-sheet"><span>In a spreadsheet</span>Before an inspection, you assemble printouts and certificates by hand.</p>
+          <p class="compare-labaid"><span>In LabAid</span>Pull a lot activity report as one PDF with its QC documents attached, or export the full audit trail for any date range.</p>
+        </div>
+      </div>
+      <div class="trust-strip reveal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>
+        </svg>
+        <div>
+          <strong>Your data is yours. Download everything, including documents, anytime.</strong>
+          <span>One click in Settings gives lab admins a zip of every record as spreadsheets, plus every QC certificate, packing slip and other file you uploaded, in folders by lot and order.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- FEATURES -->
   <section class="features">
     <div class="section-container">
       <div class="section-header reveal">
         <span class="section-label">Features</span>
-        <h2>Everything you've ever wanted</h2>
-        <p>Purpose-built for flow cytometry workflows. No bloat, no workarounds.</p>
+        <h2>Everything else your lab tracks</h2>
+        <p>Antibodies, IVD kits, cocktails and supplies, from the box arriving to the last vial used.</p>
       </div>
 
       <div class="features-grid">
