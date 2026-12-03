@@ -156,6 +156,19 @@ export default function SettingsPage() {
 
       <div className="setting-row">
         <div className="setting-label">
+          <div className="setting-title">Monthly spend email</div>
+          <div className="setting-desc">At the start of each month, email lab admins what the lab spent on orders the month before, by vendor and category.</div>
+        </div>
+        <ToggleSwitch
+          checked={labSettings.monthly_spend_email ?? true}
+          onChange={() => updateSetting({
+            monthly_spend_email: !(labSettings.monthly_spend_email ?? true),
+          })}
+        />
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
           <div className="setting-title">Storage tracking</div>
           <div className="setting-desc">Track physical storage locations with grids and containers</div>
         </div>

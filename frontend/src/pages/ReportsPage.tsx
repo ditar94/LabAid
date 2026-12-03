@@ -20,6 +20,7 @@ import {
   FlaskConical,
   Package,
   ShoppingCart,
+  DollarSign,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
 import { antibodyLabel, formatAuditAction } from "../utils/format";
@@ -31,16 +32,44 @@ type ReportType =
   | "usage"
   | "usage-trend"
   | "orders"
+  | "spend"
   | "cocktail-lots"
   | "admin-activity"
   | "audit-trail";
 
 type ReportRow = Record<string, string | number | null>;
 
+interface SpendGroup {
+  name: string;
+  total: string;
+  orders: number;
+  unpriced: number;
+}
+
+interface SpendSummary {
+  total: string;
+  orders: number;
+  unpriced: number;
+  by_month: SpendGroup[];
+  by_vendor: SpendGroup[];
+  by_category: SpendGroup[];
+}
+
 interface PreviewData {
   rows: ReportRow[];
   total?: number;
+  /** Only the spend report sends totals alongside its rows. */
+  summary?: SpendSummary;
 }
+
+const money = (amount: string | number) =>
+  Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+// "2026-11" -> "Nov 2026". Built from parts so the month never shifts with the viewer's time zone.
+const monthName = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
 
 const REPORT_CARDS: {
   type: ReportType;
@@ -110,6 +139,17 @@ const REPORT_CARDS: {
     needsAntibody: true,
     needsLot: false,
     dateLabel: "Requested Date",
+  },
+  {
+    type: "spend",
+    title: "Spend",
+    description:
+      "What the lab spent on orders, by month, vendor and category (reagents and each supply category), from the price on each placed order.",
+    icon: DollarSign,
+    formats: ["csv", "pdf"],
+    needsAntibody: false,
+    needsLot: false,
+    dateLabel: "Order Date",
   },
   {
     type: "cocktail-lots",
@@ -283,7 +323,7 @@ export default function ReportsPage() {
     setPreviewLoading(true);
     try {
       const res = await api.get(`/reports/${activeReport}/preview`, {
-        params: buildParams(),
+        params: { ...buildParams(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       });
       setPreview(res.data);
     } catch (err: any) {
@@ -1028,6 +1068,90 @@ export default function ReportsPage() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeReport === "spend" && preview.summary) {
+      const s = preview.summary;
+      const maxMonth = Math.max(...s.by_month.map((g) => Number(g.total)), 0);
+      const groupTable = (label: string, groups: SpendGroup[], bars = false) => (
+        <div className="spend-group">
+          <table>
+            <thead>
+              <tr>
+                <th>{label}</th>
+                <th className="spend-amount">Spend</th>
+                <th className="spend-amount">Orders</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <tr key={g.name}>
+                  <td>
+                    {bars ? monthName(g.name) : g.name}
+                    {bars && maxMonth > 0 && (
+                      <span className="spend-bar" style={{ width: `${(Number(g.total) / maxMonth) * 100}%` }} />
+                    )}
+                  </td>
+                  <td className="spend-amount">{g.unpriced === g.orders ? "No price" : money(g.total)}</td>
+                  <td className="spend-amount" title={g.unpriced ? `${g.unpriced} without a price` : undefined}>
+                    {g.orders}{g.unpriced ? "*" : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      return (
+        <div className="report-preview">
+          <div className="spend-total">
+            <span className="spend-total-value">{money(s.total)}</span>
+            <span className="spend-total-label">spent on {s.orders} placed order{s.orders !== 1 ? "s" : ""}</span>
+          </div>
+          {s.unpriced > 0 && (
+            <p className="spend-unpriced">
+              * {s.unpriced} order{s.unpriced !== 1 ? "s have" : " has"} no price, so the total leaves {s.unpriced !== 1 ? "them" : "it"} out.
+              Add the price when you mark an order as ordered; new orders for the same item reuse it.
+            </p>
+          )}
+          <div className="spend-groups">
+            {groupTable("Month", s.by_month, true)}
+            {groupTable("Vendor", s.by_vendor)}
+            {groupTable("Category", s.by_category)}
+          </div>
+          <h3>{heading}</h3>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ordered</th>
+                  <th>Item</th>
+                  <th>Vendor</th>
+                  <th>Category</th>
+                  <th>Qty</th>
+                  <th>Unit price</th>
+                  <th>Total</th>
+                  <th>PO #</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r: ReportRow, i: number) => (
+                  <tr key={i}>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.ordered}</td>
+                    <td>{r.item}</td>
+                    <td>{r.vendor || "\u2014"}</td>
+                    <td>{r.category}</td>
+                    <td>{r.quantity}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.unit_price ? money(String(r.unit_price)) : "\u2014"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.total ? money(String(r.total)) : "No price"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.po_number || "\u2014"}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -39,6 +39,7 @@ export default function OrderActionModal({ order, kind, onClose }: { order: Reag
   const [poNumber, setPoNumber] = useState(order.po_number ?? "");
   const [vendorOrderNumber, setVendorOrderNumber] = useState(order.vendor_order_number ?? "");
   const [expectedDate, setExpectedDate] = useState(order.expected_date ?? "");
+  const [unitPrice, setUnitPrice] = useState(order.unit_price ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -54,6 +55,7 @@ export default function OrderActionModal({ order, kind, onClose }: { order: Reag
           po_number: poNumber.trim() || null,
           vendor_order_number: vendorOrderNumber.trim() || null,
           expected_date: expectedDate || null,
+          unit_price: unitPrice.trim() || null,
         });
       } else if (kind === "backorder") {
         await api.post(`/orders/${order.id}/backorder`, { expected_date: expectedDate || null });
@@ -92,6 +94,12 @@ export default function OrderActionModal({ order, kind, onClose }: { order: Reag
                 <label htmlFor="order-vendor-no">Vendor order #</label>
                 <input id="order-vendor-no" value={vendorOrderNumber} onChange={(e) => setVendorOrderNumber(e.target.value)} />
               </div>
+            </div>
+          )}
+          {kind === "order" && (
+            <div className="form-group">
+              <label htmlFor="order-unit-price">Unit price</label>
+              <input id="order-unit-price" type="number" min={0} step="0.01" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder="From the quote or cart" />
             </div>
           )}
           {(kind === "order" || kind === "backorder") && (

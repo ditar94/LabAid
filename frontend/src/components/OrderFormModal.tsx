@@ -323,7 +323,7 @@ export default function OrderFormModal({ order, antibody, supply, suggestedQuant
             </div>
             <div className="form-group">
               <label htmlFor="order-price">Unit price</label>
-              <input id="order-price" type="number" min={0} step="0.01" value={form.unit_price} onChange={(e) => set("unit_price")(e.target.value)} placeholder="Optional" />
+              <input id="order-price" type="number" min={0} step="0.01" value={form.unit_price} onChange={(e) => set("unit_price")(e.target.value)} placeholder={order ? "Optional" : "Blank uses the last price paid"} />
             </div>
           </div>
           <div className="form-group">

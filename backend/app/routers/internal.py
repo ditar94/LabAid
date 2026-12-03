@@ -13,6 +13,7 @@ from app.routers.demo import _run_expire_stale
 from app.services.alert_digest_service import build_alert_digests
 from app.services.order_email import send_order_emails
 from app.services.order_service import flag_low_stock_all_labs
+from app.services.spend_report_service import build_monthly_spend_emails
 
 logger = logging.getLogger("labaid")
 
@@ -91,6 +92,29 @@ def alert_digest(request: Request, db: Session = Depends(get_db)):
     db.commit()
     send_order_emails(emails)
     logger.info("Alert digest: %d emails", len(emails))
+    return {"emails": len(emails)}
+
+
+# A missed run (deploy, outage) still sends last month's report later in the
+# first week; after that it waits for next month rather than arrive stale.
+SPEND_EMAIL_LAST_DAY = 7
+
+
+@router.post("/monthly-spend-email", status_code=200)
+def monthly_spend_email(request: Request, db: Session = Depends(get_db)):
+    """Email each lab's admins what the lab spent on orders last month.
+
+    Runs in the digest hour during the first week of the month. Each lab
+    records the month it was sent, so reruns send nothing new.
+    """
+    _verify_internal_caller(request)
+    now = datetime.now(timezone.utc)
+    if now.hour != ALERT_DIGEST_HOUR_UTC or now.day > SPEND_EMAIL_LAST_DAY:
+        return {"emails": 0, "skipped": "not the send window"}
+    emails = build_monthly_spend_emails(db, now.date())
+    db.commit()
+    send_order_emails(emails)
+    logger.info("Monthly spend email: %d emails", len(emails))
     return {"emails": len(emails)}
 
 

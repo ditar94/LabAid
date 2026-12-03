@@ -272,6 +272,25 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
     return out
 
 
+def last_unit_price(db: Session, lab_id: UUID, *, antibody_id: UUID | None = None, supply_id: UUID | None = None):
+    """The price on the item's most recent priced order, or None.
+
+    New orders start from it so the spend report has a price without anyone
+    typing it again; reagent prices rarely change between orders, and whoever
+    places the order can correct it.
+    """
+    if not antibody_id and not supply_id:
+        return None
+    q = db.query(ReagentOrder.unit_price).filter(
+        ReagentOrder.lab_id == lab_id,
+        ReagentOrder.unit_price.isnot(None),
+        ReagentOrder.status.notin_((ReagentOrderStatus.REJECTED, ReagentOrderStatus.CANCELLED)),
+    )
+    q = q.filter(ReagentOrder.antibody_id == antibody_id) if antibody_id else q.filter(ReagentOrder.supply_id == supply_id)
+    row = q.order_by(ReagentOrder.created_at.desc()).first()
+    return row.unit_price if row else None
+
+
 def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOrder:
     """Request an order, approve it when the lab or the user's role allows, and record it as placed if asked.
 
@@ -312,7 +331,9 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
         vendor=vendor,
         catalog_number=catalog_number,
         quantity=body.quantity,
-        unit_price=body.unit_price,
+        unit_price=body.unit_price if body.unit_price is not None else last_unit_price(
+            db, user.lab_id, antibody_id=antibody_id, supply_id=supply.id if supply else None,
+        ),
         cost_center=body.cost_center,
         notes=body.notes,
         status=ReagentOrderStatus.REQUESTED,
@@ -398,8 +419,11 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
     return order
 
 
-def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date):
+def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date, unit_price=None):
     before = snapshot_reagent_order(order)
+    # The buyer sees the price on the quote or cart when placing, so it can be confirmed in the same step.
+    if unit_price is not None:
+        order.unit_price = unit_price
     order.status = ReagentOrderStatus.ORDERED
     if not order.ordered_at:
         order.ordered_by = user.id
@@ -426,7 +450,7 @@ def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrder
         if not is_approver(user):
             raise HTTPException(status_code=403, detail="This request needs approval first")
         _approve(db, user, order)
-    _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date)
+    _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date, body.unit_price)
     return order
 
 
@@ -901,6 +925,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
             vendor=ab.vendor,
             catalog_number=ab.catalog_number,
             quantity=ab.reorder_quantity or ab.low_stock_threshold,
+            unit_price=last_unit_price(db, lab.id, antibody_id=ab.id),
             notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder at {ab.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,
@@ -1007,6 +1032,7 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
             vendor=supply.vendor,
             catalog_number=supply.catalog_number,
             quantity=quantity,
+            unit_price=last_unit_price(db, lab.id, supply_id=supply.id),
             notes=f"Low stock: flagged by LabAid when stock fell to {in_stock} {unit} (reorder at {supply.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,

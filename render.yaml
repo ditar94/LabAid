@@ -106,10 +106,11 @@ services:
     # Expire finished demos (and email waitlisted visitors), repair any lab
     # whose billing status drifted from Stripe because a webhook was missed,
     # request orders for stock that fell low because a lot expired, and (in
-    # the 11:00 UTC run only) email the daily expiry and QC alert digest.
+    # the 11:00 UTC run only) email the daily expiry and QC alert digest and,
+    # in the first week of a month, last month's spend report to lab admins.
     schedule: "15 * * * *"
     buildCommand: "true"
-    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions flag-low-stock alert-digest
+    startCommand: python backend/scripts/run_internal_job.py demo-expire reconcile-subscriptions flag-low-stock alert-digest monthly-spend-email
     envVars:
       - key: BACKEND_HOSTPORT
         fromService:
