@@ -285,6 +285,27 @@ def billed_site_count(db: Session, payer: Lab) -> int:
     return db.query(Lab).filter(Lab.billed_with_lab_id == payer.id, Lab.deleted_at.is_(None)).count()
 
 
+def refuse_deleting_a_paying_lab(db: Session, lab: Lab) -> None:
+    """Stop a lab that pays for sister sites from being deleted.
+
+    Its subscription is the one the sites run on, so deleting it would lock
+    every site. The sites are removed or moved first.
+    """
+    if billed_site_count(db, lab) > 0:
+        raise HTTPException(
+            status_code=409,
+            detail="This lab pays for other sites. Remove or move your other sites first.",
+        )
+
+
+def sync_sites_plan_tier(db: Session, payer: Lab) -> None:
+    """Give the paying lab's sites its plan, so plan checks inside a site match what is paid for."""
+    sites = db.query(Lab).filter(Lab.billed_with_lab_id == payer.id, Lab.deleted_at.is_(None))
+    for site in sites:
+        if site.plan_tier != payer.plan_tier:
+            site.plan_tier = payer.plan_tier
+
+
 def add_sister_lab(db: Session, current_lab: Lab, name: str, actor: User) -> Lab:
     """Create a new site in the same organization, with ``actor`` as its lab admin.
 

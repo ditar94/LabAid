@@ -651,6 +651,7 @@ def billing_invoice(
         lab.cancellation_reason = None
         if body.plan_tier:
             lab.plan_tier = body.plan_tier
+            lab_seat_service.sync_sites_plan_tier(db, lab)
         _, period_end = _get_item_period(sub)
         if period_end:
             lab.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)
@@ -1197,6 +1198,8 @@ def confirm_deletion(
     if not lab.deletion_requested_at:
         raise HTTPException(status_code=400, detail="No pending deletion request for this lab")
 
+    lab_seat_service.refuse_deleting_a_paying_lab(db, lab)
+
     lab_name = lab.name
     admin_emails = _collect_admin_emails(db, lab.id)
 
@@ -1236,6 +1239,8 @@ def force_delete_lab(
             status_code=400,
             detail="Only cancelled labs can be deleted. Cancel the subscription first.",
         )
+
+    lab_seat_service.refuse_deleting_a_paying_lab(db, lab)
 
     lab_name = lab.name
     admin_emails = _collect_admin_emails(db, lab.id)

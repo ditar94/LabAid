@@ -108,3 +108,10 @@ def test_new_subscription_lines_include_sites(stripe):
     assert stripe_service.site_line_items(0, YEARLY) == []
     assert stripe_service.site_line_items(2, YEARLY) == [{"price": SITE_YEARLY, "quantity": 2}]
     assert stripe_service.site_line_items(1, MONTHLY) == [{"price": SITE_MONTHLY, "quantity": 1}]
+
+
+def test_billing_metrics_reads_the_plan_not_the_site_item(stripe):
+    from app.services.billing_metrics_service import _price
+
+    sub = _sub([(SITE_YEARLY, 2), (YEARLY, 1)])
+    assert _price(sub)["id"] == YEARLY

@@ -257,3 +257,41 @@ def test_deleting_a_site_takes_it_off_the_bill(client, db, lab, auth_headers, sy
     res = client.post("/api/labs/confirm-deletion", headers=_headers(seat))
     assert res.status_code == 200, res.text
     assert synced[-1] == (lab.id, 0)
+
+
+# ── The paying lab ───────────────────────────────────────────────────────────
+
+
+def test_paying_lab_with_sites_cannot_be_deleted(client, db, lab, admin_user, auth_headers, synced):
+    from datetime import datetime, timezone
+
+    _add(client, auth_headers)
+    lab.deletion_requested_at = datetime.now(timezone.utc)
+    db.commit()
+    res = client.post("/api/labs/confirm-deletion", headers=auth_headers)
+    assert res.status_code == 409
+    assert "other sites" in res.json()["detail"]
+    db.refresh(lab)
+    assert lab.deleted_at is None
+
+
+def test_super_admin_cannot_delete_a_paying_lab_with_sites(client, db, lab, auth_headers, synced, super_token):
+    _add(client, auth_headers)
+    lab.billing_status = "cancelled"
+    db.commit()
+    res = client.delete(f"/api/labs/{lab.id}", headers={"Authorization": f"Bearer {super_token}"})
+    assert res.status_code == 409
+    db.refresh(lab)
+    assert lab.deleted_at is None
+
+
+def test_sites_follow_the_paying_labs_plan_upgrade(client, db, lab, auth_headers, synced, monkeypatch):
+    from app.core.config import settings
+    from app.routers import stripe_webhook
+
+    monkeypatch.setattr(settings, "STRIPE_ENTERPRISE_PRICE_ID", "price_enterprise")
+    site_id = uuid.UUID(_add(client, auth_headers).json()["lab_id"])
+    stripe_webhook._sync_plan_tier(db, lab, {"price_id": "price_enterprise"})
+    db.commit()
+    assert lab.plan_tier == "enterprise"
+    assert db.get(Lab, site_id).plan_tier == "enterprise"

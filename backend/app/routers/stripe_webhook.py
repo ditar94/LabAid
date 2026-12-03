@@ -21,6 +21,7 @@ from app.core.database import get_db
 from app.middleware.auth import require_role
 from app.core.cache import suspension_cache
 from app.models.models import BillingStatus, Lab, StripeEvent, User, UserRole
+from app.services import lab_seat_service
 from app.services.audit import log_audit
 from app.services.stripe_service import (
     apply_subscription_status, get_stripe_client, invoice_footer,
@@ -392,6 +393,7 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
     if new_tier != lab.plan_tier:
         old_tier = lab.plan_tier
         lab.plan_tier = new_tier
+        lab_seat_service.sync_sites_plan_tier(db, lab)
         lab_admin = db.query(User).filter(
             User.lab_id == lab.id,
             User.role.in_([UserRole.LAB_ADMIN, UserRole.SUPER_ADMIN]),
