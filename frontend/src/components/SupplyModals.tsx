@@ -42,6 +42,7 @@ export function SupplyFormModal({ supply, categories, locations, onClose }: {
     units_per_package: String(supply?.units_per_package ?? 1),
     low_stock_threshold: supply?.low_stock_threshold != null ? String(supply.low_stock_threshold) : "",
     reorder_quantity: supply?.reorder_quantity != null ? String(supply.reorder_quantity) : "",
+    max_stock: supply?.max_stock != null ? String(supply.max_stock) : "",
     tracks_expiry: supply?.tracks_expiry ?? false,
     notes: supply?.notes ?? "",
   });
@@ -67,6 +68,7 @@ export function SupplyFormModal({ supply, categories, locations, onClose }: {
       units_per_package: hasPackage ? Math.max(1, intOrNull(v.units_per_package) ?? 1) : 1,
       low_stock_threshold: intOrNull(v.low_stock_threshold),
       reorder_quantity: intOrNull(v.reorder_quantity),
+      max_stock: intOrNull(v.max_stock),
       tracks_expiry: v.tracks_expiry,
       notes: textOrNull(v.notes),
     };
@@ -151,8 +153,15 @@ export function SupplyFormModal({ supply, categories, locations, onClose }: {
                 <label htmlFor="supply-order-qty">Order quantity ({pluralize(hasPackage ? v.package_name.trim() : unit, 2)})</label>
                 <input id="supply-order-qty" type="number" min={1} value={v.reorder_quantity} onChange={(e) => set("reorder_quantity", e.target.value)} placeholder="Optional" />
               </div>
+              <div className="form-group">
+                <label htmlFor="supply-max">Max stock ({pluralize(unit, 2)})</label>
+                <input id="supply-max" type="number" min={1} value={v.max_stock} onChange={(e) => set("max_stock", e.target.value)} placeholder="Optional" />
+              </div>
             </div>
-            <p className="field-hint">When stock drops below the reorder level, the item shows as Low.</p>
+            <p className="field-hint">
+              Below the reorder level the item shows as Low and is flagged for ordering. Above the max it shows as
+              Overstocked and is listed in the daily alert email. With no order quantity, LabAid orders enough to fill back up to the max.
+            </p>
           </fieldset>
 
           <label className="supply-form-check">
@@ -366,7 +375,7 @@ export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction,
         <p className="page-desc">
           {[supply.category, supply.vendor, supply.catalog_number && `Cat # ${supply.catalog_number}`, supply.location].filter(Boolean).join(" · ") || "No details yet"}
         </p>
-        <StockSummary count={supply.on_hand} unit={supply.unit_name} reorderAt={supply.low_stock_threshold} detail={packs} />
+        <StockSummary count={supply.on_hand} unit={supply.unit_name} reorderAt={supply.low_stock_threshold} maxAt={supply.max_stock} detail={packs} />
         {supply.package_name && supply.units_per_package > 1 && (
           <p className="field-hint">Ordered by the {supply.package_name} ({supply.units_per_package} {pluralize(supply.unit_name, supply.units_per_package)} each){supply.reorder_quantity ? `, ${supply.reorder_quantity} at a time` : ""}.</p>
         )}

@@ -1,4 +1,4 @@
-import { STOCK_STATUS_BADGE, STOCK_STATUS_LABEL, pluralize, stockStatus } from "../utils/stock";
+import { STOCK_STATUS_BADGE, STOCK_STATUS_LABEL, pluralize, stockLevelsText, stockStatus } from "../utils/stock";
 
 interface StockSummaryProps {
   /** Usable units in stock. */
@@ -7,18 +7,20 @@ interface StockSummaryProps {
   unit: string;
   /** Reorder level in the same unit; null when the lab hasn't set one. */
   reorderAt: number | null | undefined;
+  /** Max stock in the same unit; null when the lab hasn't set one. */
+  maxAt?: number | null;
   /** Optional extra line, e.g. "2 cases + 3 boxes". */
   detail?: string | null;
 }
 
 /**
- * Stock at a glance: a big count with its unit, the reorder level in small
- * type underneath, and an OK / Low / Out chip. Used on antibody and supply
+ * Stock at a glance: a big count with its unit, the reorder level and max in
+ * small type underneath, and an OK / Low / Out / Overstocked chip. Used on antibody and supply
  * cards so both read the same way.
  */
-export default function StockSummary({ count, unit, reorderAt, detail }: StockSummaryProps) {
-  const status = stockStatus(count, reorderAt);
-  const showChip = reorderAt != null || status === "out";
+export default function StockSummary({ count, unit, reorderAt, maxAt, detail }: StockSummaryProps) {
+  const status = stockStatus(count, reorderAt, maxAt);
+  const showChip = reorderAt != null || maxAt != null || status === "out";
   return (
     <div className="stock-summary" data-status={status}>
       <div>
@@ -27,7 +29,7 @@ export default function StockSummary({ count, unit, reorderAt, detail }: StockSu
           <span className="stock-summary-unit">{pluralize(unit, count)} in stock</span>
         </div>
         <div className="stock-summary-sub">
-          {reorderAt != null ? `Reorder at ${reorderAt}` : "No reorder level set"}
+          {stockLevelsText(reorderAt, maxAt)}
           {detail ? ` · ${detail}` : ""}
         </div>
       </div>

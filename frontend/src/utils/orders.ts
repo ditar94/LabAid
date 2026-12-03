@@ -89,10 +89,18 @@ export function formatDay(value: string | null | undefined): string {
   return new Date(value + "T00:00:00").toLocaleDateString();
 }
 
-/** Vials needed to bring sealed stock back up to the reorder point, at least one. */
-export function suggestedOrderQuantity(reorderPoint: number | null | undefined, inStock: number): number {
-  if (reorderPoint == null) return 1;
-  return Math.max(1, reorderPoint - inStock);
+/**
+ * Vials needed to bring sealed stock back up to the max stock when one is set,
+ * else to the reorder point; at least one. Matches the backend's low-stock request.
+ */
+export function suggestedOrderQuantity(
+  reorderPoint: number | null | undefined,
+  inStock: number,
+  maxStock?: number | null,
+): number {
+  const target = maxStock ?? reorderPoint;
+  if (target == null) return 1;
+  return Math.max(1, target - inStock);
 }
 
 /** Orders placed with the vendor and not fully received yet: what the lab is waiting on. */

@@ -42,6 +42,7 @@ from app.services.order_email import (
     order_status_email,
 )
 from app.services.object_storage import object_storage
+from app.services.stock_levels import fill_to_max
 from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 OPEN_STATUSES = (
@@ -336,9 +337,30 @@ def pack_size(supply: Supply | None) -> int | None:
     return None
 
 
-def supply_reorder_quantity(supply: Supply) -> int:
-    """What a low-stock request for a supply asks for: its Order Quantity, or enough packs to cover the reorder level."""
-    return supply.reorder_quantity or max(1, -(-supply.low_stock_threshold // (pack_size(supply) or 1)))
+def antibody_reorder_quantity(ab: Antibody, in_stock: int) -> int:
+    """Vials a low-stock request for an antibody asks for.
+
+    Its Order Quantity when set. Otherwise, with a max stock set, enough to
+    bring sealed stock back up to the max (the usual min/max way a lab
+    restocks); failing both, its reorder point.
+    """
+    return ab.reorder_quantity or fill_to_max(in_stock, ab.max_stock) or ab.low_stock_threshold
+
+
+def supply_reorder_quantity(supply: Supply, in_stock: int) -> int:
+    """Packs a low-stock request for a supply asks for.
+
+    Its Order Quantity when set. Otherwise, with a max stock set, the whole
+    packs that fit under the max (at least one); failing both, enough packs
+    to cover the reorder level.
+    """
+    pack = pack_size(supply) or 1
+    if supply.reorder_quantity:
+        return supply.reorder_quantity
+    to_max = fill_to_max(in_stock, supply.max_stock)
+    if to_max is not None:
+        return max(1, to_max // pack)
+    return max(1, -(-supply.low_stock_threshold // pack))
 
 
 def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
@@ -840,9 +862,9 @@ def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = N
     up requests. The antibody row is locked first, so two vials opened at the
     same moment can't both see "no open order" and each create one.
 
-    The request asks for the antibody's reorder_quantity, or its reorder
-    point when that isn't set, which brings stock back to about twice the
-    reorder point. Approvers can edit it before approving. It follows the
+    The request asks for ``antibody_reorder_quantity``: the Order Quantity,
+    else enough to fill up to the max stock, else the reorder point.
+    Approvers can edit it before approving. It follows the
     lab's approval setting like any other request, is recorded in the audit
     log as reagent_order.flagged_low_stock under the user whose action triggered
     it (``source`` is added to the note when something other than that user's
@@ -900,7 +922,7 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
             antibody_id=ab.id,
             vendor=ab.vendor,
             catalog_number=ab.catalog_number,
-            quantity=ab.reorder_quantity or ab.low_stock_threshold,
+            quantity=antibody_reorder_quantity(ab, in_stock),
             notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder at {ab.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,
@@ -950,8 +972,7 @@ def flag_low_supplies(db: Session, user: User, supply_ids, source: str | None = 
     lab's "flag_low_stock" setting, no request while one is already open,
     the lab's approval setting, no email from demo labs, and a failure here
     never undoes the user's own (already saved) action. The request asks for
-    the supply's Order Quantity in packs, or enough packs to cover the
-    reorder level when that isn't set.
+    ``supply_reorder_quantity`` packs.
     """
     try:
         return _flag_low_supplies(db, user, supply_ids, source)
@@ -998,7 +1019,7 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
             continue
 
         pack = pack_size(supply)
-        quantity = supply_reorder_quantity(supply)
+        quantity = supply_reorder_quantity(supply, in_stock)
         unit = supply_service.pluralize(supply.unit_name, in_stock)
         order = ReagentOrder(
             lab_id=lab.id,

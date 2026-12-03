@@ -182,6 +182,8 @@ export interface Antibody {
   low_stock_threshold: number | null;
   approved_low_threshold: number | null;
   reorder_quantity: number | null;
+  /** Usable sealed vials above this are overstock; null when the lab hasn't set one. */
+  max_stock: number | null;
   is_active: boolean;
   created_at: string;
 }
@@ -720,6 +722,8 @@ export interface Supply {
   units_per_package: number;
   low_stock_threshold: number | null;
   reorder_quantity: number | null;
+  /** Units on hand above this are overstock; null when the lab hasn't set one. */
+  max_stock: number | null;
   tracks_expiry: boolean;
   notes: string | null;
   is_active: boolean;
@@ -727,6 +731,7 @@ export interface Supply {
   on_hand: number;
   expired_quantity: number;
   is_low: boolean;
+  is_over: boolean;
   last_counted_at: string | null;
   batches: SupplyBatch[];
   /** Status of the furthest-along open order for this supply, if any. */
