@@ -29,7 +29,8 @@ from app.schemas.schemas import (
     StorageGridOut,
 )
 from app.services.barcode_parser import parse_sysmex_barcode
-from app.services.gs1_parser import GS, extract_fields, normalize_barcode, parse_gs1
+from app.services.gs1_parser import extract_fields, parse_gs1
+from app.services.lot_matching import find_lot_by_gs1_label
 from app.services.gudid_client import lookup_gudid, search_gudid_by_catalog
 from app.services.vendor_catalog_service import get_fluorochrome_variations, lookup_vendor_catalog
 from app.services.vendor_catalog_names import get_vendor_suggestion, normalize_vendor
@@ -116,45 +117,6 @@ def _build_cocktail_scan_result(
     )
 
 
-def _label_key(barcode: str) -> str:
-    """A GS1 label with the scanner prefix and every GS separator removed."""
-    return normalize_barcode(barcode).replace(GS, "")
-
-
-def _find_lot_by_gs1_label(db: Session, lab_id: UUID, barcode: str) -> Lot | None:
-    """Find the lab's lot for a GS1 label that was stored as a different string.
-
-    The same vial scans differently depending on the device: a phone camera
-    keeps the GS separators that a USB keyboard scanner drops, and some
-    suppliers print a per-vial serial number (AI 21). Without this, a tech
-    scanning a vial the lab already has is offered to register it again.
-    A stored lot matches when it has the same GTIN and either the same label
-    once separators are removed, or the same lot number.
-    """
-    fields = extract_fields(parse_gs1(barcode))
-    gtin = fields["gtin"]
-    if not gtin:
-        return None
-
-    candidates = (
-        db.query(Lot)
-        .filter(Lot.lab_id == lab_id, Lot.vendor_barcode.contains(gtin))
-        .order_by(Lot.created_at)
-        .all()
-    )
-    same_product = [c for c in candidates if extract_fields(parse_gs1(c.vendor_barcode))["gtin"] == gtin]
-
-    key = _label_key(barcode)
-    for candidate in same_product:
-        if _label_key(candidate.vendor_barcode) == key:
-            return candidate
-    if fields["lot_number"]:
-        for candidate in same_product:
-            if candidate.lot_number == fields["lot_number"]:
-                return candidate
-    return None
-
-
 @router.post("/lookup", response_model=ScanLookupResult)
 def scan_lookup(
     body: ScanLookupRequest,
@@ -186,7 +148,7 @@ def scan_lookup(
         lot = q2.first()
 
     if not lot and target_lab_id:
-        lot = _find_lot_by_gs1_label(db, target_lab_id, body.barcode)
+        lot = find_lot_by_gs1_label(db, target_lab_id, body.barcode)
 
     if not lot:
         # Try cocktail lot lookup before returning 404

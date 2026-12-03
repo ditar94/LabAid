@@ -634,3 +634,51 @@ class TestReviewKeepsTechDetails:
         assert antibody.reorder_quantity == 4
         markers = db.query(ReagentComponent).filter(ReagentComponent.antibody_id == antibody.id).all()
         assert sorted(m.target for m in markers) == ["CD16+CD56", "CD3"]
+
+
+class TestUsbScannerDropsSeparator:
+    """A USB scanner can drop the GS after a lot printed before its expiry."""
+
+    def test_expiry_is_split_back_out_of_the_lot(self):
+        fields = extract_fields(parse_gs1(f"01{BD_CD45_GTIN}10412345617280630"))
+        assert fields["lot_number"] == "4123456"
+        assert fields["expiration_date"] == date(2028, 6, 30)
+
+    def test_label_with_its_own_expiry_is_left_alone(self):
+        # BD prints the expiry first, so a lot ending in "17" + digits is a real lot.
+        fields = extract_fields(parse_gs1(f"01{BD_CD45_GTIN}172806301041217280101"))
+        assert fields["lot_number"] == "41217280101"
+        assert fields["expiration_date"] == date(2028, 6, 30)
+
+    def test_label_with_separator_is_left_alone(self):
+        fields = extract_fields(parse_gs1(f"01{BD_CD45_GTIN}10LOT17991231{GS}21SER"))
+        assert fields["lot_number"] == "LOT17991231"
+        assert fields["expiration_date"] is None
+
+    @pytest.mark.parametrize("lot", ["ABC17991399", "AB17", "1726"])
+    def test_tail_that_is_not_a_date_stays_in_the_lot(self, lot):
+        fields = extract_fields(parse_gs1(f"01{BD_CD45_GTIN}10{lot}"))
+        assert fields["lot_number"] == lot
+        assert fields["expiration_date"] is None
+
+    def test_enrich_reads_lot_and_expiry_from_usb_scan(self, client, tech, no_fda):
+        body = client.post(
+            "/api/scan/enrich", headers=_headers(tech), json={"barcode": f"01{BD_CD45_GTIN}10412345617280630"},
+        ).json()
+        assert (body["lot_number"], body["expiration_date"]) == ("4123456", "2028-06-30")
+
+
+class TestApprovalSeesOtherScannerFormats:
+    def test_request_from_camera_is_refused_when_usb_lot_exists(self, client, db, lab, tech, supervisor):
+        camera = f"01{BD_CD45_GTIN}104123456{GS}17280630"
+        request_id = _submit_request(client, tech, barcode=camera)
+        _add_lot(db, lab, f"01{BD_CD45_GTIN}10412345617280630", lot_number="4123456")
+        res = client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
+        assert res.status_code == 409
+        assert "4123456" in res.json()["detail"]
+
+    def test_other_labs_usb_lot_does_not_block(self, client, db, other_lab, tech, supervisor):
+        camera = f"01{BD_CD45_GTIN}104123456{GS}17280630"
+        request_id = _submit_request(client, tech, barcode=camera)
+        _add_lot(db, other_lab, f"01{BD_CD45_GTIN}10412345617280630", lot_number="4123456")
+        assert client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor)).status_code == 200

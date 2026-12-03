@@ -141,7 +141,31 @@ def parse_gs1(raw: str) -> dict[str, str]:
             # Return what we have rather than losing everything.
             break
 
+    if GS not in s:
+        _split_expiry_from_lot(result)
     return result
+
+
+# A lot number with "17" and a six-digit date stuck on the end.
+_LOT_WITH_EXPIRY = re.compile(r"^(.+)17(\d{6})$")
+
+
+def _split_expiry_from_lot(result: dict[str, str]) -> None:
+    """Recover an expiry date that a USB scanner merged into the lot number.
+
+    When the lot (AI 10) is printed before the expiry (AI 17), the label puts
+    a GS separator after the lot. USB keyboard scanners often drop it, so the
+    lot reads as "LOT17YYMMDD". Only applies when the label has no AI 17 of its
+    own and the tail is a real date, so labels that print the expiry first
+    (BD) or keep the separator (phone cameras) are read exactly as before.
+    """
+    lot = result.get("10")
+    if not lot or "17" in result:
+        return
+    match = _LOT_WITH_EXPIRY.match(lot)
+    if match and _parse_yymmdd(match.group(2)):
+        result["10"] = match.group(1)
+        result["17"] = match.group(2)
 
 
 def _parse_yymmdd(value: str) -> date | None:
