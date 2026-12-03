@@ -1,12 +1,16 @@
-"""Daily alert digest: lots about to expire and lots waiting for QC.
+"""Daily alert digest: lots about to expire, lots waiting for QC, and overstock.
 
 The hourly cron calls ``build_alert_digests`` once a day (its 11:00 UTC run). Each lab's
 supervisors and admins get one email that lists the lots that started
-expiring soon (within the lab's "Expiry warning" days) and the lots that
-arrived and are waiting for QC. Every lot is listed once: the job stamps
+expiring soon (within the lab's "Expiry warning" days), the lots that
+arrived and are waiting for QC, and the reagents and supplies that went over
+their max stock. Every lot is listed once: the job stamps
 ``expiry_alert_sent_at`` or ``qc_alert_sent_at`` on it, so a rerun or the
 next day's run only reports what is new. Changing a lot's expiration date or
 putting it back to pending QC clears the stamp, so the lot is reported again.
+Overstock works the same way with ``overstock_alert_sent_at`` on the reagent
+or supply: the stamp is cleared once stock is back at or under the max (or
+the max changes), so the item is reported again if it goes over again.
 
 The stamps are delivery bookkeeping rather than lab data, so they are not
 written to the audit log.
@@ -19,11 +23,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.models import Antibody, Lab, Lot, QCStatus, User, UserRole, Vial, VialStatus
+from app.models.models import Antibody, Lab, Lot, QCStatus, Supply, User, UserRole, Vial, VialStatus
+from app.services import supply_service
 from app.services.order_email import OrderEmail
 from app.services.email import email_logo_html
 from app.services.labels import antibody_label
-from app.services.order_service import trial_has_ended
+from app.services.order_service import sealed_stock, trial_has_ended
+from app.services.stock_levels import is_overstocked
 
 # Matches DEFAULT_EXPIRY_WARN_DAYS in the frontend, used when a lab never changed the setting.
 DEFAULT_EXPIRY_WARN_DAYS = 30
@@ -74,34 +80,79 @@ def _lots_waiting_for_qc(db: Session, lab: Lab) -> list[Lot]:
     )
 
 
+def _overstocked(db: Session, lab: Lab, now: datetime) -> list[str]:
+    """Escaped digest rows for reagents and supplies that newly went over their max stock.
+
+    Stamps each reported item, and clears the stamp on items that are back
+    at or under their max so they're reported if they go over again.
+    Supplies are skipped when the lab has them switched off.
+    """
+    items: list[tuple[str, int, str, int, Antibody | Supply]] = []
+    antibodies = (
+        db.query(Antibody)
+        .filter(Antibody.lab_id == lab.id, Antibody.is_active.is_(True), Antibody.max_stock.isnot(None))
+        .all()
+    )
+    for ab in antibodies:
+        count = sealed_stock(db, ab)
+        items.append((antibody_label(ab), count, "sealed vial" if count == 1 else "sealed vials", ab.max_stock, ab))
+    if supply_service.supplies_enabled(lab):
+        supplies = (
+            db.query(Supply)
+            .filter(Supply.lab_id == lab.id, Supply.is_active.is_(True), Supply.max_stock.isnot(None))
+            .all()
+        )
+        for s in supplies:
+            count = supply_service.on_hand(s)
+            items.append((s.name, count, supply_service.pluralize(s.unit_name, count), s.max_stock, s))
+
+    rows = []
+    for name, count, unit, max_stock, item in sorted(items, key=lambda i: i[0].lower()):
+        if not is_overstocked(count, max_stock):
+            item.overstock_alert_sent_at = None
+        elif item.overstock_alert_sent_at is None:
+            rows.append(f"{escape(name)}: {count} {escape(unit)} on hand, max {max_stock}")
+            item.overstock_alert_sent_at = now
+    return rows
+
+
 def _label(db: Session, lot: Lot) -> str:
     ab = db.query(Antibody).filter(Antibody.id == lot.antibody_id, Antibody.lab_id == lot.lab_id).first()
     return f"{antibody_label(ab)} lot {lot.lot_number}"
 
 
-def _subject(expiring: int, waiting: int) -> str:
+def _subject(expiring: int, waiting: int, over: int) -> str:
     parts = []
     if expiring:
         parts.append(f"{expiring} {'lot' if expiring == 1 else 'lots'} expiring soon")
     if waiting:
         parts.append(f"{waiting} {'lot' if waiting == 1 else 'lots'} waiting for QC")
+    if over:
+        parts.append(f"{over} {'item' if over == 1 else 'items'} overstocked")
     return "LabAid: " + ", ".join(parts)
 
 
-def _html(lab: Lab, expiring_rows: list[str], waiting_rows: list[str]) -> str:
+def _html(lab: Lab, expiring_rows: list[str], waiting_rows: list[str], over_rows: list[str]) -> str:
     """Render the digest; every row is already escaped."""
     sections = ""
     if expiring_rows:
         sections += "<h3>Expiring soon</h3><ul>" + "".join(f"<li>{r}</li>" for r in expiring_rows) + "</ul>"
     if waiting_rows:
         sections += "<h3>Waiting for QC</h3><ul>" + "".join(f"<li>{r}</li>" for r in waiting_rows) + "</ul>"
+    if over_rows:
+        sections += (
+            "<h3>Overstocked</h3>"
+            '<p style="color:#666;font-size:13px;margin:0">More on hand than the max you set. '
+            "Use the oldest first and hold off on reordering.</p>"
+            "<ul>" + "".join(f"<li>{r}</li>" for r in over_rows) + "</ul>"
+        )
     return (
         '<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Daily alerts for {escape(lab.name)}</h2>{sections}"
         f'<p style="text-align:center;margin:32px 0">'
         f'<a href="{settings.APP_URL}/inventory" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Open Reagents</a></p>'
-        '<p style="color:#666;font-size:13px">Each lot is listed once. A lab admin can turn these emails off '
+        '<p style="color:#666;font-size:13px">Each lot or item is listed once. A lab admin can turn these emails off '
         "or change the expiry warning days in Settings.</p>"
         "</div>"
     )
@@ -135,7 +186,8 @@ def build_alert_digests(db: Session, today: date | None = None) -> list[OrderEma
             continue
         expiring = _expiring_lots(db, lab, today)
         waiting = _lots_waiting_for_qc(db, lab)
-        if not expiring and not waiting:
+        over_rows = _overstocked(db, lab, now)
+        if not expiring and not waiting and not over_rows:
             continue
 
         expiring_rows = []
@@ -154,7 +206,7 @@ def build_alert_digests(db: Session, today: date | None = None) -> list[OrderEma
             waiting_rows.append(f"{escape(_label(db, lot))}{received}")
             lot.qc_alert_sent_at = now
 
-        subject = _subject(len(expiring_rows), len(waiting_rows))
-        html = _html(lab, expiring_rows, waiting_rows)
+        subject = _subject(len(expiring_rows), len(waiting_rows), len(over_rows))
+        html = _html(lab, expiring_rows, waiting_rows, over_rows)
         emails += [OrderEmail(to=user.email, subject=subject, html=html) for user in recipients]
     return emails

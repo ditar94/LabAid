@@ -23,6 +23,7 @@ from app.models.models import Supply, User
 from app.schemas.schemas import SupplyCountEntry, SupplyCreate, SupplyImportResult, SupplyImportRow, SupplyUpdate
 from app.services import supply_service
 from app.services.csv_renderer import _CONTROL_PREFIXES, _FORMULA_CHARS, safe_csv_cell
+from app.services.stock_levels import max_stock_error
 
 MAX_ROWS = 2000
 MAX_BYTES = 1_000_000
@@ -39,6 +40,7 @@ COLUMNS = (
     ("Units per pack", "units_per_package"),
     ("Reorder at", "low_stock_threshold"),
     ("Order quantity", "reorder_quantity"),
+    ("Max stock", "max_stock"),
     ("Track lot and expiry", "tracks_expiry"),
     ("Barcode", "barcode"),
     ("Notes", "notes"),
@@ -55,19 +57,20 @@ _ALIASES = {
     "reorderlevel": "low_stock_threshold", "reorderpoint": "low_stock_threshold", "lowstock": "low_stock_threshold",
     "minimum": "low_stock_threshold", "min": "low_stock_threshold", "par": "low_stock_threshold",
     "orderqty": "reorder_quantity", "reorderquantity": "reorder_quantity",
+    "max": "max_stock", "maximum": "max_stock", "maxlevel": "max_stock", "maxinstock": "max_stock",
     "tracksexpiry": "tracks_expiry", "expiry": "tracks_expiry", "tracklotandexpiry": "tracks_expiry",
     "instock": "in_stock", "onhand": "in_stock", "quantity": "in_stock", "count": "in_stock", "qty": "in_stock",
 }
-_INT_FIELDS = ("units_per_package", "low_stock_threshold", "reorder_quantity", "in_stock")
+_INT_FIELDS = ("units_per_package", "low_stock_threshold", "reorder_quantity", "max_stock", "in_stock")
 _YES = {"yes", "y", "true", "1", "x"}
 _NO = {"no", "n", "false", "0"}
 
 # Shown on the starter sheet so a lab sees what a filled-in row looks like.
 _EXAMPLES = (
     ("Nitrile gloves, M", "Gloves", "Room 210, shelf B", "Fisher Scientific", "19-130-1597B",
-     "box", "case", "10", "6", "2", "no", "", "", "14"),
+     "box", "case", "10", "6", "2", "20", "no", "", "", "14"),
     ("FACS Lysing Solution 10X", "Buffers", "Cytometer room, fridge 2", "BD Biosciences", "349202",
-     "bottle", "", "", "2", "3", "yes", "", "Store at room temperature", ""),
+     "bottle", "", "", "2", "3", "", "yes", "", "Store at room temperature", ""),
 )
 
 
@@ -222,6 +225,12 @@ def import_supplies(db: Session, user: User, lab_id, raw: bytes, apply: bool) ->
             row.errors.append('Fill in "Ordered by the" (e.g. case) to use "Units per pack"')
         if pack and "units_per_package" not in values and not supply:
             row.errors.append(f'Fill in how many {values.get("unit_name", "units")} come in one {pack}')
+        level_error = max_stock_error(
+            values.get("low_stock_threshold", supply.low_stock_threshold if supply else None),
+            values.get("max_stock", supply.max_stock if supply else None),
+        )
+        if level_error:
+            row.errors.append(level_error)
         tracks = values.get("tracks_expiry", supply.tracks_expiry if supply else False)
         if in_stock is not None:
             if in_stock < 0:

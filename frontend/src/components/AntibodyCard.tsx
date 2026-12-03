@@ -242,6 +242,7 @@ export default memo(function AntibodyCard({
           count={usableSealed}
           unit="vial"
           reorderAt={antibody.low_stock_threshold}
+          maxAt={antibody.max_stock}
           detail={counts.sealed > usableSealed ? `${counts.sealed - usableSealed} more expired or failed QC` : null}
         />
       )}

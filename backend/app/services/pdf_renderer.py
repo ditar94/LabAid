@@ -439,3 +439,46 @@ def render_qc_stamp_overlay(filename: str, uploaded_at: str = "",
         pdf.cell(56, line_h, _safe(line))
         y += line_h
     return bytes(pdf.output())
+
+
+def render_spend_report_pdf(summary: dict, lines: list[dict], lab_name: str,
+                            pulled_by: str = "", subtitle: str = "", tz: str | None = None) -> bytes:
+    """Spend report: the total, spend by month, vendor and category, then the orders behind it."""
+    pdf = LabAidPDF("Spend Report", lab_name, pulled_by, subtitle=subtitle, tz=tz)
+    pdf.alias_nb_pages()
+    pdf.add_page()
+
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 9, _safe(f"Total spend: ${float(summary['total']):,.2f}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    note = f"{summary['orders']} orders placed"
+    if summary["unpriced"]:
+        note += f"; {summary['unpriced']} without a price are not in the total"
+    pdf.cell(0, 5, _safe(note), new_x="LMARGIN", new_y="NEXT")
+
+    def money(amount: str) -> str:
+        return f"${float(amount):,.2f}"
+
+    for title, label, key in (
+        ("By month", "Month", "by_month"),
+        ("By vendor", "Vendor", "by_vendor"),
+        ("By category", "Category", "by_category"),
+    ):
+        pdf._section_header(title)
+        columns = [(label, 80), ("Spend", 35), ("Orders", 25), ("No price", 25)]
+        pdf._table_header(columns)
+        for g in summary[key]:
+            name = datetime.strptime(g["name"], "%Y-%m").strftime("%B %Y") if key == "by_month" else g["name"]
+            pdf._table_row([name, money(g["total"]), str(g["orders"]), str(g["unpriced"] or "")], [c[1] for c in columns])
+
+    if lines:
+        pdf._section_header("Orders")
+        columns = [("Ordered", 20), ("Item", 50), ("Vendor", 32), ("Category", 30), ("Qty", 12), ("Unit", 20), ("Total", 22)]
+        pdf._table_header(columns)
+        for r in lines:
+            pdf._table_row(
+                [r["ordered"], r["item"], r["vendor"], r["category"], str(r["quantity"]),
+                 money(r["unit_price"]) if r["unit_price"] else "--", money(r["total"]) if r["total"] else "--"],
+                [c[1] for c in columns],
+            )
+    return bytes(pdf.output())

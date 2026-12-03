@@ -15,6 +15,7 @@ function spaFallback(): Plugin {
           !req.url.includes('.') &&
           req.url !== '/' &&
           !req.url.startsWith('/pricing') &&
+          !req.url.startsWith('/about') &&
           !req.url.startsWith('/api') &&
           !req.url.startsWith('/@') &&        // Vite internals (@react-refresh, @vite, @fs, etc.)
           !req.url.startsWith('/node_modules') &&
@@ -47,6 +48,7 @@ export default defineConfig({
         app: resolve(__dirname, 'app.html'),
         landing: resolve(__dirname, 'index.html'),
         pricing: resolve(__dirname, 'pricing.html'),
+        about: resolve(__dirname, 'about.html'),
       },
       output: {
         manualChunks: {

@@ -19,6 +19,7 @@ from app.services.csv_renderer import (
     render_lot_activity_csv,
     render_on_hand_csv,
     render_orders_report_csv,
+    render_spend_report_csv,
     render_usage_csv,
     render_usage_trend_csv,
     render_admin_activity_csv,
@@ -29,12 +30,14 @@ from app.services.pdf_renderer import (
     render_lot_activity_pdf,
     render_on_hand_pdf,
     render_orders_report_pdf,
+    render_spend_report_pdf,
     render_usage_pdf,
     render_usage_trend_pdf,
     render_admin_activity_pdf,
 )
 from app.services.labels import antibody_label
 from app.services.order_service import orders_report
+from app.services.spend_report_service import spend_lines, spend_summary
 from app.services.report_service import (
     get_audit_trail_data,
     get_cocktail_lot_data,
@@ -702,6 +705,64 @@ def orders_pdf(
     data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
     pdf = render_orders_report_pdf(data, _lab_name(db, current_user.lab_id), pulled_by=current_user.full_name, tz=tz)
     return _file_response(pdf, "application/pdf", _orders_filename(db, current_user, antibody_id, date_from, date_to, "pdf"))
+
+
+# ── Spend ────────────────────────────────────────────────────────────────
+
+
+def _spend(db: Session, user: User, date_from, date_to, tz) -> tuple[dict, list[dict]]:
+    lines = spend_lines(db, [user.lab_id], date_from=date_from, date_to=date_to, tz=tz)
+    return spend_summary(lines), lines
+
+
+def _spend_filename(date_from, date_to, ext: str) -> str:
+    """Spend_Nov2026.csv: the spend report covers every item, so there's no reagent part."""
+    period = _date_range_part(date_from, date_to)
+    return f"Spend_{period}.{ext}" if period else f"Spend.{ext}"
+
+
+@router.get("/spend/preview")
+def spend_preview(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    summary, lines = _spend(db, current_user, date_from, date_to, tz)
+    return {"summary": summary, "rows": lines[:PREVIEW_LIMIT], "total": len(lines)}
+
+
+@router.get("/spend/csv")
+def spend_csv(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    summary, lines = _spend(db, current_user, date_from, date_to, tz)
+    csv_bytes = _csv_with_metadata(
+        render_spend_report_csv(summary, lines), "Spend", _lab_name(db, current_user.lab_id), current_user.full_name, tz,
+    )
+    return _file_response(csv_bytes, "text/csv", _spend_filename(date_from, date_to, "csv"))
+
+
+@router.get("/spend/pdf")
+def spend_pdf(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tz: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+):
+    summary, lines = _spend(db, current_user, date_from, date_to, tz)
+    period = _date_range_part(date_from, date_to)
+    pdf = render_spend_report_pdf(
+        summary, lines, _lab_name(db, current_user.lab_id), pulled_by=current_user.full_name,
+        subtitle=f"Period: {period}" if period else "", tz=tz,
+    )
+    return _file_response(pdf, "application/pdf", _spend_filename(date_from, date_to, "pdf"))
 
 
 # ── Report Export (with QC documents) ────────────────────────────────────

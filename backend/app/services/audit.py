@@ -444,6 +444,7 @@ def snapshot_antibody(ab) -> dict:
         "low_stock_threshold": ab.low_stock_threshold,
         "approved_low_threshold": ab.approved_low_threshold,
         "reorder_quantity": ab.reorder_quantity,
+        "max_stock": ab.max_stock,
         "is_active": ab.is_active,
         "components": [
             {"target": c.target, "fluorochrome": c.fluorochrome, "clone": c.clone, "ordinal": c.ordinal}

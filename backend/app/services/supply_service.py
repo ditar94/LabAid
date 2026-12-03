@@ -39,6 +39,7 @@ from app.schemas.schemas import (
     SupplyUse,
 )
 from app.services.audit import is_support, log_audit
+from app.services.stock_levels import check_max_stock, is_overstocked
 
 # Fields a PATCH may not clear, because the stock math depends on them.
 _REQUIRED_FIELDS = ("name", "unit_name", "units_per_package", "tracks_expiry")
@@ -98,6 +99,7 @@ def snapshot_supply(supply: Supply) -> dict:
         "units_per_package": supply.units_per_package,
         "low_stock_threshold": supply.low_stock_threshold,
         "reorder_quantity": supply.reorder_quantity,
+        "max_stock": supply.max_stock,
         "tracks_expiry": supply.tracks_expiry,
         "notes": supply.notes,
         "is_active": supply.is_active,
@@ -219,6 +221,7 @@ def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
         out.on_hand = usable
         out.expired_quantity = sum(b.quantity for b in stocked if _is_expired(b, today))
         out.is_low = s.low_stock_threshold is not None and usable < s.low_stock_threshold
+        out.is_over = is_overstocked(usable, s.max_stock)
         out.last_counted_at = counted.get(s.id)
         out.open_order = orders.get(s.id)
         out.batches = [
@@ -319,6 +322,7 @@ def canonical_location(db: Session, lab_id: UUID, location: str | None, exclude_
 
 def create_supply(db: Session, user: User, body: SupplyCreate) -> Supply:
     values = body.model_dump()
+    check_max_stock(values["low_stock_threshold"], values["max_stock"])
     values["location"] = canonical_location(db, user.lab_id, values.get("location"))
     supply = Supply(lab_id=user.lab_id, **values)
     db.add(supply)
@@ -339,6 +343,11 @@ def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -
             status_code=409,
             detail="This supply has stock in several lots. Use up or discard all but one lot before turning off expiry tracking.",
         )
+    check_max_stock(
+        changes.get("low_stock_threshold", supply.low_stock_threshold), changes.get("max_stock", supply.max_stock)
+    )
+    if changes.get("max_stock", supply.max_stock) != supply.max_stock:
+        supply.overstock_alert_sent_at = None  # report against the new maximum in the next digest
     if "location" in changes:
         changes["location"] = canonical_location(db, supply.lab_id, changes["location"], exclude_id=supply.id)
     before = snapshot_supply(supply)

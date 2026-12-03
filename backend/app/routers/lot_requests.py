@@ -26,6 +26,7 @@ from app.services.barcode_parser import parse_sysmex_barcode
 from app.services.gs1_parser import extract_fields, parse_gs1
 from app.services.labels import antibody_label
 from app.services.lot_matching import find_lot_by_gs1_label
+from app.services.stock_levels import check_max_stock
 from app.services.vendor_catalog_service import (
     update_shared_catalog_from_catalog_number,
     update_shared_catalog_from_gtin,
@@ -275,6 +276,7 @@ def approve_lot_request(
             ))
 
     # 2. Create antibody
+    check_max_stock(ab_data.get("low_stock_threshold"), ab_data.get("max_stock"))
     ab = Antibody(
         lab_id=target_lab_id,
         target=ab_data.get("target"),
@@ -290,6 +292,7 @@ def approve_lot_request(
         low_stock_threshold=ab_data.get("low_stock_threshold"),
         approved_low_threshold=ab_data.get("approved_low_threshold"),
         reorder_quantity=ab_data.get("reorder_quantity"),
+        max_stock=ab_data.get("max_stock"),
     )
     db.add(ab)
     db.flush()

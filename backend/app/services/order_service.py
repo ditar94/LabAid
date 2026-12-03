@@ -42,6 +42,7 @@ from app.services.order_email import (
     order_status_email,
 )
 from app.services.object_storage import object_storage
+from app.services.stock_levels import fill_to_max
 from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 OPEN_STATUSES = (
@@ -272,6 +273,25 @@ def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderO
     return out
 
 
+def last_unit_price(db: Session, lab_id: UUID, *, antibody_id: UUID | None = None, supply_id: UUID | None = None):
+    """The price on the item's most recent priced order, or None.
+
+    New orders start from it so the spend report has a price without anyone
+    typing it again; reagent prices rarely change between orders, and whoever
+    places the order can correct it.
+    """
+    if not antibody_id and not supply_id:
+        return None
+    q = db.query(ReagentOrder.unit_price).filter(
+        ReagentOrder.lab_id == lab_id,
+        ReagentOrder.unit_price.isnot(None),
+        ReagentOrder.status.notin_((ReagentOrderStatus.REJECTED, ReagentOrderStatus.CANCELLED)),
+    )
+    q = q.filter(ReagentOrder.antibody_id == antibody_id) if antibody_id else q.filter(ReagentOrder.supply_id == supply_id)
+    row = q.order_by(ReagentOrder.created_at.desc()).first()
+    return row.unit_price if row else None
+
+
 def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOrder:
     """Request an order, approve it when the lab or the user's role allows, and record it as placed if asked.
 
@@ -312,7 +332,9 @@ def create_order(db: Session, user: User, body: ReagentOrderCreate) -> ReagentOr
         vendor=vendor,
         catalog_number=catalog_number,
         quantity=body.quantity,
-        unit_price=body.unit_price,
+        unit_price=body.unit_price if body.unit_price is not None else last_unit_price(
+            db, user.lab_id, antibody_id=antibody_id, supply_id=supply.id if supply else None,
+        ),
         cost_center=body.cost_center,
         notes=body.notes,
         status=ReagentOrderStatus.REQUESTED,
@@ -336,9 +358,30 @@ def pack_size(supply: Supply | None) -> int | None:
     return None
 
 
-def supply_reorder_quantity(supply: Supply) -> int:
-    """What a low-stock request for a supply asks for: its Order Quantity, or enough packs to cover the reorder level."""
-    return supply.reorder_quantity or max(1, -(-supply.low_stock_threshold // (pack_size(supply) or 1)))
+def antibody_reorder_quantity(ab: Antibody, in_stock: int) -> int:
+    """Vials a low-stock request for an antibody asks for.
+
+    Its Order Quantity when set. Otherwise, with a max stock set, enough to
+    bring sealed stock back up to the max (the usual min/max way a lab
+    restocks); failing both, its reorder point.
+    """
+    return ab.reorder_quantity or fill_to_max(in_stock, ab.max_stock) or ab.low_stock_threshold
+
+
+def supply_reorder_quantity(supply: Supply, in_stock: int) -> int:
+    """Packs a low-stock request for a supply asks for.
+
+    Its Order Quantity when set. Otherwise, with a max stock set, the whole
+    packs that fit under the max (at least one); failing both, enough packs
+    to cover the reorder level.
+    """
+    pack = pack_size(supply) or 1
+    if supply.reorder_quantity:
+        return supply.reorder_quantity
+    to_max = fill_to_max(in_stock, supply.max_stock)
+    if to_max is not None:
+        return max(1, to_max // pack)
+    return max(1, -(-supply.low_stock_threshold // pack))
 
 
 def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
@@ -398,8 +441,11 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
     return order
 
 
-def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date):
+def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date, unit_price=None):
     before = snapshot_reagent_order(order)
+    # The buyer sees the price on the quote or cart when placing, so it can be confirmed in the same step.
+    if unit_price is not None:
+        order.unit_price = unit_price
     order.status = ReagentOrderStatus.ORDERED
     if not order.ordered_at:
         order.ordered_by = user.id
@@ -426,7 +472,7 @@ def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrder
         if not is_approver(user):
             raise HTTPException(status_code=403, detail="This request needs approval first")
         _approve(db, user, order)
-    _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date)
+    _place(db, user, order, body.po_number, body.vendor_order_number, body.expected_date, body.unit_price)
     return order
 
 
@@ -840,9 +886,9 @@ def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = N
     up requests. The antibody row is locked first, so two vials opened at the
     same moment can't both see "no open order" and each create one.
 
-    The request asks for the antibody's reorder_quantity, or its reorder
-    point when that isn't set, which brings stock back to about twice the
-    reorder point. Approvers can edit it before approving. It follows the
+    The request asks for ``antibody_reorder_quantity``: the Order Quantity,
+    else enough to fill up to the max stock, else the reorder point.
+    Approvers can edit it before approving. It follows the
     lab's approval setting like any other request, is recorded in the audit
     log as reagent_order.flagged_low_stock under the user whose action triggered
     it (``source`` is added to the note when something other than that user's
@@ -900,7 +946,8 @@ def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -
             antibody_id=ab.id,
             vendor=ab.vendor,
             catalog_number=ab.catalog_number,
-            quantity=ab.reorder_quantity or ab.low_stock_threshold,
+            quantity=antibody_reorder_quantity(ab, in_stock),
+            unit_price=last_unit_price(db, lab.id, antibody_id=ab.id),
             notes=f"Low stock: flagged by LabAid when sealed vials fell to {in_stock} (reorder at {ab.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,
@@ -950,8 +997,7 @@ def flag_low_supplies(db: Session, user: User, supply_ids, source: str | None = 
     lab's "flag_low_stock" setting, no request while one is already open,
     the lab's approval setting, no email from demo labs, and a failure here
     never undoes the user's own (already saved) action. The request asks for
-    the supply's Order Quantity in packs, or enough packs to cover the
-    reorder level when that isn't set.
+    ``supply_reorder_quantity`` packs.
     """
     try:
         return _flag_low_supplies(db, user, supply_ids, source)
@@ -998,7 +1044,7 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
             continue
 
         pack = pack_size(supply)
-        quantity = supply_reorder_quantity(supply)
+        quantity = supply_reorder_quantity(supply, in_stock)
         unit = supply_service.pluralize(supply.unit_name, in_stock)
         order = ReagentOrder(
             lab_id=lab.id,
@@ -1007,6 +1053,7 @@ def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) 
             vendor=supply.vendor,
             catalog_number=supply.catalog_number,
             quantity=quantity,
+            unit_price=last_unit_price(db, lab.id, supply_id=supply.id),
             notes=f"Low stock: flagged by LabAid when stock fell to {in_stock} {unit} (reorder at {supply.low_stock_threshold})",
             status=ReagentOrderStatus.REQUESTED,
             requested_by=user.id,

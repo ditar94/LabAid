@@ -677,6 +677,7 @@ export default function ScanSearchPage() {
             reorder_quantity: newAbForm.reorder_quantity.trim()
               ? parseInt(newAbForm.reorder_quantity, 10)
               : null,
+            max_stock: newAbForm.max_stock.trim() ? parseInt(newAbForm.max_stock, 10) : null,
           },
           notes: null,
         });
@@ -754,6 +755,7 @@ export default function ScanSearchPage() {
           reorder_quantity: newAbForm.reorder_quantity.trim()
             ? parseInt(newAbForm.reorder_quantity, 10)
             : null,
+          max_stock: newAbForm.max_stock.trim() ? parseInt(newAbForm.max_stock, 10) : null,
         });
         antibodyId = abRes.data.id;
       }

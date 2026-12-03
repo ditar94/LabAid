@@ -927,6 +927,7 @@ export default function DashboardPage() {
           suggestedQuantity={reorderAntibody.reorder_quantity ?? suggestedOrderQuantity(
             reorderAntibody.low_stock_threshold,
             abVialStats.get(reorderAntibody.id)?.total ?? 0,
+            reorderAntibody.max_stock,
           )}
           onClose={() => setReorderAntibody(null)}
         />

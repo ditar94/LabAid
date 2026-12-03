@@ -217,6 +217,7 @@ class LabSettingsUpdate(BaseModel):
     order_approval_required: bool | None = None
     flag_low_stock: bool | None = None
     daily_alert_email: bool | None = None
+    monthly_spend_email: bool | None = None
     supplies_enabled: bool | None = None
 
 
@@ -282,6 +283,7 @@ class AntibodyCreate(BaseModel):
     low_stock_threshold: int | None = None
     approved_low_threshold: int | None = None
     reorder_quantity: int | None = Field(default=None, ge=1)
+    max_stock: int | None = Field(default=None, ge=1)
     components: list[ReagentComponentBase] | None = None
 
     @model_validator(mode="after")
@@ -313,6 +315,7 @@ class AntibodyUpdate(BaseModel):
     low_stock_threshold: int | None = None
     approved_low_threshold: int | None = None
     reorder_quantity: int | None = Field(default=None, ge=1)
+    max_stock: int | None = Field(default=None, ge=1)
     components: list[ReagentComponentBase] | None = None
 
 
@@ -336,6 +339,7 @@ class AntibodyOut(BaseModel):
     low_stock_threshold: int | None
     approved_low_threshold: int | None
     reorder_quantity: int | None = None
+    max_stock: int | None = None
     components: list[ReagentComponentOut] = []
     is_active: bool
     created_at: datetime
@@ -929,6 +933,7 @@ class ReagentOrderPlace(BaseModel):
     po_number: str | None = None
     vendor_order_number: str | None = None
     expected_date: date | None = None
+    unit_price: Decimal | None = Field(default=None, ge=0)
 
 
 class ReagentOrderBackorder(BaseModel):
@@ -1429,6 +1434,7 @@ class SupplyCreate(BaseModel):
     units_per_package: int = Field(default=1, ge=1)
     low_stock_threshold: int | None = Field(default=None, ge=1)
     reorder_quantity: int | None = Field(default=None, ge=1)
+    max_stock: int | None = Field(default=None, ge=1)
     tracks_expiry: bool = False
     notes: str | None = None
 
@@ -1445,6 +1451,7 @@ class SupplyUpdate(BaseModel):
     units_per_package: int | None = Field(default=None, ge=1)
     low_stock_threshold: int | None = Field(default=None, ge=1)
     reorder_quantity: int | None = Field(default=None, ge=1)
+    max_stock: int | None = Field(default=None, ge=1)
     tracks_expiry: bool | None = None
     notes: str | None = None
 
@@ -1474,6 +1481,7 @@ class SupplyOut(BaseModel):
     units_per_package: int
     low_stock_threshold: int | None
     reorder_quantity: int | None
+    max_stock: int | None = None
     tracks_expiry: bool
     notes: str | None
     is_active: bool
@@ -1481,6 +1489,7 @@ class SupplyOut(BaseModel):
     on_hand: int = 0
     expired_quantity: int = 0
     is_low: bool = False
+    is_over: bool = False
     last_counted_at: datetime | None = None
     # Status of the furthest-along open order for this supply, else None.
     open_order: ReagentOrderStatus | None = None

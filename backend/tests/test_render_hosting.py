@@ -120,6 +120,7 @@ def frontend_client(tmp_path):
     (dist / "index.html").write_text("landing")
     (dist / "app.html").write_text("spa")
     (dist / "pricing.html").write_text("pricing")
+    (dist / "about.html").write_text("about")
     (dist / "robots.txt").write_text("robots")
     (dist / "assets" / "main.js").write_text("js")
     (dist / "screenshots" / "shot.png").write_bytes(b"png")
@@ -141,6 +142,7 @@ class TestFrontendRoute:
     @pytest.mark.parametrize("path,body", [
         ("/", "landing"),
         ("/pricing", "pricing"),
+        ("/about", "about"),
         ("/app", "spa"),
         ("/robots.txt", "robots"),
         ("/assets/main.js", "js"),

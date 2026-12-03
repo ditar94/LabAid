@@ -182,3 +182,37 @@ def render_order_history_csv(data: list[dict]) -> bytes:
           row["quantity_received"], row["unit_price"], row["line_total"], row["cost_center"], row["status"],
           row["requested_by"], row["ordered"], row["po_number"], row["received"], row["lead_days"]] for row in data],
     )
+
+
+def render_spend_report_csv(summary: dict, lines: list[dict]) -> bytes:
+    """Spend report: the total, then spend by month, vendor and category, then every order it counts.
+
+    Each section starts with a title row and a header row, and a blank row
+    separates sections, so the file reads top to bottom in a spreadsheet.
+    """
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Total Spend", summary["total"]])
+    w.writerow(["Orders Placed", summary["orders"]])
+    w.writerow(["Orders Without a Price", summary["unpriced"]])
+    for title, label, key in (
+        ("By Month", "Month", "by_month"),
+        ("By Vendor", "Vendor", "by_vendor"),
+        ("By Category", "Category", "by_category"),
+    ):
+        w.writerow([])
+        w.writerow([title])
+        w.writerow([label, "Spend", "Orders", "Without a Price"])
+        w.writerows([safe_csv_cell(g["name"]), g["total"], g["orders"], g["unpriced"]] for g in summary[key])
+    w.writerow([])
+    w.writerow(["Orders"])
+    w.writerow(["Ordered", "Month", "Item", "Vendor", "Category", "Catalog #", "Quantity", "Unit Price", "Total",
+                "PO #", "Cost Center"])
+    w.writerows(
+        [safe_csv_cell(v) for v in (
+            r["ordered"], r["month"], r["item"], r["vendor"], r["category"], r["catalog_number"], r["quantity"],
+            r["unit_price"], r["total"], r["po_number"], r["cost_center"],
+        )]
+        for r in lines
+    )
+    return buf.getvalue().encode("utf-8")

@@ -40,6 +40,7 @@ export interface AntibodyFormValues {
   low_stock_threshold: string;
   approved_low_threshold: string;
   reorder_quantity: string;
+  max_stock: string;
   /** IVD kits only: the antibodies the kit contains, in panel order. */
   components: KitMarker[];
 }
@@ -61,6 +62,7 @@ export const EMPTY_AB_FORM: AntibodyFormValues = {
   low_stock_threshold: "",
   approved_low_threshold: "",
   reorder_quantity: "",
+  max_stock: "",
   components: [],
 };
 
@@ -497,7 +499,20 @@ export default function AntibodyForm({
               />,
               {
                 optional: true,
-                info: "How many vials to request when stock drops below the Low Stock Amount. If blank, LabAid requests the Low Stock Amount.",
+                info: "How many vials to request when stock drops below the Low Stock Amount. If blank, LabAid requests enough to fill back up to Max Stock, or the Low Stock Amount when no max is set.",
+              }
+            ),
+            field("Max Stock",
+              <input
+                type="number"
+                min={1}
+                placeholder={isInline ? "Max Stock" : "Sealed vials"}
+                value={values.max_stock}
+                onChange={(e) => set("max_stock", e.target.value)}
+              />,
+              {
+                optional: true,
+                info: "The most usable sealed vials you want on hand. Above this, the antibody shows as Overstocked and is listed in the daily alert email.",
               }
             )
           )}

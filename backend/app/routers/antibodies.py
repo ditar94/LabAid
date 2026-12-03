@@ -24,6 +24,7 @@ from app.services.audit import log_audit, snapshot_antibody
 from app.services.barcode_parser import normalize_for_matching, normalize_target
 from app.services.fluorochrome_catalog import normalize_fluorochrome
 from app.services.order_service import usable_lot_filters
+from app.services.stock_levels import check_max_stock
 from app.services.vendor_catalog_names import normalize_vendor
 
 router = APIRouter(prefix="/api/antibodies", tags=["antibodies"])
@@ -307,6 +308,12 @@ def update_antibody(
                 )
             )
         updates["fluorochrome"] = fluoro_name
+
+    check_max_stock(
+        updates.get("low_stock_threshold", ab.low_stock_threshold), updates.get("max_stock", ab.max_stock)
+    )
+    if updates.get("max_stock", ab.max_stock) != ab.max_stock:
+        ab.overstock_alert_sent_at = None  # report against the new maximum in the next digest
 
     for field, value in updates.items():
         setattr(ab, field, value)
