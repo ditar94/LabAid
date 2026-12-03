@@ -23,7 +23,7 @@ from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, User
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
 from app.services.storage import create_temporary_storage
-from app.services import lab_seat_service
+from app.services import lab_seat_service, sso_service
 from app.services.email import (
     send_admin_access_changed_email,
     send_forgot_password_email,
@@ -320,7 +320,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/my-labs", response_model=list[LabSeatOut])
 def my_labs(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Labs the signed-in person can switch to. Empty for super admins."""
-    return lab_seat_service.seat_summaries(db, current_user)
+    return sso_service.lab_switcher_entries(db, current_user)
 
 
 @router.post("/switch-lab", response_model=TokenResponse)
@@ -334,7 +334,8 @@ def switch_lab(
 
     The new session belongs to that lab's seat, so its role and every
     lab-scoped query follow from the seat. Labs that require SSO can't be
-    entered this way; the person signs in there through their SSO provider.
+    entered this way: the lab switcher sends the person through that lab's
+    identity provider instead (``/api/auth/sso/{type}/authorize?lab_id=``).
     """
     if getattr(current_user, "_is_impersonating", False) or current_user.role == UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=400, detail="Super admins switch labs through support access")
@@ -345,7 +346,7 @@ def switch_lab(
     if not password_enabled(db, lab.id):
         raise HTTPException(
             status_code=403,
-            detail=f"{lab.name} requires single sign-on. Sign out, then sign in with SSO.",
+            detail=f"{lab.name} requires single sign-on.",
         )
     token = create_access_token({
         "sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value, **same_session(current_user),

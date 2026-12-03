@@ -27,6 +27,7 @@ from app.schemas.schemas import (
 )
 from app.services.audit import log_audit
 from app.services.billing_metrics_service import get_billing_metrics
+from app.services.demo_lead_service import is_real_lead
 from app.services.object_storage import object_storage
 from app.services.stripe_service import get_or_create_customer, get_subscription_details
 
@@ -403,6 +404,7 @@ def get_conversion_funnel(
         db.query(DemoLead, User, Lab)
         .outerjoin(User, func.lower(User.email) == func.lower(DemoLead.email))
         .outerjoin(Lab, (User.lab_id == Lab.id) & (Lab.is_demo.is_(False)))
+        .filter(is_real_lead())
         .order_by(DemoLead.created_at.desc())
         .all()
     )

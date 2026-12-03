@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from app.core.database import get_db
 from app.middleware.auth import get_current_user
 from app.routers.auth_providers import password_enabled as _password_enabled
-from app.services.lab_seat_service import seat_summaries
+from app.services.sso_service import lab_switcher_entries
 from app.models.models import DemoLead, Fluorochrome, Lab, StorageUnit, User, UserRole
 from app.schemas.schemas import (
     FluorochromeOut,
@@ -113,5 +113,5 @@ def bootstrap(
         fluorochromes=fluorochromes,
         storage_units=storage_units,
         labs=labs,
-        my_labs=seat_summaries(db, current_user),
+        my_labs=lab_switcher_entries(db, current_user),
     )

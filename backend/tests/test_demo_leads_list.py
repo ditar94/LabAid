@@ -121,3 +121,17 @@ def test_rejects_bad_params(client, headers, params):
 
 def test_lab_admin_cannot_list_leads(client, auth_headers, leads):
     assert client.get("/api/demo/leads", headers=auth_headers).status_code == 403
+
+
+def test_conversion_funnel_leaves_out_test_leads(client, headers, db):
+    """Release-check leads would drag the demo conversion rates down."""
+    _lead(db, "real@university.edu", source="homepage")
+    _lead(db, "nosource@university.edu", source=None)
+    _lead(db, "smoke+2@labaid.io", source="smoke_test")
+    _lead(db, "qa2@labaid.io", source="qa_check")
+    db.commit()
+    res = client.get("/api/admin/conversion-funnel", headers=headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_demos"] == 2
+    assert sorted(row["email"] for row in body["rows"]) == ["nosource@university.edu", "real@university.edu"]
