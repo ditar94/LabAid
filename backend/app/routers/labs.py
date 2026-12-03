@@ -1,9 +1,12 @@
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -16,6 +19,7 @@ from app.middleware.auth import get_current_user, require_role
 from app.core.cache import suspension_cache
 from app.core.config import settings as app_settings
 from app.services.audit import log_audit, snapshot_lab
+from app.services.data_export_service import export_lab_data
 from app.services.object_storage import object_storage
 from app.services.order_service import delete_lab_orders
 from app.services.supply_service import delete_lab_supplies
@@ -121,6 +125,25 @@ def get_my_lab_settings(
         "is_demo": lab.is_demo,
         "deletion_requested_at": lab.deletion_requested_at.isoformat() if lab.deletion_requested_at else None,
     }
+
+
+@router.get("/data-export")
+def download_data_export(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN)),
+):
+    """Download everything the lab keeps, documents included, as one zip.
+
+    A GET, so a lab whose subscription has lapsed can still take its data out.
+    """
+    if not current_user.lab_id:
+        raise HTTPException(status_code=400, detail="Open a lab before exporting its data")
+    path, filename = export_lab_data(db, current_user)
+    db.commit()
+    return FileResponse(
+        path, media_type="application/zip", filename=filename,
+        background=BackgroundTask(os.remove, path),
+    )
 
 
 @router.patch("/{lab_id}/settings", response_model=schemas.Lab)
