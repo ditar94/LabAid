@@ -15,6 +15,9 @@ export default function FluorochromesPage() {
   const { labs, selectedLab, setSelectedLab, refreshFluorochromes } = useSharedData();
   const queryClient = useQueryClient();
   const labParams = user?.role === "super_admin" && selectedLab ? { lab_id: selectedLab } : {};
+  // The page isn't in the menu for techs and read-only users, but can still be
+  // opened by URL; the API only lets supervisors and admins change it.
+  const canEdit = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
   const { data: fluorochromes = [], isLoading: loading } = useQuery<Fluorochrome[]>({
     queryKey: ["fluorochromes", selectedLab],
     queryFn: () => api.get("/fluorochromes/", { params: labParams }).then(r => r.data),
@@ -76,9 +79,11 @@ export default function FluorochromesPage() {
               ))}
             </select>
           )}
-        <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(!showForm)}>
-          {showForm ? "Cancel" : "+ New Fluorochrome"}
-        </button>
+        {canEdit && (
+          <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(!showForm)}>
+            {showForm ? "Cancel" : "+ New Fluorochrome"}
+          </button>
+        )}
         </div>
       </div>
 
@@ -127,6 +132,7 @@ export default function FluorochromesPage() {
                     type="color"
                     value={f.color}
                     onChange={(e) => handleColorChange(f, e.target.value)}
+                    disabled={!canEdit}
                     title={f.color}
                   />
                 </td>
