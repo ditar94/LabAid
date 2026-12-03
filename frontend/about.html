@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>About — LabAid</title>
+  <meta name="description" content="LabAid is built by a flow cytometry tech who lived the spreadsheet problem. Who we are, why LabAid exists, and how your lab's data is protected." />
+  <link rel="canonical" href="https://labaid.io/about" />
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LabAid" />
+  <meta property="og:title" content="About — LabAid" />
+  <meta property="og:description" content="Built by a flow cytometry tech. Who we are, why LabAid exists, and how your lab's data is protected." />
+  <meta property="og:url" content="https://labaid.io/about" />
+  <meta property="og:image" content="https://labaid.io/screenshots/reagents.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="800" />
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="About — LabAid" />
+  <meta name="twitter:description" content="Built by a flow cytometry tech. Who we are, why LabAid exists, and how your lab's data is protected." />
+  <meta name="twitter:image" content="https://labaid.io/screenshots/reagents.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <!-- Nav, hero and footer styles mirror pricing.html so the public pages match. -->
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #1e293b;
+      background: #f4f6fb;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+    a { text-decoration: none; color: inherit; }
+
+    :root {
+      --indigo-400: #818cf8;
+      --indigo-500: #6366f1;
+      --indigo-600: #4f46e5;
+      --navy-900: #080b16;
+      --navy-800: #0f172a;
+      --navy-700: #1e293b;
+      --slate-200: #e2e8f0;
+      --slate-400: #94a3b8;
+      --slate-500: #64748b;
+      --slate-600: #475569;
+      --light-bg: #f4f6fb;
+      --white: #ffffff;
+      --container: min(1200px, 90vw);
+    }
+
+    @keyframes heroEnter {
+      from { opacity: 0; transform: translateY(40px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(32px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ===== NAV ===== */
+    .nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      padding: 1rem 0;
+      transition: background 0.4s, box-shadow 0.4s, padding 0.4s;
+    }
+    .nav.scrolled {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(20px) saturate(1.4);
+      -webkit-backdrop-filter: blur(20px) saturate(1.4);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 24px rgba(0, 0, 0, 0.04);
+      padding: 0.6rem 0;
+    }
+    .nav-inner {
+      width: var(--container);
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .nav-logo { display: flex; align-items: center; gap: 0.9rem; }
+    .nav-logo-icon { width: 44px; height: 44px; }
+    .nav-logo-text {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--white);
+      transition: color 0.4s;
+    }
+    .nav.scrolled .nav-logo-text { color: var(--navy-700); }
+    .nav-links { display: flex; align-items: center; gap: 2rem; }
+    .nav-link {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--slate-400);
+      transition: color 0.25s;
+    }
+    .nav-link:hover { color: var(--white); }
+    .nav.scrolled .nav-link { color: var(--slate-500); }
+    .nav.scrolled .nav-link:hover { color: var(--indigo-600); }
+    .nav-login {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--white);
+      background: var(--indigo-500);
+      padding: 0.5rem 1.25rem;
+      border-radius: 100px;
+      transition: background 0.25s, transform 0.25s, box-shadow 0.25s;
+    }
+    .nav-login:hover {
+      background: var(--indigo-600);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+    }
+
+    /* ===== HERO ===== */
+    .about-hero {
+      position: relative;
+      padding: 10rem 0 7rem;
+      background: var(--navy-900);
+      overflow: hidden;
+      text-align: center;
+    }
+    .about-hero::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(circle, rgba(99, 102, 241, 0.12) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .about-hero-content {
+      position: relative;
+      width: var(--container);
+      margin: 0 auto;
+      animation: heroEnter 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .about-hero-label {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--indigo-400);
+      margin-bottom: 0.75rem;
+    }
+    .about-hero h1 {
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+      color: var(--white);
+      margin-bottom: 1rem;
+    }
+    .about-hero p {
+      font-size: clamp(1rem, 2vw, 1.15rem);
+      color: var(--white);
+      opacity: 0.85;
+      max-width: 540px;
+      margin: 0 auto;
+      line-height: 1.7;
+    }
+
+    /* ===== STORY ===== */
+    .about-story {
+      position: relative;
+      margin-top: -3.5rem;
+    }
+    .story-card {
+      width: var(--container);
+      max-width: 880px;
+      margin: 0 auto;
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-radius: 20px;
+      padding: clamp(1.75rem, 4vw, 3rem);
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: clamp(1.5rem, 4vw, 3rem);
+      box-shadow: 0 12px 40px rgba(15, 23, 42, 0.06);
+      animation: fadeInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+    }
+    .founder { text-align: center; }
+    .founder-photo {
+      width: 168px;
+      height: 168px;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      margin: 0 auto 1rem;
+      box-shadow: 0 0 0 4px var(--white), 0 0 0 5px var(--slate-200);
+    }
+    .founder-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--navy-700);
+      line-height: 1.35;
+    }
+    .founder-role {
+      font-size: 0.85rem;
+      color: var(--slate-500);
+      margin-top: 0.25rem;
+      line-height: 1.5;
+    }
+    .founder-linkedin {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.9rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--indigo-500);
+      transition: color 0.25s;
+    }
+    .founder-linkedin:hover { color: var(--indigo-600); }
+    .founder-linkedin svg { width: 16px; height: 16px; }
+    .story h2 {
+      font-size: clamp(1.35rem, 3vw, 1.7rem);
+      font-weight: 800;
+      color: var(--navy-700);
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      margin-bottom: 1rem;
+    }
+    .story p {
+      font-size: 0.98rem;
+      color: var(--slate-600);
+      line-height: 1.75;
+    }
+    .story p + p { margin-top: 1rem; }
+    .story a { color: var(--indigo-500); font-weight: 600; }
+    .story a:hover { color: var(--indigo-600); }
+
+    /* ===== DATA PROTECTION ===== */
+    .protect { padding: clamp(3rem, 8vw, 5rem) 0; }
+    .protect-inner {
+      width: var(--container);
+      max-width: 880px;
+      margin: 0 auto;
+    }
+    .protect-header { text-align: center; margin-bottom: 2.5rem; }
+    .protect-header h2 {
+      font-size: clamp(1.5rem, 3vw, 2rem);
+      font-weight: 800;
+      color: var(--navy-700);
+      letter-spacing: -0.03em;
+    }
+    .protect-header p {
+      font-size: 0.95rem;
+      color: var(--slate-500);
+      margin-top: 0.5rem;
+    }
+    .protect-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+    }
+    .protect-item {
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-radius: 16px;
+      padding: 1.4rem 1.5rem;
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+    }
+    .protect-icon {
+      flex-shrink: 0;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(99, 102, 241, 0.08);
+      color: var(--indigo-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .protect-icon svg { width: 20px; height: 20px; }
+    .protect-item h3 {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--navy-700);
+      margin-bottom: 0.25rem;
+    }
+    .protect-item p {
+      font-size: 0.86rem;
+      color: var(--slate-500);
+      line-height: 1.65;
+    }
+    .protect-more {
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--slate-500);
+      margin-top: 1.75rem;
+    }
+    .protect-more a { color: var(--indigo-500); font-weight: 600; }
+    .protect-more a:hover { color: var(--indigo-600); }
+
+    /* ===== CTA ===== */
+    .about-cta { padding: 0 0 clamp(4rem, 10vw, 6rem); }
+    .about-cta-box {
+      width: var(--container);
+      max-width: 880px;
+      margin: 0 auto;
+      background: var(--navy-800);
+      border-radius: 20px;
+      padding: clamp(2rem, 5vw, 3rem);
+      text-align: center;
+    }
+    .about-cta-box h2 {
+      font-size: clamp(1.3rem, 3vw, 1.6rem);
+      font-weight: 800;
+      color: var(--white);
+      letter-spacing: -0.03em;
+      margin-bottom: 0.5rem;
+    }
+    .about-cta-box p {
+      font-size: 0.95rem;
+      color: var(--slate-400);
+      margin-bottom: 1.5rem;
+    }
+    .about-cta-box p a { color: var(--slate-200); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+    .about-cta-box p a:hover { color: var(--white); }
+    .cta-buttons {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn-primary, .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.8rem 1.75rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-radius: 12px;
+      transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--indigo-500), var(--indigo-600));
+      color: var(--white);
+      box-shadow: 0 4px 20px rgba(99, 102, 241, 0.3);
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(99, 102, 241, 0.45); }
+    .btn-ghost {
+      color: var(--white);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+    .btn-ghost:hover { transform: translateY(-2px); border-color: var(--indigo-400); }
+
+    /* ===== FOOTER ===== */
+    .footer { background: var(--navy-800); padding: 3.5rem 0 2rem; }
+    .footer-inner { width: var(--container); margin: 0 auto; }
+    .footer-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 2rem;
+      flex-wrap: wrap;
+      padding-bottom: 2rem;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .footer-brand { display: flex; align-items: center; gap: 0.65rem; }
+    .footer-brand-icon { width: 32px; height: 32px; }
+    .footer-brand-text {
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: var(--white);
+      letter-spacing: -0.02em;
+    }
+    .footer-brand-sub { font-size: 0.8rem; color: var(--slate-400); margin-top: 0.15rem; }
+    .footer-links { display: flex; gap: 2.5rem; flex-wrap: wrap; }
+    .footer-links a {
+      font-size: 0.88rem;
+      font-weight: 500;
+      color: var(--slate-400);
+      transition: color 0.25s;
+    }
+    .footer-links a:hover { color: var(--white); }
+    .footer-bottom {
+      padding-top: 1.5rem;
+      font-size: 0.8rem;
+      color: rgba(148, 163, 184, 0.5);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .contact-card {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 0.75rem 1.1rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .contact-card-label { font-size: 0.8rem; color: var(--slate-400); }
+    .contact-card a { font-size: 0.8rem; font-weight: 500; color: var(--slate-200); }
+    .contact-card a:hover { color: white; text-decoration: underline; text-underline-offset: 2px; }
+
+    /* ===== REDUCED MOTION ===== */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* ===== MOBILE ===== */
+    @media (max-width: 720px) {
+      .story-card { grid-template-columns: 1fr; }
+      .protect-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .nav-links { gap: 0.75rem; }
+      .nav-logo { gap: 0.6rem; }
+      .nav-logo-icon { width: 36px; height: 36px; }
+      .about-hero { padding: 8rem 0 6rem; }
+      .footer-top { flex-direction: column; gap: 1.5rem; }
+      .footer-links { gap: 1.5rem; }
+    }
+    /* Four nav items don't fit beside the wordmark on a phone, so show the icon alone. */
+    @media (max-width: 480px) {
+      .nav-logo-text { display: none; }
+      .nav-links { gap: 0.9rem; }
+      .nav-link, .nav-login { white-space: nowrap; }
+      .nav-login { padding: 0.45rem 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- NAV -->
+  <nav class="nav" id="nav">
+    <div class="nav-inner">
+      <a href="/" class="nav-logo">
+        <img src="/labaid-icon.svg" alt="" class="nav-logo-icon" />
+        <span class="nav-logo-text">LabAid</span>
+      </a>
+      <div class="nav-links">
+        <a href="/pricing" class="nav-link">Pricing</a>
+        <a href="/#demo" class="nav-link">Try Demo</a>
+        <a href="/login" class="nav-login">Log In</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+
+  <!-- HERO -->
+  <section class="about-hero">
+    <div class="about-hero-content">
+      <span class="about-hero-label">About LabAid</span>
+      <h1>Built by a flow cytometry tech</h1>
+      <p>LabAid comes from the bench, not a boardroom. It's made by someone who runs the same reagents, freezers and inspections you do.</p>
+    </div>
+  </section>
+
+  <!-- STORY -->
+  <section class="about-story">
+    <div class="story-card">
+      <div class="founder">
+        <img src="/people/denny.jpg" alt="Denny Tarantino" class="founder-photo" width="168" height="168" />
+        <div class="founder-name">Denny (Dionicy) Tarantino</div>
+        <div class="founder-role">Founder. Flow cytometry tech in a clinical lab in Boston.</div>
+        <a href="https://www.linkedin.com/in/dionicy-tarantino-313465a2" class="founder-linkedin" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>
+          LinkedIn
+        </a>
+      </div>
+      <div class="story">
+        <h2>Why I built LabAid</h2>
+        <p>I work at the bench in a clinical flow cytometry lab in Boston. Like most flow labs, we kept track of reagents with spreadsheets, sticky notes and memory. I've dug through freezer boxes for a vial the sheet said was there. I've found lots that expired before anyone opened them. And I've pieced together lot and QC records by hand the week before an inspection.</p>
+        <p>None of that is the science. It's bookkeeping, and it eats the time we should spend running samples. So I built the tool I wished we had: one place that knows what's in every fridge and freezer, which lot is open, what's about to expire and what's running low, and that keeps the records an inspector asks for without extra work.</p>
+        <p>Every screen is built around how a flow lab actually runs, and I keep shaping it with feedback from techs and supervisors. If something doesn't fit the way your lab works, write to me at <a href="mailto:support@labaid.io">support@labaid.io</a>. I read every message myself.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- DATA PROTECTION -->
+  <section class="protect">
+    <div class="protect-inner">
+      <div class="protect-header">
+        <h2>How your lab's data is protected</h2>
+        <p>What LabAid does today, in plain terms.</p>
+      </div>
+      <div class="protect-grid">
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
+          <div>
+            <h3>Your lab is walled off</h3>
+            <p>Every request is checked against the lab on your login, so no other lab can see or change your records.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div>
+            <h3>Encrypted in transit and at rest</h3>
+            <p>Every connection uses HTTPS. The database and uploaded documents are stored encrypted with US-based providers.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3"/><path d="M5 10h14v12H5z"/><circle cx="12" cy="16" r="1.5"/></svg></div>
+          <div>
+            <h3>Passwords are never stored</h3>
+            <p>We keep only a one-way bcrypt hash, so not even we can read your password. Each person gets a role that limits what they can do.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div>
+          <div>
+            <h3>An audit trail nobody can edit</h3>
+            <p>Every change is logged with who, what and when. The database itself refuses edits or deletions to that log.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg></div>
+          <div>
+            <h3>Backed up continuously</h3>
+            <p>The database can be restored to any point in the past several days, and we test that restore.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></div>
+          <div>
+            <h3>Your data stays yours</h3>
+            <p>Export reports to CSV or PDF any time. If you stop paying, your lab turns read-only. Your records stay there.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></div>
+          <div>
+            <h3>No ads, no trackers</h3>
+            <p>No analytics or advertising scripts. One login cookie, and we never sell or share your data.</p>
+          </div>
+        </div>
+        <div class="protect-item">
+          <div class="protect-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <div>
+            <h3>No patient data</h3>
+            <p>LabAid tracks reagents and supplies, not patients. It's built so no patient information ever goes in.</p>
+          </div>
+        </div>
+      </div>
+      <p class="protect-more">The full details are in our <a href="/privacy">Privacy Policy</a>.</p>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section class="about-cta">
+    <div class="about-cta-box">
+      <h2>See if it fits your lab</h2>
+      <p>Look around a demo lab, or write to <a href="mailto:support@labaid.io">support@labaid.io</a> with any question.</p>
+      <div class="cta-buttons">
+        <a href="/#demo" class="btn-primary">Try the demo</a>
+        <a href="/pricing" class="btn-ghost">See pricing</a>
+      </div>
+    </div>
+  </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-brand">
+            <img src="/labaid-icon.svg" alt="" class="footer-brand-icon" />
+            <div>
+              <div class="footer-brand-text">LabAid</div>
+              <div class="footer-brand-sub">Laboratory Inventory Management</div>
+            </div>
+          </div>
+        </div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/#demo">Try Demo</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/login">Log In</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; 2026 LabAid&trade;</span>
+        <div class="contact-card">
+          <span class="contact-card-label">Sales inquiries:</span>
+          <a href="mailto:sales@labaid.io">sales@labaid.io</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/js/about.js"></script>
+</body>
+</html>
