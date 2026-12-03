@@ -55,6 +55,19 @@ def list_seats(db: Session, user: User) -> list[tuple[User, Lab]]:
     return _seat_query(db, user).order_by(Lab.name).all()
 
 
+def seat_summaries(db: Session, user: User) -> list[dict]:
+    """The labs to offer in the lab switcher, marking the one in use.
+
+    Empty during super admin support access, which has its own way in.
+    """
+    if getattr(user, "_is_impersonating", False):
+        return []
+    return [
+        {"lab_id": lab.id, "lab_name": lab.name, "role": seat.role, "is_current": seat.id == user.id}
+        for seat, lab in list_seats(db, user)
+    ]
+
+
 def find_seat(db: Session, user: User, lab_id: UUID) -> tuple[User, Lab] | None:
     """This person's active seat in ``lab_id``, or None."""
     return _seat_query(db, user).filter(User.lab_id == lab_id).first()

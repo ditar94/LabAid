@@ -222,12 +222,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/my-labs", response_model=list[LabSeatOut])
 def my_labs(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Labs the signed-in person can switch to. Empty for super admins."""
-    if getattr(current_user, "_is_impersonating", False):
-        return []
-    return [
-        LabSeatOut(lab_id=lab.id, lab_name=lab.name, role=seat.role, is_current=seat.id == current_user.id)
-        for seat, lab in lab_seat_service.list_seats(db, current_user)
-    ]
+    return lab_seat_service.seat_summaries(db, current_user)
 
 
 @router.post("/switch-lab", response_model=TokenResponse)

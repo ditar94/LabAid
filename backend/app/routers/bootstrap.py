@@ -6,10 +6,12 @@ from datetime import datetime, timedelta, timezone
 from app.core.database import get_db
 from app.middleware.auth import get_current_user
 from app.routers.auth_providers import password_enabled as _password_enabled
+from app.services.lab_seat_service import seat_summaries
 from app.models.models import DemoLead, Fluorochrome, Lab, StorageUnit, User, UserRole
 from app.schemas.schemas import (
     FluorochromeOut,
     Lab as LabSchema,
+    LabSeatOut,
     StorageUnitOut,
     UserOut,
 )
@@ -24,6 +26,8 @@ class BootstrapResponse(BaseModel):
     fluorochromes: list[FluorochromeOut]
     storage_units: list[StorageUnitOut]
     labs: list[LabSchema] | None = None
+    # Labs this person can switch between; one entry for most people.
+    my_labs: list[LabSeatOut] = []
 
 
 @router.get("/bootstrap", response_model=BootstrapResponse)
@@ -109,4 +113,5 @@ def bootstrap(
         fluorochromes=fluorochromes,
         storage_units=storage_units,
         labs=labs,
+        my_labs=seat_summaries(db, current_user),
     )

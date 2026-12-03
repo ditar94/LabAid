@@ -425,3 +425,13 @@ def test_lab_with_shared_people_cannot_leave(client, db, lab, org, seat, super_t
     assert res.status_code == 200
     db.refresh(org["sister"])
     assert org["sister"].organization_id is None
+
+
+def test_bootstrap_lists_labs_for_switcher(client, org, admin_user, seat, auth_headers):
+    labs = client.get("/api/bootstrap", headers=auth_headers).json()["my_labs"]
+    assert [(row["lab_name"], row["is_current"]) for row in labs] == [("Sister Lab", False), ("Test Lab", True)]
+
+
+def test_bootstrap_lists_no_labs_for_super_admin(client, super_token):
+    res = client.get("/api/bootstrap", headers={"Authorization": f"Bearer {super_token}"})
+    assert res.json()["my_labs"] == []
