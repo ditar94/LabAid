@@ -74,6 +74,7 @@ function UsersContent() {
     email: string;
     link?: string;
     sent: boolean;
+    joinedExisting?: boolean;
   } | null>(null);
   const [resetResult, setResetResult] = useState<{
     email: string;
@@ -100,8 +101,11 @@ function UsersContent() {
         email: form.email,
         link: res.data.set_password_link || undefined,
         sent: res.data.invite_sent,
+        joinedExisting: res.data.joined_existing_account,
       });
-      if (res.data.invite_sent) {
+      if (res.data.joined_existing_account) {
+        addToast(`${form.email} added from a sister lab`, "success");
+      } else if (res.data.invite_sent) {
         addToast(`User "${form.full_name}" created — invite sent`, "success");
       } else {
         addToast(`User created but invite email failed to send`, "warning");
@@ -241,7 +245,9 @@ function UsersContent() {
 
       {inviteResult && (
         <div className="temp-password-banner">
-          {inviteResult.sent
+          {inviteResult.joinedExisting
+            ? <><strong>{inviteResult.email}</strong> already signs in to LabAid at a sister lab. They now have access here too and can switch labs from the menu.</>
+            : inviteResult.sent
             ? <>Invite email sent to <strong>{inviteResult.email}</strong>.</>
             : <>User created but invite email failed to send to <strong>{inviteResult.email}</strong>. Use "Reset Password" to resend.</>
           }
@@ -329,7 +335,14 @@ function UsersContent() {
               const canEdit = canManage && u.id !== currentUser?.id && u.role !== "super_admin";
               return (
               <tr key={u.id}>
-                <td data-label="Name">{u.full_name}</td>
+                <td data-label="Name">
+                  {u.full_name}
+                  {u.primary_user_id && (
+                    <span className="badge badge-blue badge-sister-lab" title="Signs in through a sister lab, which manages their password and email">
+                      Sister lab
+                    </span>
+                  )}
+                </td>
                 <td data-label="Email">
                   {editingEmail === u.id ? (
                     <span className="inline-edit">
@@ -350,7 +363,7 @@ function UsersContent() {
                   ) : (
                     <span>
                       {u.email}
-                      {canEdit && (
+                      {canEdit && !u.primary_user_id && (
                         <button
                           className="btn-link btn-edit-email"
                           onClick={() => { setEditingEmail(u.id); setEditEmailValue(u.email); }}
@@ -382,7 +395,7 @@ function UsersContent() {
                 <td className="action-btns" data-label="Actions">
                   {canEdit && (
                     <>
-                      {labSettings.password_enabled !== false && (
+                      {labSettings.password_enabled !== false && !u.primary_user_id && (
                         <button
                           className="btn-sm btn-secondary"
                           onClick={() => handleResetPassword(u.id)}

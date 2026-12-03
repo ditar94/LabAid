@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type { Antibody, Lot, User } from "../api/types";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { errorDetail } from "../utils/supplies";
 import { useSharedData } from "../context/SharedDataContext";
 import {
   LayoutDashboard,
@@ -51,7 +53,9 @@ const PaymentChoiceModal = lazy(() => import("./PaymentChoiceModal"));
 const CURRENT_YEAR = new Date().getFullYear();
 
 export default function Layout() {
-  const { user, logout, impersonatingLab, endImpersonation, labSettings, labName, refreshUser } = useAuth();
+  const { user, logout, impersonatingLab, endImpersonation, labSettings, labName, refreshUser, myLabs, switchLab } = useAuth();
+  const { addToast } = useToast();
+  const [switchingLab, setSwitchingLab] = useState(false);
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
@@ -106,6 +110,19 @@ export default function Layout() {
 
   const handleNavClick = () => {
     setSidebarOpen(false);
+  };
+
+  const handleSwitchLab = async (labId: string) => {
+    setSwitchingLab(true);
+    try {
+      await switchLab(labId);
+      setSidebarOpen(false);
+      navigate("/dashboard");
+    } catch (err) {
+      addToast(errorDetail(err, "Couldn't switch labs"), "danger");
+    } finally {
+      setSwitchingLab(false);
+    }
   };
 
   const handleExitImpersonation = async () => {
@@ -266,11 +283,26 @@ export default function Layout() {
             <div>
               <span className="user-name">{user?.full_name}</span>
               <span className="user-role">{user?.role.replaceAll("_", " ")}</span>
-              {!isSuperAdmin && labName && (
+              {!isSuperAdmin && labName && myLabs.length < 2 && (
                 <span className="user-lab-name">{labName}</span>
               )}
             </div>
           </div>
+          {!isSuperAdmin && myLabs.length > 1 && (
+            <label className="lab-switcher">
+              <span className="lab-switcher-label">Lab</span>
+              <select
+                value={myLabs.find((l) => l.is_current)?.lab_id ?? ""}
+                title={myLabs.find((l) => l.is_current)?.lab_name}
+                onChange={(e) => handleSwitchLab(e.target.value)}
+                disabled={switchingLab}
+              >
+                {myLabs.map((l) => (
+                  <option key={l.lab_id} value={l.lab_id}>{l.lab_name}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         {isImpersonating && (
           <div className="impersonation-banner">
