@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.models import Antibody, Lab, Lot, QCStatus, User, UserRole, Vial, VialStatus
 from app.services.order_email import OrderEmail
+from app.services.email import email_logo_html
 from app.services.labels import antibody_label
 from app.services.order_service import trial_has_ended
 
@@ -95,10 +96,10 @@ def _html(lab: Lab, expiring_rows: list[str], waiting_rows: list[str]) -> str:
     if waiting_rows:
         sections += "<h3>Waiting for QC</h3><ul>" + "".join(f"<li>{r}</li>" for r in waiting_rows) + "</ul>"
     return (
-        '<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Daily alerts for {escape(lab.name)}</h2>{sections}"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{settings.APP_URL}/inventory" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{settings.APP_URL}/inventory" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Open Reagents</a></p>'
         '<p style="color:#666;font-size:13px">Each lot is listed once. A lab admin can turn these emails off '
         "or change the expiry warning days in Settings.</p>"

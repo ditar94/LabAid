@@ -78,3 +78,21 @@ def test_deletion_request_subject_uses_raw_lab_name():
     _, subject, html = mock_send.call_args.args
     assert subject.endswith("Smith & Jones")
     assert "Smith &amp; Jones" in html
+
+
+def test_every_customer_email_shows_the_logo():
+    from app.services import order_email
+
+    logo = 'src="' + email.settings.APP_URL + '/email-logo.png"'
+    bodies = [
+        email._invite_html("Dana", "https://example.com/x"),
+        email._reset_html("Dana", "https://example.com/x"),
+        email._forgot_password_html("Dana", "https://example.com/x"),
+        email._demo_ready_html("https://example.com/x"),
+        email._trial_welcome_html("Dana", "Jan 1, 2027"),
+        email._deletion_request_html("Lab"),
+        email._deletion_confirmation_html("Lab", "Jan 1, 2027"),
+        order_email.order_requested_email("a@example.com", "CD3", 1, "Dana").html,
+    ]
+    for html in bodies:
+        assert logo in html
