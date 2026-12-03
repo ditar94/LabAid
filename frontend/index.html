@@ -30,13 +30,36 @@
     "operatingSystem": "Web",
     "url": "https://labaid.io",
     "description": "Flow cytometry inventory management software. Track reagents and lab supplies from receiving to depletion with barcode scanning, ordering, expiration tracking, storage mapping, and complete audit trails.",
-    "offers": {
-      "@type": "Offer",
-      "price": "350",
-      "priceCurrency": "USD",
-      "priceValidUntil": "2027-12-31",
-      "availability": "https://schema.org/InStock"
-    },
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "Standard, billed yearly",
+        "price": "2400",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "2400",
+          "priceCurrency": "USD",
+          "unitCode": "ANN"
+        },
+        "url": "https://labaid.io/pricing",
+        "availability": "https://schema.org/InStock"
+      },
+      {
+        "@type": "Offer",
+        "name": "Standard, billed monthly",
+        "price": "249",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "249",
+          "priceCurrency": "USD",
+          "unitCode": "MON"
+        },
+        "url": "https://labaid.io/pricing",
+        "availability": "https://schema.org/InStock"
+      }
+    ],
     "provider": {
       "@type": "Organization",
       "name": "LabAid",
