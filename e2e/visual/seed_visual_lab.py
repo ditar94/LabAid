@@ -3,7 +3,8 @@
 Run from a backend directory (``cd backend && python ../e2e/visual/seed_visual_lab.py``)
 with DATABASE_URL pointing at an empty, migrated database. It creates one lab
 filled by the demo seeder (long IVD kit names, storage grids, orders in every
-state, supplies, cocktails) one user per role, and a second lab admin. run.sh seeds the base
+state, supplies, cocktails) one user per role, a second lab admin, and a
+super admin with a few more labs, demo leads and a ticket to manage. run.sh seeds the base
 build's database once and copies it for the PR build, so both builds show
 identical data, timestamps included (the demo seeder
 uses the clock and Python's per-process hash, so seeding twice would differ).
@@ -11,7 +12,7 @@ uses the clock and Python's per-process hash, so seeding twice would differ).
 
 from app.core.database import SessionLocal
 from app.core.security import hash_password
-from app.models.models import Lab, User, UserRole
+from app.models.models import DemoLead, Lab, SupportTicket, User, UserRole
 from app.services.demo_service import seed_demo_lab
 
 PASSWORD = "VisualPass123!"
@@ -65,8 +66,44 @@ def main() -> None:
     # seed_demo_lab only runs on demo labs; turn it into a normal lab after so
     # the demo-only restrictions don't change what the screens show.
     lab.is_demo = False
+    seed_platform(db, users[UserRole.TECH])
     db.commit()
     db.close()
+
+
+def seed_platform(db, tech: User) -> None:
+    """Add what the super admin screens list: labs, demo leads and a ticket.
+
+    Long names and email addresses on purpose: they are what pushes a table
+    wider than a phone.
+    """
+    db.add(User(
+        lab_id=None,
+        email="super_admin@visuallab.io",
+        hashed_password=hash_password(PASSWORD),
+        full_name="Sue Super",
+        role=UserRole.SUPER_ADMIN,
+    ))
+    for name, status in [
+        ("Massachusetts General Flow Cytometry Core Facility", "trial"),
+        ("Brightwell Biotherapeutics Translational Immunology", "past_due"),
+        ("Northshore Clinical Hematopathology Laboratory", "invoice_pending"),
+        ("Old Harbor Research Institute", "cancelled"),
+    ]:
+        db.add(Lab(name=name, billing_status=status, settings={"setup_complete": True}))
+    db.add(Lab(name="Demo Lab 1", is_demo=True, demo_status="available"))
+    for i in range(3):
+        db.add(DemoLead(
+            email=f"principal.investigator.{i}@longuniversityname-example.edu",
+            source="landing_page_hero",
+            login_count=i,
+        ))
+    db.add(SupportTicket(
+        lab_id=tech.lab_id,
+        user_id=tech.id,
+        subject="Scanner reads the expiry as the lot on Multitest 6-color TBNK kits",
+        message="Scanning the outer box fills the lot field with the expiry date.",
+    ))
 
 
 if __name__ == "__main__":

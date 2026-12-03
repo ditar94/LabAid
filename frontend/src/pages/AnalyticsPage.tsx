@@ -74,10 +74,10 @@ function weekKeyInRange(period: string, fromKey: string, toKey: string): boolean
   return monthKey >= fromKey && monthKey <= toKey;
 }
 
-function barCell(value: number, max: number, color: string) {
+function barCell(label: string, value: number, max: number, color: string) {
   const pct = max > 0 ? (value / max) * 100 : 0;
   return (
-    <td style={{ textAlign: "right" }}>
+    <td data-label={label} style={{ textAlign: "right" }}>
       <span className="analytics-bar-cell">
         <span
           className="analytics-bar"
@@ -296,7 +296,7 @@ export default function AnalyticsPage() {
         {periods.length === 0 ? (
           <p className="text-muted">No data for this period.</p>
         ) : (
-          <div className="table-responsive">
+          <div className="table-scroll mobile-cards">
             <table>
               <thead>
                 <tr>
@@ -311,14 +311,14 @@ export default function AnalyticsPage() {
               <tbody>
                 {periods.map((p) => (
                   <tr key={p.period}>
-                    <td>{formatPeriodLabel(p.period)}</td>
-                    {barCell(p.demos, maxDemos, "var(--primary-500)")}
-                    {barCell(p.trials, maxTrials, "var(--warning-500)")}
-                    {barCell(p.paid, maxPaid, "var(--success-500)")}
-                    <td style={{ textAlign: "right" }}>
+                    <td data-label="Period">{formatPeriodLabel(p.period)}</td>
+                    {barCell("Demos", p.demos, maxDemos, "var(--primary-500)")}
+                    {barCell("Trials", p.trials, maxTrials, "var(--warning-500)")}
+                    {barCell("Paid", p.paid, maxPaid, "var(--success-500)")}
+                    <td data-label="Demo → Trial" style={{ textAlign: "right" }}>
                       {p.demos > 0 ? `${((p.trials / p.demos) * 100).toFixed(0)}%` : "-"}
                     </td>
-                    <td style={{ textAlign: "right" }}>
+                    <td data-label="Trial → Paid" style={{ textAlign: "right" }}>
                       {p.trials > 0 ? `${((p.paid / p.trials) * 100).toFixed(0)}%` : "-"}
                     </td>
                   </tr>
@@ -365,7 +365,7 @@ export default function AnalyticsPage() {
             />
           </>
         )}
-        <div className="table-responsive">
+        <div className="table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -381,13 +381,13 @@ export default function AnalyticsPage() {
             <tbody>
               {visibleRows.map((row, i) => (
                 <tr key={`${row.email}-${i}`}>
-                  <td>{row.email}</td>
-                  <td>{row.demo_source || <span className="text-muted">-</span>}</td>
-                  <td>{formatDate(row.demo_date)}</td>
-                  <td style={{ textAlign: "right" }}>{row.demo_logins}</td>
-                  <td>{formatDate(row.signup_date)}</td>
-                  <td>{row.lab_name || <span className="text-muted">-</span>}</td>
-                  <td>{statusBadge(row.billing_status)}</td>
+                  <td data-label="Email">{row.email}</td>
+                  <td data-label="Source">{row.demo_source || <span className="text-muted">-</span>}</td>
+                  <td data-label="Demo Date">{formatDate(row.demo_date)}</td>
+                  <td data-label="Logins" style={{ textAlign: "right" }}>{row.demo_logins}</td>
+                  <td data-label="Signup Date">{formatDate(row.signup_date)}</td>
+                  <td data-label="Lab">{row.lab_name || <span className="text-muted">-</span>}</td>
+                  <td data-label="Status">{statusBadge(row.billing_status)}</td>
                 </tr>
               ))}
               {visibleRows.length === 0 && (

@@ -14,12 +14,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ROLES, authFile, type Role } from "./roles";
-
-const SCREENS = [
-  "dashboard", "inventory", "inventory/count", "scan-search", "storage", "cocktails",
-  "orders", "supplies", "supplies/count", "audit", "reports", "users", "billing", "settings",
-];
+import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile, type Role } from "./roles";
 
 /** Waits until the page and its web fonts have settled. */
 async function settle(page: Page): Promise<void> {
@@ -99,7 +94,7 @@ for (const role of ROLES) {
   test.describe(role, { tag }, () => {
     test.use({ storageState: authFile(role) });
 
-    for (const screen of SCREENS) {
+    for (const screen of LAB_SCREENS) {
       test(screen, async ({ page }) => {
         await open(page, screen);
         await expect(page).toHaveScreenshot(`${role}/${screen.replace("/", "-")}.png`, { fullPage: true });
@@ -107,6 +102,29 @@ for (const role of ROLES) {
     }
   });
 }
+
+// LabAid staff run the platform from a desk and, now and then, a phone.
+test.describe(SUPER_ADMIN, { tag: ["@desktop-and-phone"] }, () => {
+  test.use({ storageState: authFile(SUPER_ADMIN) });
+
+  for (const screen of SUPER_ADMIN_SCREENS) {
+    test(screen, async ({ page }) => {
+      await open(page, screen);
+      await expect(page).toHaveScreenshot(`${SUPER_ADMIN}/${screen}.png`, {
+        fullPage: true,
+        // "From Stripe, updated 11:03 PM" shows the time the page was opened.
+        mask: [page.locator(".saas-updated")],
+      });
+    });
+  }
+
+  test("demo labs tab", async ({ page }) => {
+    await open(page, "demos");
+    await page.getByRole("tab", { name: /^Demo Labs/ }).click();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`${SUPER_ADMIN}/open/demo-labs.png`, { fullPage: true });
+  });
+});
 
 // Interactive states, as a lab admin (sees every button) and a tech (the
 // person at the bench).
