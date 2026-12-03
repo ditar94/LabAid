@@ -1,6 +1,6 @@
 import api from "../api/client";
 
-/** Download a file from the API (a count sheet PDF) under its server-given name. */
+/** Download a file from the API (a count sheet, a CSV, the lab's data export) under its server-given name. */
 export async function downloadFile(path: string, fallbackName: string) {
   const res = await api.get(path, { responseType: "blob" });
   const match = (res.headers["content-disposition"] || "").match(/filename="?([^"]+)"?/);

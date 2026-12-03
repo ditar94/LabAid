@@ -4,7 +4,8 @@ import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import ToggleSwitch from "../components/ToggleSwitch";
-import { Shield } from "lucide-react";
+import { Download, Shield } from "lucide-react";
+import { downloadFile } from "../utils/download";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
 
@@ -15,6 +16,7 @@ export default function SettingsPage() {
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [showSsoModal, setShowSsoModal] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [expiryDays, setExpiryDays] = useState(labSettings.expiry_warn_days ?? DEFAULT_EXPIRY_WARN_DAYS);
   const expiryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -52,6 +54,17 @@ export default function SettingsPage() {
     expiryTimer.current = setTimeout(() => {
       updateSetting({ expiry_warn_days: val });
     }, 500);
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile("/labs/data-export", "LabAid-export.zip");
+    } catch {
+      addToast("The export could not be built. Please try again.", "danger");
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -228,6 +241,17 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      <div className="setting-row">
+        <div className="setting-label">
+          <div className="setting-title">Export all lab data</div>
+          <div className="setting-desc">Download one zip with every record as spreadsheets (reagents, lots, vials, supplies, orders, audit trail) and every uploaded document, in folders by lot and order</div>
+        </div>
+        <button className="btn-chip btn-chip-primary" onClick={handleExport} disabled={exporting}>
+          <Download size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
+          {exporting ? "Preparing…" : "Download"}
+        </button>
+      </div>
 
       {user.role === "lab_admin" && (
         <button
