@@ -79,15 +79,15 @@ def _require_another_active_admin(db: Session, target: User) -> None:
     """
     if target.role != UserRole.LAB_ADMIN or not target.is_active or not target.lab_id:
         return
-    # Lock the lab's active admins so two admins removing each other at the
-    # same moment can't both see the other as the one who remains.
-    others = db.query(User.id).filter(
+    # Lock every active admin row in the lab, the target's included, so two
+    # admins removing each other at the same moment wait for one another
+    # instead of each seeing the other as the one who remains.
+    admins = db.query(User.id).filter(
         User.lab_id == target.lab_id,
-        User.id != target.id,
         User.role == UserRole.LAB_ADMIN,
         User.is_active.is_(True),
     ).with_for_update().all()
-    if not others:
+    if not any(admin_id != target.id for (admin_id,) in admins):
         raise HTTPException(status_code=400, detail="A lab needs at least one active lab admin")
 
 
