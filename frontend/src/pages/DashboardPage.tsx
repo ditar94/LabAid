@@ -966,7 +966,7 @@ export default function DashboardPage() {
                   hideQc
                   onLotClick={(lot) => navigateToInventory(lot.antibody_id)}
                   prefixColumn={{
-                    header: "Antibody",
+                    header: "Reagent",
                     render: (lot) => renderLotPrefix(lot, <>
                       {pendingQCBadges.get(lot.id)?.map((badge, i) => (
                         <span key={i} className="badge badge-red" style={{ marginLeft: 6, fontSize: "0.7em" }}>{badge}</span>
@@ -1076,7 +1076,7 @@ export default function DashboardPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Antibody</th>
+                  <th>Reagent</th>
                   <th>Lot #</th>
                   <th>Vials</th>
                   <th></th>
@@ -1170,7 +1170,7 @@ export default function DashboardPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Antibody</th>
+                  <th>Reagent</th>
                   <th>Vendor</th>
                   <th>Approved Vials</th>
                   <th>Pending Vials</th>
@@ -1259,7 +1259,7 @@ export default function DashboardPage() {
               hideReceived
               onLotClick={(lot) => navigateToInventory(lot.antibody_id)}
               prefixColumn={{
-                header: "Antibody",
+                header: "Reagent",
                 render: (lot) => renderLotPrefix(lot),
               }}
               extraColumns={[

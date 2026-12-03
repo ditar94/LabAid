@@ -187,7 +187,7 @@ export default function GlobalSearchPage() {
             <thead>
               <tr>
                 <th>Lot #</th>
-                <th>Antibody</th>
+                <th>Reagent</th>
                 <th>QC Status</th>
                 <th>Lab</th>
                 <th></th>

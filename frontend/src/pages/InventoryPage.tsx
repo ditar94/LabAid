@@ -1311,13 +1311,13 @@ export default function InventoryPage() {
             checked={showInactive}
             onChange={() => setShowInactive(!showInactive)}
           />
-          Show inactive antibodies{inactiveRows.length > 0 ? ` (${inactiveRows.length})` : ""}
+          Show inactive reagents{inactiveRows.length > 0 ? ` (${inactiveRows.length})` : ""}
         </label>
         {showInactive && inactiveRows.length > 0 && (
           <table style={{ marginTop: "0.75rem" }}>
             <thead>
               <tr>
-                <th>Antibody</th>
+                <th>Reagent</th>
                 <th>Designation</th>
                 <th>Vendor</th>
                 <th>Catalog #</th>
