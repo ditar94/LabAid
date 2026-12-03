@@ -7199,6 +7199,24 @@ tr.lot-separator-row td {
   white-space: nowrap;
 }
 
+.org-overview-count {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.org-overview-count:hover,
+.org-overview-count:focus-visible {
+  background: var(--danger-50, #fef2f2);
+}
+
 .badge-sister-lab {
   margin-left: var(--space-sm);
   vertical-align: middle;
@@ -10116,4 +10134,306 @@ button.plan-option:disabled { opacity: 0.5; cursor: not-allowed; background: var
     flex-wrap: wrap;
     gap: var(--space-xs) var(--space-md);
   }
+}
+
+/* ── Super admin revenue (RevenueOverview.tsx) ─────────────────────── */
+
+.saas-section { margin-bottom: var(--space-2xl); }
+
+.saas-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-lg);
+}
+
+.saas-section-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.saas-funnel-title { margin-bottom: var(--space-lg); }
+
+.saas-updated {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+  flex-wrap: wrap;
+}
+
+.saas-updated .btn-sm,
+.saas-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saas-link-btn {
+  padding: 0.3rem 0.6rem;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  border-radius: var(--radius-md);
+  background: var(--neutral-200);
+  color: var(--neutral-700);
+  text-decoration: none;
+}
+.saas-link-btn:hover { background: var(--neutral-300); }
+[data-theme="dark"] .saas-link-btn { background: var(--neutral-700); color: var(--neutral-200); }
+
+.saas-spin { animation: saas-spin 0.8s linear infinite; }
+@keyframes saas-spin { to { transform: rotate(360deg); } }
+
+.saas-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+
+.saas-kpi {
+  background: var(--card-bg);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-lg) var(--space-xl);
+  min-width: 0;
+}
+
+.saas-kpi-hero { border-top: 3px solid var(--primary-500); }
+
+.saas-kpi-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.saas-kpi-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  margin: var(--space-xs) 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.saas-kpi-foot { font-size: var(--text-xs); color: var(--text-muted); }
+
+.saas-delta { font-weight: 600; color: var(--text-muted); }
+.saas-delta.up, .saas-text-good { color: var(--success-600); }
+.saas-delta.down, .saas-text-bad { color: var(--danger-600); }
+.saas-text-warn { color: var(--warning-700); }
+[data-theme="dark"] .saas-delta.up, [data-theme="dark"] .saas-text-good { color: var(--success-500); }
+[data-theme="dark"] .saas-delta.down, [data-theme="dark"] .saas-text-bad { color: var(--danger-500); }
+[data-theme="dark"] .saas-text-warn { color: var(--warning-500); }
+
+.saas-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+.saas-grid > .card.saas-card { margin-bottom: 0; }
+.saas-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.saas-span-2 { grid-column: span 2; }
+
+.card.saas-card { margin-bottom: var(--space-xl); min-width: 0; }
+.saas-nowrap { white-space: nowrap; }
+
+.saas-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-lg);
+}
+
+.saas-card-title { margin: 0; font-size: 1rem; font-weight: 700; }
+.saas-card-head .saas-card-title { margin-bottom: 2px; }
+.saas-card > .saas-card-title { margin-bottom: var(--space-md); }
+
+.saas-card-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.saas-card > .saas-card-sub { margin: -6px 0 var(--space-md); }
+
+.saas-card-subtitle {
+  margin: var(--space-lg) 0 var(--space-sm);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border-light);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.saas-list { margin: 0; }
+.saas-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 6px 0;
+  font-size: var(--text-sm);
+}
+.saas-list dt { color: var(--text-secondary); }
+.saas-list dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+.saas-num { text-align: right; font-variant-numeric: tabular-nums; }
+.saas-lab-name { font-weight: 500; overflow-wrap: anywhere; }
+
+/* MRR chart: bars grow from the baseline; the hovered or latest month is solid. */
+.saas-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-md);
+  min-height: 2.6em;
+  margin-bottom: var(--space-md);
+  font-size: var(--text-sm);
+}
+.saas-chart-readout-month { font-weight: 600; color: var(--text-secondary); }
+.saas-chart-readout-value { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.saas-chart-plot {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  height: 180px;
+  border-bottom: 1px solid var(--border);
+}
+
+.saas-chart-col {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: default;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.saas-chart-col:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 2px; }
+
+.saas-chart-bar-track {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 18%;
+}
+
+.saas-chart-bar {
+  display: block;
+  width: 100%;
+  max-width: 36px;
+  background: var(--primary-300);
+  border-radius: 4px 4px 0 0;
+  transition: background var(--duration-normal) var(--ease-out);
+}
+.saas-chart-col.active .saas-chart-bar { background: var(--primary-600); }
+[data-theme="dark"] .saas-chart-bar { background: var(--primary-800); }
+[data-theme="dark"] .saas-chart-col.active .saas-chart-bar { background: var(--primary-400); }
+
+.saas-chart-label {
+  height: 0;
+  overflow: visible;
+  position: relative;
+  top: 6px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+.saas-chart-col.active .saas-chart-label { color: var(--text); font-weight: 600; }
+.saas-chart { padding-bottom: 22px; }
+
+/* Share bars for plan mix and cancellation reasons. */
+.saas-share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md); }
+.saas-share-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  font-size: var(--text-sm);
+  margin-bottom: 4px;
+}
+.saas-share-track {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-muted);
+  overflow: hidden;
+}
+.saas-share-fill { display: block; height: 100%; border-radius: 3px; background: var(--primary-500); }
+.saas-share-fill.muted { background: var(--neutral-400); }
+
+/* Dashboard strip linking to the full revenue view. */
+.saas-headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-2xl);
+  padding: var(--space-lg) var(--space-xl);
+  margin-bottom: var(--space-lg);
+  background: var(--card-bg);
+  border: 1px solid var(--border-light);
+  border-left: 4px solid var(--primary-500);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  text-decoration: none;
+  transition: box-shadow var(--duration-normal) var(--ease-out);
+}
+.saas-headline:hover { box-shadow: var(--shadow-md); }
+.saas-headline > div { display: flex; flex-direction: column; }
+.saas-headline-value { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.saas-headline-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+.saas-headline-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+@media (max-width: 1024px) {
+  .saas-grid, .saas-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .saas-span-2 { grid-column: auto; }
+}
+
+@media (max-width: 768px) {
+  /* The app hides view toggles on phones; this one filters data, so keep it. */
+  .view-toggle.saas-window-toggle { display: inline-flex; }
+  .saas-table-scroll { overflow-x: auto; }
+  .saas-table-scroll table { min-width: 520px; }
+  .saas-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+  .saas-kpi { padding: var(--space-md) var(--space-lg); }
+  .saas-kpi-hero { grid-column: 1 / -1; }
+  .saas-kpi-value { font-size: 1.4rem; }
+  .saas-chart-plot { height: 140px; }
+  .saas-chart-label { font-size: 0.6rem; }
+  .saas-headline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); padding: var(--space-md) var(--space-lg); }
+  .saas-headline-link { margin-left: 0; }
 }

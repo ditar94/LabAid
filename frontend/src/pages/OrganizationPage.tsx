@@ -18,13 +18,14 @@ import { errorDetail } from "../utils/supplies";
 const money = (amount: string | number) =>
   Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-const COUNT_COLUMNS: { key: keyof LabOverviewRow; label: string; warn: boolean }[] = [
-  { key: "low_stock_reagents", label: "Low reagents", warn: true },
-  { key: "low_stock_supplies", label: "Low supplies", warn: true },
-  { key: "expiring_lots", label: "Expiring lots", warn: true },
-  { key: "pending_qc", label: "Pending QC", warn: true },
+// ``target`` is the page in that lab that lists what the number counts.
+const COUNT_COLUMNS: { key: keyof LabOverviewRow; label: string; warn: boolean; target?: string }[] = [
+  { key: "low_stock_reagents", label: "Low reagents", warn: true, target: "/dashboard?open=low" },
+  { key: "low_stock_supplies", label: "Low supplies", warn: true, target: "/dashboard?open=low" },
+  { key: "expiring_lots", label: "Expiring lots", warn: true, target: "/dashboard?open=expiring" },
+  { key: "pending_qc", label: "Pending QC", warn: true, target: "/dashboard?open=pending" },
   { key: "overstocked", label: "Overstocked", warn: true },
-  { key: "open_orders", label: "Open orders", warn: false },
+  { key: "open_orders", label: "Open orders", warn: false, target: "/orders" },
 ];
 
 export default function OrganizationPage() {
@@ -38,15 +39,15 @@ export default function OrganizationPage() {
     queryFn: () => api.get("/organizations/overview", { params: { tz } }).then((r) => r.data),
   });
 
-  const openLab = async (row: LabOverviewRow) => {
+  const openLab = async (row: LabOverviewRow, target = "/dashboard") => {
     if (row.is_current) {
-      navigate("/dashboard");
+      navigate(target);
       return;
     }
     setOpening(row.lab_id);
     try {
       await switchLab(row.lab_id);
-      navigate("/dashboard");
+      navigate(target);
     } catch (err) {
       addToast(errorDetail(err, "Couldn't open that lab"), "danger");
     } finally {
@@ -63,7 +64,7 @@ export default function OrganizationPage() {
         <h1>All labs</h1>
       </div>
       <p className="page-desc">
-        Stock, QC and this month's spend for each lab you manage. Open a lab to act on it.
+        Stock, QC and this month's spend for each lab you manage. Select a number to open that lab's list.
       </p>
 
       {isLoading ? (
@@ -98,15 +99,29 @@ export default function OrganizationPage() {
                     const value = Number(r[c.key]);
                     return (
                       <td key={c.key} data-label={c.label} className={`numeric${c.warn && value > 0 ? " org-overview-flag" : ""}`}>
-                        {value}
+                        {c.target && value > 0 ? (
+                          <button
+                            type="button"
+                            className="org-overview-count"
+                            onClick={() => openLab(r, c.target)}
+                            disabled={opening !== null}
+                            aria-label={`${c.label} in ${r.lab_name}: ${value}, open list`}
+                          >
+                            {value}
+                          </button>
+                        ) : (
+                          value
+                        )}
                       </td>
                     );
                   })}
                   <td data-label="Spend this month" className="numeric">{money(r.spend_this_month)}</td>
                   <td className="action-btns">
-                    <button className="btn-sm btn-secondary" onClick={() => openLab(r)} disabled={opening !== null}>
-                      {opening === r.lab_id ? "Opening…" : "Open lab"}
-                    </button>
+                    {!r.is_current && (
+                      <button className="btn-sm btn-secondary" onClick={() => openLab(r)} disabled={opening !== null}>
+                        {opening === r.lab_id ? "Opening…" : "Open lab"}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
