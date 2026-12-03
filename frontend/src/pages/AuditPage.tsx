@@ -61,6 +61,12 @@ const ACTION_OPTIONS = [
     { value: "user.password_reset", label: "Password Reset" },
     { value: "storage_unit.created", label: "Storage Unit Created" },
   ]},
+  { group: "Sign-ins", items: [
+    { value: "user.login", label: "Signed In" },
+    { value: "user.login_sso", label: "Signed In (SSO)" },
+    { value: "user.login_failed", label: "Failed Sign-in" },
+    { value: "user.locked_out", label: "Account Locked" },
+  ]},
   { group: "Support", items: [
     { value: "support.impersonate_start", label: "Impersonation Started" },
     { value: "support.impersonate_end", label: "Impersonation Ended" },

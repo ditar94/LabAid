@@ -138,6 +138,7 @@ The log shows each row's entity by name through `batch_resolve_audit_logs`. Anti
 ## Authentication
 
 - **Password login** (`routers/auth.py`): bcrypt hashes, a JWT in an HttpOnly cookie, and login rate limiting via slowapi. New users get an invite link to set their password. Resets use single-use tokens.
+- **Sign-in audit**: successful, failed and locked-out sign-ins are written to the person's lab audit log (`user.login`, `user.login_sso`, `user.login_failed`, `user.locked_out`). The Audit page hides them unless filtered for. A super admin outside any lab has no lab log, so their account events go to the application log.
 - **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts.
 - **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs.
 

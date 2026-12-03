@@ -39,6 +39,10 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 const ACTION_LABEL_OVERRIDES: Record<string, string> = {
   "support.impersonate_start": "Support session started",
   "support.impersonate_end": "Support session ended",
+  "user.login": "Signed in",
+  "user.login_sso": "Signed in with SSO",
+  "user.login_failed": "Failed sign-in",
+  "user.locked_out": "Account locked",
 };
 
 /**
