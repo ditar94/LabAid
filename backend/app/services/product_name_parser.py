@@ -283,3 +283,72 @@ def parse_product_fields(
             result.fluorochrome_raw = desc_result.fluorochrome_raw
 
     return result
+
+
+# ── "Target-Fluorochrome" names (Beckman Coulter, Miltenyi) ─────────────────
+# Beckman and Miltenyi list IVD reagents in GUDID as "CD45 -Krome Orange" or
+# "CD4-VioBlue". The general parser above splits words on spaces only, so it
+# finds the target but not the hyphen-joined fluorochrome. This parser is only
+# used for those vendors, so BD and Sysmex results are untouched.
+
+# Their own dye names, which the shared fluorochrome catalog doesn't list.
+# Kept as the vendor writes them, because that's what their users put in panels.
+VENDOR_DYES: dict[str, str] = {
+    "PC5": "PC5",
+    "PC55": "PC5.5",
+    "PC7": "PC7",
+    "ECD": "ECD",
+    "KROMEORANGE": "KROME ORANGE",
+    "APCALEXAFLUOR700": "APC-ALEXA FLUOR 700",
+    "APCALEXAFLUOR750": "APC-ALEXA FLUOR 750",
+    "SNV428": "SNV428",
+    "SNV605": "SNV605",
+    "SNV786": "SNV786",
+    "VIOBLUE": "VIOBLUE",
+    "VIOGREEN": "VIOGREEN",
+    "VIO515": "VIO515",
+    "VIOBRIGHTFITC": "VIOBRIGHT FITC",
+    "PEVIO615": "PE-VIO615",
+    "PEVIO770": "PE-VIO770",
+    "APCVIO770": "APC-VIO770",
+}
+
+# Trailing "(Clone BW242/412)" and similar notes after the dye.
+_TRAILING_NOTE = re.compile(r'\s*\([^)]*\)\s*$')
+
+
+def _known_dye(text: str) -> str | None:
+    """Canonical name for a dye, from the vendor list or the shared catalog."""
+    key = normalize_fluoro_key(_TRAILING_NOTE.sub('', text))
+    return VENDOR_DYES.get(key) or FLUOROCHROME_CANONICAL.get(key)
+
+
+def parse_hyphenated_product(name: str | None) -> ParsedProduct:
+    """Split a "Target-Fluorochrome" product name such as "CD45 -Krome Orange".
+
+    Tries each hyphen from the left and takes the first split whose right side
+    is a known dye, so hyphens inside the target ("Anti-TCR", "HLA-DR") stay
+    with the target. The target drops an "Anti-" prefix and, for CD markers,
+    a parenthetical alias ("CD335(NKp46)" becomes "CD335").
+    """
+    if not name:
+        return ParsedProduct()
+    cleaned = _clean_name(name)
+    for i, char in enumerate(cleaned):
+        if char != '-':
+            continue
+        dye = _known_dye(cleaned[i + 1:])
+        target = cleaned[:i].strip()
+        if not dye or not target:
+            continue
+        target = re.sub(r'^Anti[-\s]+', '', target, flags=re.IGNORECASE)
+        cd = re.match(r'^(CD\d+[A-Za-z]*)\s*\(', target)
+        if cd:
+            target = cd.group(1)
+        return ParsedProduct(
+            target=target,
+            fluorochrome=dye,
+            target_raw=cleaned[:i].strip(),
+            fluorochrome_raw=cleaned[i + 1:].strip(),
+        )
+    return ParsedProduct()

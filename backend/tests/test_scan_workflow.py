@@ -682,3 +682,76 @@ class TestApprovalSeesOtherScannerFormats:
         request_id = _submit_request(client, tech, barcode=camera)
         _add_lot(db, other_lab, f"01{BD_CD45_GTIN}10412345617280630", lot_number="4123456")
         assert client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor)).status_code == 200
+
+
+# ── Other IVD suppliers listed in AccessGUDID ─────────────────────────────
+
+from app.services.product_name_parser import parse_hyphenated_product  # noqa: E402
+
+
+def _gudid(company, catalog, brand, description):
+    return {"brand_name": brand, "company_name": company, "catalog_number": catalog, "description": description}
+
+
+class TestOtherIvdSuppliers:
+    @pytest.mark.parametrize("name,target,dye", [
+        ("CD45 -Krome Orange", "CD45", "KROME ORANGE"),
+        ("CD20-PC5.5", "CD20", "PC5.5"),
+        ("CD123-APC -Alexa Fluor 700", "CD123", "APC-ALEXA FLUOR 700"),
+        ("CD335(NKp46)-PE", "CD335", "PE"),
+        ("Anti-HLA-DR -Krome Orange", "HLA-DR", "KROME ORANGE"),
+        ("Anti-TCR Cß1 (TRBC1)-SNv428", "TCR Cß1 (TRBC1)", "SNV428"),
+        ("CD4-VioBlue", "CD4", "VIOBLUE"),
+        ("Anti-TCRa/b-PE (Clone BW242/412)", "TCRa/b", "PE"),
+    ])
+    def test_hyphenated_names(self, name, target, dye):
+        parsed = parse_hyphenated_product(name)
+        assert (parsed.target, parsed.fluorochrome) == (target, dye)
+
+    @pytest.mark.parametrize("name", ["CD19 Freeze-dried", "Beckmancoulter", "", None])
+    def test_names_without_a_dye_are_not_split(self, name):
+        assert parse_hyphenated_product(name).fluorochrome is None
+
+    def _enrich(self, client, tech, gtin, device):
+        with patch("app.routers.scan.lookup_gudid", new=AsyncMock(return_value=[device])):
+            return client.post(
+                "/api/scan/enrich", headers=_headers(tech), json={"barcode": f"01{gtin}17280630101234"},
+            ).json()
+
+    def test_beckman_reagent_is_filled_in(self, client, tech):
+        body = self._enrich(client, tech, "15099590209070", _gudid(
+            "IMMUNOTECH", "A96416", "Beckmancoulter", "CD45 -Krome Orange"))
+        assert (body["vendor"], body["catalog_number"]) == ("BECKMAN COULTER", "A96416")
+        assert (body["target"], body["fluorochrome"]) == ("CD45", "KROME ORANGE")
+
+    def test_beckman_tandem_keeps_both_dyes(self, client, tech):
+        body = self._enrich(client, tech, "15099590000000", _gudid(
+            "IMMUNOTECH", "B24028", "Beckmancoulter", "CD123-APC -Alexa Fluor 700"))
+        assert body["fluorochrome"] == "APC-ALEXA FLUOR 700"
+
+    def test_miltenyi_reagent_is_filled_in(self, client, tech):
+        body = self._enrich(client, tech, "04049934134524", _gudid(
+            "Miltenyi Biotec B.V. & Co. KG", "170-081-007", "CD4-VioBlue",
+            "The antibody VIT4 is a monoclonal murine IgG2a antibody"))
+        assert body["vendor"] == "MILTENYI"
+        assert (body["target"], body["fluorochrome"]) == ("CD4", "VIOBLUE")
+
+    def test_agilent_dako_reagent_is_filled_in(self, client, tech):
+        body = self._enrich(client, tech, "05700572515845", _gudid(
+            "AGILENT TECHNOLOGIES SINGAPORE PTE LTD", "F0861", "Mono Mo A-Hu CD45/FITC",
+            "Monoclonal Mouse Anti-Human CD45/FITC Clone T29/33"))
+        assert body["vendor"] == "AGILENT"
+        assert (body["target"], body["fluorochrome"]) == ("CD45", "FITC")
+
+    def test_biolegend_clinical_reagent_is_filled_in(self, client, tech):
+        body = self._enrich(client, tech, "00810034701589", _gudid(
+            "BIOLEGEND, INC.", "982316", "FITC anti-human CD45",
+            "URL: https://www.biolegend.com/en-us/products/fitc-anti-human-cd45-19889"))
+        assert body["vendor"] == "BIOLEGEND"
+        assert (body["target"], body["fluorochrome"]) == ("CD45", "FITC")
+
+    def test_bd_names_are_not_run_through_the_hyphen_parser(self, client, tech):
+        # The same text gives a different answer from each parser, so this
+        # shows BD keeps the general parser's result.
+        body = self._enrich(client, tech, BD_CD45_GTIN, {**BD_CD45_GUDID, "description": "CD38-APC -Alexa Fluor 700"})
+        assert (body["vendor"], body["fluorochrome"]) == ("BD", "ALEXA FLUOR 700")

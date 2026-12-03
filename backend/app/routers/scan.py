@@ -34,11 +34,14 @@ from app.services.lot_matching import find_lot_by_gs1_label
 from app.services.gudid_client import lookup_gudid, search_gudid_by_catalog
 from app.services.vendor_catalog_service import get_fluorochrome_variations, lookup_vendor_catalog
 from app.services.vendor_catalog_names import get_vendor_suggestion, normalize_vendor
-from app.services.product_name_parser import parse_product_fields
+from app.services.product_name_parser import parse_hyphenated_product, parse_product_fields
 from app.services.sysmex_catalog import lookup_sysmex_catalog
 from app.services.fluorochrome_catalog import normalize_fluorochrome
 
 router = APIRouter(prefix="/api/scan", tags=["scan"])
+
+# Vendors whose GUDID names read "Target-Fluorochrome" ("CD45 -Krome Orange").
+HYPHEN_NAMED_VENDORS = {"BECKMAN COULTER", "MILTENYI"}
 
 
 def _build_cocktail_scan_result(
@@ -646,6 +649,13 @@ async def scan_enrich(
         else:
             parsed_target = parsed.target
             parsed_fluorochrome = parsed.fluorochrome
+            if vendor in HYPHEN_NAMED_VENDORS:
+                for name in (device.description, device.brand_name):
+                    hyphenated = parse_hyphenated_product(name)
+                    if hyphenated.fluorochrome:
+                        parsed_target = hyphenated.target
+                        parsed_fluorochrome = hyphenated.fluorochrome
+                        break
 
     # Get vendor suggestion if vendor doesn't match catalog exactly
     vendor_suggestion = get_vendor_suggestion(vendor) if vendor else None

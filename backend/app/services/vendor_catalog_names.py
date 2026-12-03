@@ -71,12 +71,15 @@ VENDOR_CANONICAL: dict[str, str] = {
     "MILTENYIBIOTECBV": "MILTENYI",
     "MILTENYIBIOTECLLC": "MILTENYI",
     "MILTENYIBIOTECINCORP": "MILTENYI",
+    "MILTENYIBIOTECBVKG": "MILTENYI",  # GUDID: "Miltenyi Biotec B.V. & Co. KG"
 
     # ── Beckman Coulter ──────────────────────────────────────────────────────
     "BECKMAN": "BECKMAN COULTER",
     "BECKMANCOULTER": "BECKMAN COULTER",
     "BECKMANCOULTERINC": "BECKMAN COULTER",
     "BECKMANCOULTERLLC": "BECKMAN COULTER",
+    "BECKMANCOULTERIRELAND": "BECKMAN COULTER",
+    "IMMUNOTECH": "BECKMAN COULTER",  # Beckman subsidiary that lists its flow reagents in GUDID
 
     # ── Sony Biotechnology ───────────────────────────────────────────────────
     "SONY": "SONY",
@@ -102,6 +105,7 @@ VENDOR_CANONICAL: dict[str, str] = {
     "AGILENTTECHNOLOGIESINC": "AGILENT",
     "DAKO": "AGILENT",
     "DAKOCYTOMATION": "AGILENT",
+    "AGILENTTECHNOLOGIESSINGAPOREPTE": "AGILENT",  # GUDID labeler for Dako reagents
 
     # ── R&D Systems / BioTechne ──────────────────────────────────────────────
     "RDSYSTEMS": "R&D SYSTEMS",
@@ -179,6 +183,7 @@ VENDOR_CANONICAL: dict[str, str] = {
     # ── Exbio ────────────────────────────────────────────────────────────────
     "EXBIO": "EXBIO",
     "EXBIOPRAHA": "EXBIO",
+    "EXBIOPRAHAAS": "EXBIO",
 
     # ── ImmunoTools ──────────────────────────────────────────────────────────
     "IMMUNOTOOLS": "IMMUNOTOOLS",
