@@ -202,7 +202,8 @@ def _email_html(lab: Lab, month: str, summary: dict, previous_total: str) -> str
     def table(title: str, rows: list[dict]) -> str:
         body = "".join(
             f'<tr><td style="padding:4px 0">{escape(r["name"])}</td>'
-            f'<td style="padding:4px 0;text-align:right">{_dollars(r["total"])}</td></tr>'
+            f'<td style="padding:4px 0;text-align:right">'
+            f'{"No price" if r["unpriced"] == r["orders"] else _dollars(r["total"])}</td></tr>'
             for r in rows[:5]
         )
         more = f'<p style="color:#666;font-size:13px">and {len(rows) - 5} more</p>' if len(rows) > 5 else ""
@@ -216,7 +217,7 @@ def _email_html(lab: Lab, month: str, summary: dict, previous_total: str) -> str
         n = summary["unpriced"]
         unpriced = (
             f'<p style="color:#92400E">{n} {"order has" if n == 1 else "orders have"} no price, so '
-            "the total leaves them out. Add the price on the order to include it.</p>"
+            f'the total leaves {"it" if n == 1 else "them"} out. Add the price on the order and it will be counted.</p>'
         )
     orders = summary["orders"]
     return (

@@ -290,7 +290,8 @@ class TestMonthlyEmail:
     def test_mentions_orders_without_a_price(self, db, lab, admin_user):
         _order(db, lab, admin_user, price=None)
         [email] = build_monthly_spend_emails(db, DECEMBER)
-        assert "1 order has no price" in email.html
+        assert "1 order has no price, so the total leaves it out" in email.html
+        assert "No price" in email.html
 
     def test_escapes_lab_and_vendor_names(self, db, lab, admin_user):
         lab.name = "Lab <b>"
