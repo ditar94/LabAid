@@ -25,6 +25,7 @@ from app.services.audit import log_audit, snapshot_antibody
 from app.services.barcode_parser import parse_sysmex_barcode
 from app.services.gs1_parser import extract_fields, parse_gs1
 from app.services.labels import antibody_label
+from app.services.lot_matching import find_lot_by_gs1_label
 from app.services.vendor_catalog_service import (
     update_shared_catalog_from_catalog_number,
     update_shared_catalog_from_gtin,
@@ -229,7 +230,7 @@ def approve_lot_request(
         db.query(Lot)
         .filter(Lot.lab_id == current_user.lab_id, Lot.vendor_barcode == req.barcode)
         .first()
-    )
+    ) or find_lot_by_gs1_label(db, current_user.lab_id, req.barcode)
     if existing_lot:
         raise HTTPException(
             status_code=409,
