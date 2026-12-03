@@ -18,6 +18,7 @@ import pytest
 from app.core.security import create_access_token, hash_password
 from app.models.models import (
     Antibody,
+    ReagentComponent,
     AuditLog,
     Lab,
     Lot,
@@ -499,3 +500,137 @@ class TestCommunityCatalog:
         })
         entry = db.query(VendorCatalog).one()
         assert (entry.use_count, entry.conflict_count) == (1, 1)
+
+
+# ── Fixes found by these tests ────────────────────────────────────────────
+
+
+class TestSameVialDifferentScanner:
+    """A vial must be found whether it was scanned by phone camera or USB scanner."""
+
+    CAMERA = f"01{BD_CD45_GTIN}104123456{GS}17280630"   # camera keeps the GS separator
+    USB = f"01{BD_CD45_GTIN}10412345617280630"          # keyboard scanner drops it
+
+    def test_usb_scan_finds_lot_registered_by_camera(self, client, db, lab, tech):
+        lot = _add_lot(db, lab, self.CAMERA, lot_number="4123456")
+        res = client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": self.USB})
+        assert res.status_code == 200, res.text
+        assert res.json()["lot"]["id"] == str(lot.id)
+
+    def test_camera_scan_finds_lot_registered_by_usb(self, client, db, lab, tech):
+        lot = _add_lot(db, lab, self.USB, lot_number="4123456")
+        res = client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": f"]d2{self.CAMERA}"})
+        assert res.json()["lot"]["id"] == str(lot.id)
+
+    def test_vial_with_its_own_serial_number_finds_the_lot(self, client, db, lab, tech):
+        lot = _add_lot(db, lab, f"{BD_CD45_LABEL}{GS}21VIAL0001", lot_number="4123456")
+        second_vial = f"{BD_CD45_LABEL}{GS}21VIAL0002"
+        res = client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": second_vial})
+        assert res.json()["lot"]["id"] == str(lot.id)
+
+    def test_new_lot_of_same_product_is_not_matched(self, client, db, lab, tech):
+        _add_lot(db, lab, BD_CD45_LABEL, lot_number="4123456")
+        new_lot = f"01{BD_CD45_GTIN}17290630109999999"
+        assert client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": new_lot}).status_code == 404
+
+    def test_same_lot_number_of_another_product_is_not_matched(self, client, db, lab, tech):
+        _add_lot(db, lab, BD_CD45_LABEL, lot_number="4123456")
+        other_product = f"01{BD_MULTITEST_GTIN}172806301041234567"
+        res = client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": other_product})
+        assert res.status_code == 404
+
+    def test_another_labs_lot_is_not_matched(self, client, db, lab, other_lab, tech):
+        _add_lot(db, other_lab, self.CAMERA, lot_number="4123456")
+        assert client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": self.USB}).status_code == 404
+
+
+class TestNoDuplicateRequests:
+    def test_second_request_for_same_barcode_is_refused_while_pending(self, client, db, lab, tech):
+        _submit_request(client, tech)
+        other_tech = _make_user(db, lab, UserRole.TECH)
+        res = client.post("/api/lot-requests/", headers=_headers(other_tech), json={
+            "barcode": BD_CD45_LABEL, "quantity": 1, "expiration_date": "2028-06-30",
+            "proposed_antibody": {"designation": "ruo", "target": "CD45", "fluorochrome": "PerCP"},
+        })
+        assert res.status_code == 409
+
+    def test_another_labs_pending_request_does_not_block(self, client, db, tech, other_lab):
+        _submit_request(client, _make_user(db, other_lab, UserRole.TECH))
+        _submit_request(client, tech)
+
+    def test_rejected_request_can_be_resubmitted(self, client, tech, supervisor):
+        request_id = _submit_request(client, tech)
+        client.patch(f"/api/lot-requests/{request_id}/reject", headers=_headers(supervisor),
+                     json={"rejection_note": "Enter clone"})
+        _submit_request(client, tech)
+
+    def test_approval_refused_when_barcode_already_in_inventory(self, client, db, lab, tech, supervisor):
+        request_id = _submit_request(client, tech)
+        _add_lot(db, lab, BD_CD45_LABEL, lot_number="4123456")
+        res = client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
+        assert res.status_code == 409
+        assert db.query(Antibody).filter(Antibody.lab_id == lab.id).count() == 1
+
+    def test_another_labs_lot_does_not_block_approval(self, client, db, other_lab, tech, supervisor):
+        request_id = _submit_request(client, tech)
+        _add_lot(db, other_lab, BD_CD45_LABEL, lot_number="4123456")
+        assert client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor)).status_code == 200
+
+
+class TestApprovalTeachesCommunityCatalog:
+    def test_approved_bd_request_teaches_other_labs(self, client, db, tech, supervisor, other_supervisor, no_fda):
+        request_id = _submit_request(client, tech)
+        client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
+
+        entry = db.query(VendorCatalog).one()
+        assert (entry.gtin, entry.catalog_number, entry.target, entry.use_count) == (BD_CD45_GTIN, "340665", "CD45", 1)
+        body = client.post(
+            "/api/scan/enrich", headers=_headers(other_supervisor), json={"barcode": BD_CD45_LABEL},
+        ).json()
+        assert body["from_shared_catalog"] is True
+        no_fda[0].assert_not_awaited()
+
+    def test_approved_sysmex_request_teaches_other_labs(self, client, db, tech, supervisor):
+        request_id = _submit_request(client, tech, barcode=SYSMEX_QR)
+        client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
+        entry = db.query(VendorCatalog).one()
+        assert (entry.gtin, entry.catalog_number) == (None, "AX750746")
+
+    def test_catalog_number_held_by_another_entry_does_not_block_approval(self, client, db, tech, supervisor):
+        db.add(VendorCatalog(catalog_number="340665", vendor="BD", use_count=1, conflict_count=0))
+        db.commit()
+        request_id = _submit_request(client, tech)
+        assert client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor)).status_code == 200
+        assert db.query(VendorCatalog).filter(VendorCatalog.gtin == BD_CD45_GTIN).one().catalog_number is None
+
+    def test_rejected_request_teaches_nothing(self, client, db, tech, supervisor):
+        request_id = _submit_request(client, tech)
+        client.patch(f"/api/lot-requests/{request_id}/reject", headers=_headers(supervisor),
+                     json={"rejection_note": "Not ours"})
+        assert db.query(VendorCatalog).count() == 0
+
+
+class TestReviewKeepsTechDetails:
+    def test_kit_markers_and_reorder_quantity_survive_supervisor_edits(self, client, db, tech, supervisor):
+        res = client.post("/api/lot-requests/", headers=_headers(tech), json={
+            "barcode": BD_MULTITEST_LABEL, "quantity": 2, "expiration_date": "2027-12-31",
+            "proposed_antibody": {
+                "designation": "ivd", "name": "Multitest CD3/CD16+CD56/CD45/CD19", "short_code": "MT4",
+                "vendor": "BD", "catalog_number": "340500", "reorder_quantity": 4,
+                "components": [
+                    {"target": "CD3", "fluorochrome": "FITC", "ordinal": 0},
+                    {"target": "CD16+CD56", "fluorochrome": "PE", "ordinal": 1},
+                ],
+            },
+        })
+        request_id = res.json()["id"]
+        # The review form sends only the fields it shows.
+        res = client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor), json={
+            "proposed_antibody": {"designation": "ivd", "name": "BD Multitest 4-color", "short_code": "MT4"},
+        })
+        assert res.status_code == 200, res.text
+        antibody = db.query(Antibody).one()
+        assert antibody.name == "BD Multitest 4-color"
+        assert antibody.reorder_quantity == 4
+        markers = db.query(ReagentComponent).filter(ReagentComponent.antibody_id == antibody.id).all()
+        assert sorted(m.target for m in markers) == ["CD16+CD56", "CD3"]

@@ -157,3 +157,24 @@ async def test_catalog_number_falls_back_to_version_model():
         result = await lookup_gudid("00000000000001")
 
     assert result[0]["catalog_number"] == "MODEL-99"
+
+
+@pytest.mark.asyncio
+async def test_html_entities_in_names_are_decoded():
+    """GUDID sends trademark symbols as HTML entities, which showed up raw in the form."""
+    raw = {"gudid": {"device": {
+        "brandName": "BD Multitest&#8482;",
+        "companyName": "BECTON, DICKINSON AND COMPANY",
+        "catalogNumber": "644611",
+        "deviceDescription": "BD Multitest&#8482; 6-Color TBNK",
+    }}}
+    mock_client = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.get = AsyncMock(return_value=_mock_response(200, raw))
+
+    with patch("app.services.gudid_client.httpx.AsyncClient", return_value=mock_client):
+        result = await lookup_gudid("00382906446114")
+
+    assert result[0]["brand_name"] == "BD Multitest™"
+    assert result[0]["description"] == "BD Multitest™ 6-Color TBNK"

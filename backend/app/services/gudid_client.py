@@ -6,6 +6,7 @@ to retrieve device metadata such as company name, catalog number, and descriptio
 Results are cached in-memory with a 1-hour TTL.
 """
 
+import html
 import logging
 import time
 from typing import Any
@@ -23,13 +24,18 @@ REQUEST_TIMEOUT = 5.0  # seconds
 _cache: dict[str, tuple[float, list[dict[str, str]]]] = {}
 
 
+def _text(value: str | None) -> str:
+    """GUDID returns some symbols as HTML entities ("BD Multitest&#8482;"); decode them."""
+    return html.unescape(value or "")
+
+
 def _extract_device(device: dict[str, Any]) -> dict[str, str]:
     """Extract relevant fields from a GUDID device record."""
     return {
-        "brand_name": device.get("brandName") or "",
-        "company_name": device.get("companyName") or "",
+        "brand_name": _text(device.get("brandName")),
+        "company_name": _text(device.get("companyName")),
         "catalog_number": device.get("catalogNumber") or device.get("versionModelNumber") or "",
-        "description": device.get("deviceDescription") or "",
+        "description": _text(device.get("deviceDescription")),
     }
 
 
@@ -122,10 +128,10 @@ async def search_gudid_by_catalog(catalog_number: str) -> list[dict[str, str]]:
             # Verify this is actually a match for our catalog number
             if source.get("catalogNumber") == catalog_number or source.get("versionModelNumber") == catalog_number:
                 devices.append({
-                    "brand_name": source.get("brandName") or "",
-                    "company_name": source.get("companyName") or "",
+                    "brand_name": _text(source.get("brandName")),
+                    "company_name": _text(source.get("companyName")),
                     "catalog_number": source.get("catalogNumber") or source.get("versionModelNumber") or "",
-                    "description": source.get("deviceDescription") or "",
+                    "description": _text(source.get("deviceDescription")),
                     "gtin": source.get("primaryDeviceId") or "",
                 })
 
