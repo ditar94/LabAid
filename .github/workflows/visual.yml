@@ -16,17 +16,23 @@ on:
       - "e2e/visual/**"
       - ".github/workflows/visual.yml"
 
-concurrency:
-  group: visual-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
 jobs:
   visual:
     name: Visual Regression
+    # Every label event runs too: a skipped run would count as the newest
+    # result and could hide a failing one. (Removing the label from this job
+    # uses GITHUB_TOKEN, which doesn't start another run.)
+    concurrency:
+      group: visual-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Only to take the review label off when new commits arrive.
+      pull-requests: write
     timeout-minutes: 60
     services:
       postgres:
@@ -93,10 +99,19 @@ jobs:
           path: visual-work/report
           retention-days: 14
 
+      # A review covers the screens as they were. New commits need a new look.
+      - name: Clear a stale review
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/visual-change-reviewed" \
+            >/dev/null 2>&1 || true
+
       - name: Decide
         env:
           OUTCOME: ${{ steps.compare.outcome }}
-          REVIEWED: ${{ contains(github.event.pull_request.labels.*.name, 'visual-change-reviewed') }}
+          REVIEWED: ${{ github.event.action != 'synchronize' && contains(github.event.pull_request.labels.*.name, 'visual-change-reviewed') }}
         run: |
           changed=$(find visual-work/results -name '*-diff.png' 2>/dev/null | wc -l)
           new=$(find visual-work/results -name '*-actual.png' 2>/dev/null | wc -l)
@@ -114,7 +129,9 @@ jobs:
           if [ "$OUTCOME" = success ]; then exit 0; fi
           # No report means the comparison itself broke (a server didn't
           # start, a migration failed); a label can't approve that.
-          if [ ! -f visual-work/report/index.html ]; then
+          # Without base screenshots every PR screenshot looks "new", which a
+          # label must not wave through.
+          if [ ! -f visual-work/report/index.html ] || [ -z "$(find visual-work/baseline -name '*.png' 2>/dev/null | head -1)" ]; then
             echo "::error::The comparison didn't run. See the Compare screenshots step."
             exit 1
           fi
