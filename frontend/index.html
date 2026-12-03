@@ -1039,6 +1039,13 @@
       .footer-top { flex-direction: column; gap: 1.5rem; }
       .footer-links { gap: 1.5rem; }
     }
+    /* Four nav items don't fit beside the wordmark on a phone, so show the icon alone. */
+    @media (max-width: 480px) {
+      .nav-logo-text { display: none; }
+      .nav-links { gap: 0.9rem; }
+      .nav-link, .nav-login { white-space: nowrap; }
+      .nav-login { padding: 0.45rem 1rem; }
+    }
   </style>
 </head>
 <body>
@@ -1052,6 +1059,7 @@
       </a>
       <div class="nav-links">
         <a href="/pricing" class="nav-link">Pricing</a>
+        <a href="/about" class="nav-link">About</a>
         <button class="nav-link" onclick="openDemoModal()" style="font-size:0.9rem">Try Demo</button>
         <a href="/login" class="nav-login">Log In</a>
       </div>
@@ -1425,6 +1433,7 @@
         </div>
         <div class="footer-links">
           <a href="/pricing">Pricing</a>
+          <a href="/about">About</a>
           <button onclick="openDemoModal()" style="font-size:0.88rem;font-weight:500;color:var(--slate-400);transition:color 0.25s" onmouseover="this.style.color='white'" onmouseout="this.style.color='var(--slate-400)'">Try Demo</button>
           <button onclick="openTermsModal()" style="font-size:0.88rem;font-weight:500;color:var(--slate-400);transition:color 0.25s" onmouseover="this.style.color='white'" onmouseout="this.style.color='var(--slate-400)'">Terms</button>
           <button onclick="openPrivacyModal()" style="font-size:0.88rem;font-weight:500;color:var(--slate-400);transition:color 0.25s" onmouseover="this.style.color='white'" onmouseout="this.style.color='var(--slate-400)'">Privacy</button>

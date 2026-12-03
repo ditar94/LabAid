@@ -664,6 +664,13 @@
       .footer-top { flex-direction: column; gap: 1.5rem; }
       .footer-links { gap: 1.5rem; }
     }
+    /* Four nav items don't fit beside the wordmark on a phone, so show the icon alone. */
+    @media (max-width: 480px) {
+      .nav-logo-text { display: none; }
+      .nav-links { gap: 0.9rem; }
+      .nav-link, .nav-login { white-space: nowrap; }
+      .nav-login { padding: 0.45rem 1rem; }
+    }
   </style>
 </head>
 <body>
@@ -677,6 +684,7 @@
       </a>
       <div class="nav-links">
         <a href="/" class="nav-link">Home</a>
+        <a href="/about" class="nav-link">About</a>
         <a href="/#demo" class="nav-link">Try Demo</a>
         <a href="/login" class="nav-login">Log In</a>
       </div>
@@ -848,6 +856,7 @@
         </div>
         <div class="footer-links">
           <a href="/">Home</a>
+          <a href="/about">About</a>
           <a href="/#demo">Try Demo</a>
           <button onclick="openTermsModal()" style="font-size:0.88rem;font-weight:500;color:var(--slate-400);transition:color 0.25s" onmouseover="this.style.color='white'" onmouseout="this.style.color='var(--slate-400)'">Terms</button>
           <button onclick="openPrivacyModal()" style="font-size:0.88rem;font-weight:500;color:var(--slate-400);transition:color 0.25s" onmouseover="this.style.color='white'" onmouseout="this.style.color='var(--slate-400)'">Privacy</button>
