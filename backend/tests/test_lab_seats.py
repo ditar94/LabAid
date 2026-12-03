@@ -435,3 +435,79 @@ def test_bootstrap_lists_labs_for_switcher(client, org, admin_user, seat, auth_h
 def test_bootstrap_lists_no_labs_for_super_admin(client, super_token):
     res = client.get("/api/bootstrap", headers={"Authorization": f"Bearer {super_token}"})
     assert res.json()["my_labs"] == []
+
+
+# ── Review follow-ups ────────────────────────────────────────────────────────
+
+
+def test_seat_in_lab_that_left_the_organization_cannot_be_entered(client, db, org, lab, seat, auth_headers):
+    # Regrouping after a seat was made: the seat stays on record but is unusable.
+    org["sister"].organization_id = None
+    db.commit()
+    assert _switch(client, auth_headers, org["sister"].id).status_code == 404
+    assert "Sister Lab" not in client.get("/api/auth/my-labs", headers=auth_headers).text
+
+
+def test_seat_cannot_be_reactivated_after_home_lab_leaves(client, db, org, lab, seat, super_token, auth_headers):
+    sister_admin = _bearer(org["sister_admin"])
+    assert client.patch(f"/api/auth/users/{seat.id}", headers=sister_admin, json={"is_active": False}).status_code == 200
+    res = client.put(f"/api/organizations/labs/{lab.id}", headers={"Authorization": f"Bearer {super_token}"},
+                     json={"organization_id": None})
+    assert res.status_code == 200
+    res = client.patch(f"/api/auth/users/{seat.id}", headers=sister_admin, json={"is_active": True})
+    assert res.status_code == 400
+    db.refresh(seat)
+    assert seat.is_active is False
+    assert _switch(client, auth_headers, org["sister"].id).status_code == 404
+
+
+def test_seat_can_be_reactivated_inside_the_organization(client, db, org, seat):
+    sister_admin = _bearer(org["sister_admin"])
+    client.patch(f"/api/auth/users/{seat.id}", headers=sister_admin, json={"is_active": False})
+    res = client.patch(f"/api/auth/users/{seat.id}", headers=sister_admin, json={"is_active": True})
+    assert res.status_code == 200
+    db.refresh(seat)
+    assert seat.is_active is True
+
+
+def test_switch_to_deleted_lab_is_404(client, db, org, seat, auth_headers):
+    from datetime import datetime, timezone
+    org["sister"].deleted_at = datetime.now(timezone.utc)
+    db.commit()
+    assert _switch(client, auth_headers, org["sister"].id).status_code == 404
+
+
+def test_demo_lab_cannot_join_an_organization(client, db, org, super_token):
+    demo = Lab(id=uuid.uuid4(), name="Demo Lab", is_active=True, is_demo=True, settings={})
+    db.add(demo)
+    db.commit()
+    res = client.put(f"/api/organizations/labs/{demo.id}", headers={"Authorization": f"Bearer {super_token}"},
+                     json={"organization_id": str(org["org"].id)})
+    assert res.status_code == 404
+    db.refresh(demo)
+    assert demo.organization_id is None
+
+
+def test_impersonating_super_admin_has_no_labs_to_switch(client, db, lab, super_admin, seat):
+    lab.settings = {"support_access_enabled": True}
+    db.commit()
+    token = create_access_token({"sub": str(super_admin.id), "lab_id": str(lab.id),
+                                 "role": "super_admin", "impersonating": True})
+    res = client.get("/api/auth/my-labs", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_case_only_email_fix_on_home_row_with_seats(client, db, lab, org, admin_user, seat):
+    # Rows saved before emails were lowercased; seats copied the same spelling.
+    admin_user.email = "Admin@Test.com"
+    seat.email = "Admin@Test.com"
+    home_admin = User(id=uuid.uuid4(), lab_id=lab.id, email="boss@test.com", hashed_password=hash_password("x"),
+                      full_name="Boss", role=UserRole.LAB_ADMIN, is_active=True, must_change_password=False)
+    admin_user.role = UserRole.SUPERVISOR
+    db.add(home_admin)
+    db.commit()
+    res = client.patch(f"/api/auth/users/{admin_user.id}", headers=_bearer(home_admin), json={"email": "admin@test.com"})
+    assert res.status_code == 200, res.text
+    db.refresh(seat)
+    assert seat.email == "admin@test.com"

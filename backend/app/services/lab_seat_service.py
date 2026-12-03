@@ -48,20 +48,32 @@ def _seat_query(db: Session, user: User):
     )
 
 
+def _usable(db: Session, user: User, rows: list[tuple[User, Lab]]) -> list[tuple[User, Lab]]:
+    """Drop extra seats whose lab no longer shares an organization with the home lab.
+
+    A seat only makes sense inside one organization. If labs are regrouped
+    after a seat was made, the seat stays on record but can't be entered.
+    """
+    home = db.get(User, home_user_id(user))
+    home_org = db.query(Lab.organization_id).filter(Lab.id == home.lab_id).scalar() if home else None
+    return [
+        (seat, lab) for seat, lab in rows
+        if seat.primary_user_id is None or (home_org is not None and lab.organization_id == home_org)
+    ]
+
+
 def list_seats(db: Session, user: User) -> list[tuple[User, Lab]]:
     """Every lab this person can switch to, sorted by lab name."""
     if user.lab_id is None or user.role == UserRole.SUPER_ADMIN:
         return []
-    return _seat_query(db, user).order_by(Lab.name).all()
+    return _usable(db, user, _seat_query(db, user).order_by(Lab.name).all())
 
 
 def seat_summaries(db: Session, user: User) -> list[dict]:
     """The labs to offer in the lab switcher, marking the one in use.
 
-    Empty during super admin support access, which has its own way in.
+    Empty for super admins, including during support access.
     """
-    if getattr(user, "_is_impersonating", False):
-        return []
     return [
         {"lab_id": lab.id, "lab_name": lab.name, "role": seat.role, "is_current": seat.id == user.id}
         for seat, lab in list_seats(db, user)
@@ -70,7 +82,8 @@ def seat_summaries(db: Session, user: User) -> list[dict]:
 
 def find_seat(db: Session, user: User, lab_id: UUID) -> tuple[User, Lab] | None:
     """This person's active seat in ``lab_id``, or None."""
-    return _seat_query(db, user).filter(User.lab_id == lab_id).first()
+    rows = _usable(db, user, _seat_query(db, user).filter(User.lab_id == lab_id).all())
+    return rows[0] if rows else None
 
 
 def labs_share_organization(db: Session, lab_a_id: UUID, lab_b_id: UUID) -> bool:
@@ -118,6 +131,16 @@ def add_seat(db: Session, *, home: User, lab_id: UUID, role: UserRole, actor: Us
     return seat
 
 
+def check_seat_reactivation(db: Session, seat: User) -> None:
+    """Refuse to reactivate a seat whose home lab has left this lab's organization."""
+    home = db.get(User, seat.primary_user_id)
+    if home is None or home.lab_id is None or not labs_share_organization(db, home.lab_id, seat.lab_id):
+        raise HTTPException(
+            status_code=400,
+            detail="This person's home lab is no longer in your organization, so they can't be reactivated here.",
+        )
+
+
 def sync_seat_emails(db: Session, home: User, actor: User) -> None:
     """Copy a home row's new email to the person's extra seats, so lab notices reach them."""
     for seat in db.query(User).filter(User.primary_user_id == home.id, User.email != home.email):
@@ -141,7 +164,11 @@ def sync_seat_emails(db: Session, home: User, actor: User) -> None:
 
 
 def create_organization(db: Session, name: str) -> Organization:
-    """Create an empty organization. Raises 400 if the name is taken."""
+    """Create an empty organization. Raises 400 if the name is taken.
+
+    Not audited by itself: audit entries belong to a lab, so each lab that
+    joins records a ``lab.organization_changed`` entry instead.
+    """
     name = name.strip()
     if db.query(Organization).filter(func.lower(Organization.name) == name.lower()).first():
         raise HTTPException(status_code=400, detail="An organization with this name already exists")

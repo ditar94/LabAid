@@ -320,7 +320,6 @@ def create_user(
         if not (
             target_lab_id
             and existing.lab_id
-            and existing.role != UserRole.SUPER_ADMIN
             and lab_seat_service.labs_share_organization(db, existing.lab_id, target_lab_id)
         ):
             raise HTTPException(status_code=400, detail="Email already registered")
@@ -701,6 +700,8 @@ def update_user(
             changes.append(f"email changed from {before['email']} to {new_email}")
 
     if body.is_active is not None and body.is_active != target.is_active:
+        if body.is_active and target.primary_user_id is not None:
+            lab_seat_service.check_seat_reactivation(db, target)
         target.is_active = body.is_active
         changes.append("deactivated" if not body.is_active else "reactivated")
 

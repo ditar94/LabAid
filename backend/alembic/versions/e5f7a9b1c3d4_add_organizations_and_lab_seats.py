@@ -7,7 +7,7 @@ unique, but extra seats repeat their home row's email, so the plain unique
 constraint on ``users.email`` becomes a unique index over home rows only.
 
 Revision ID: e5f7a9b1c3d4
-Revises: d4e6f8a0b2c3
+Revises: 8c1e5d2f7a90
 Create Date: 2026-12-03 05:00:00.000000
 """
 from typing import Sequence, Union
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'e5f7a9b1c3d4'
-down_revision: Union[str, None] = 'd4e6f8a0b2c3'
+down_revision: Union[str, None] = '8c1e5d2f7a90'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
