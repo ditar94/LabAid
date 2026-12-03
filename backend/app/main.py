@@ -2,6 +2,7 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import FastAPI, Request
@@ -147,6 +148,35 @@ class SlidingWindowMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class SameOriginWriteMiddleware(BaseHTTPMiddleware):
+    """Refuse cookie-authenticated writes that a browser sent from another site.
+
+    SameSite=lax keeps the session cookie off cross-site POSTs, but not off
+    requests from sibling subdomains, which count as the same site. Browsers
+    send Origin (or at least Referer) on every write, so a write carrying the
+    session cookie must come from the app itself or a configured frontend
+    origin. Requests without either header (API clients, scripts) and
+    bearer-token requests aren't affected, since a browser can't be tricked
+    into sending a bearer token.
+    """
+
+    _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+    def __init__(self, app, allowed_origins: list[str]) -> None:
+        super().__init__(app)
+        self.allowed_hosts = {urlsplit(o.strip()).netloc for o in allowed_origins if o.strip()}
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method in self._SAFE_METHODS or not _is_cookie_auth(request):
+            return await call_next(request)
+        source = request.headers.get("origin") or request.headers.get("referer")
+        if source:
+            host = urlsplit(source).netloc
+            if host != request.headers.get("host") and host not in self.allowed_hosts:
+                return JSONResponse(status_code=403, content={"detail": "Request blocked: it came from another site."})
+        return await call_next(request)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Add security headers and cache-control to all responses."""
 
@@ -154,26 +184,39 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _CACHEABLE = {"/api/antibodies/", "/api/fluorochromes/", "/api/storage/units", "/api/lots/"}
     # Endpoints that must never be cached
     _NO_STORE = {"/api/auth/login", "/api/auth/me", "/api/auth/setup", "/api/auth/signup"}
-    _FRONTEND_CSP = (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    _CSP_COMMON = (
+        "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; "
-        "connect-src 'self' https://*.labaid.io; frame-ancestors 'none'"
+        "connect-src 'self' https://*.labaid.io; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'; object-src 'none'"
     )
+    # The app runs no inline script, so an injected <script> can't run there.
+    # 'wasm-unsafe-eval' lets the camera barcode reader compile its own
+    # WebAssembly file; it doesn't allow eval() of JavaScript.
+    _APP_CSP = f"{_CSP_COMMON}; script-src 'self' 'wasm-unsafe-eval'"
+    # The public marketing pages use inline onclick handlers, and hold no data.
+    _MARKETING_CSP = f"{_CSP_COMMON}; script-src 'self' 'unsafe-inline'"
+    _MARKETING_PAGES = {"/", "/index.html", "/about", "/about.html", "/pricing", "/pricing.html"}
 
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        # "0" turns off the legacy XSS auditor, which could itself be abused
+        # to blank out parts of a page; the CSP is the protection now.
+        response.headers["X-XSS-Protection"] = "0"
+        response.headers["Permissions-Policy"] = (
+            "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+        )
         if settings.COOKIE_SECURE:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
         path = request.url.path
         if not path.startswith("/api"):
             # Frontend pages and static assets
-            response.headers["Content-Security-Policy"] = self._FRONTEND_CSP
+            csp = self._MARKETING_CSP if path in self._MARKETING_PAGES else self._APP_CSP
+            response.headers["Content-Security-Policy"] = csp
             response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
             if path.startswith("/assets/"):
                 response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -320,11 +363,12 @@ app = FastAPI(title="LabAid - Flow Cytometry Inventory", version="1.0.0", **_doc
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Middleware order: outermost runs first
-# SecurityHeaders → SlidingWindow → Suspension → CORS
-# CSRF protection relies on SameSite=lax cookies (the auth cookie is named
-# __session, a name kept from the old Firebase Hosting setup, which stripped
-# every other cookie).
+# Middleware, in the order added (Starlette runs the last one added outermost):
+# SameOriginWrite → SecurityHeaders → SlidingWindow → Suspension → CORS
+# CSRF protection is SameSite=lax cookies plus SameOriginWriteMiddleware's
+# Origin check (the auth cookie is named __session, a name kept from the old
+# Firebase Hosting setup, which stripped every other cookie).
+app.add_middleware(SameOriginWriteMiddleware, allowed_origins=[*settings.CORS_ORIGINS.split(","), settings.APP_URL])
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SlidingWindowMiddleware)
 app.add_middleware(LabSuspensionMiddleware)
