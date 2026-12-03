@@ -579,7 +579,7 @@ def get_admin_activity_data(
     if date_to:
         q = q.filter(AuditLog.created_at < _make_date_inclusive(date_to))
 
-    logs = q.order_by(AuditLog.created_at.desc()).limit(MAX_AUDIT_ROWS).all()
+    logs = q.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(MAX_AUDIT_ROWS).all()
     if not logs:
         return []
 
@@ -639,7 +639,7 @@ def get_audit_trail_data(
         else:
             q = q.filter(AuditLog.action.in_(actions))
 
-    logs = q.order_by(AuditLog.created_at.desc()).limit(MAX_AUDIT_ROWS).all()
+    logs = q.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(MAX_AUDIT_ROWS).all()
     if not logs:
         return []
 

@@ -38,6 +38,7 @@ From `docs/ENGINEERING.md`. Tick each item, or write why it doesn't apply.
 - [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
 - [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
 - [ ] A PR that changes the UI includes Playwright screenshots of every screen it changes, at phone width (390px) and desktop width, in Chromium and WebKit (Safari). They show the interactive states too: open popups, menus and dialogs, long names, and empty and full data, including popups near the screen edges. The design reviewer looks at each one before approving; a UI PR without them is blocked.
+- [ ] If the Visual Regression check found changed screens, every diff in its report is intended, and nothing else on those screens moved (look at popups and dialogs as well as pages at rest). Only then add the `visual-change-reviewed` label. A change to a screen the PR didn't mean to touch is blocking.
 
 #### Test quality
 

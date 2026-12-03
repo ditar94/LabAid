@@ -57,6 +57,7 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 | Smoke Tests Typecheck | `tsc` over the Playwright smoke suite in `e2e/`, so a broken smoke test is caught before it can block a release |
 | Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, and no new ESLint errors in changed frontend files |
 | Secret Scan | gitleaks over the PR's commits |
+| Visual Regression | `.github/workflows/visual.yml` runs `e2e/visual/run.sh`: it starts the base branch and the PR side by side on one seeded lab (copied, so both show the same rows and timestamps) and photographs every screen for every role, plus the most used popups and dialogs open (vial cards at the grid edges, receive, new order, documents, supply detail, scan result typed like a USB scanner, the phone menu). It does this on bench desktop in Chromium (Chrome, Edge) and Safari, on iPad Safari and on iPhone Safari. Any changed pixel fails the check. The design reviewer downloads the `visual-report` artifact, looks at every expected/actual/diff, and only then adds the `visual-change-reviewed` label, which turns the check green. A new push takes the label off again, so every new version of the PR gets its own look. A run that couldn't take the base or PR screenshots can't be approved by label |
 
 A failing dependency audit means a new advisory landed, often with no code change. Fix it in one small dependency PR rather than inside feature PRs.
 
@@ -70,6 +71,10 @@ Every push to `beta` (except docs-only pushes) runs `.github/workflows/deploy.ym
 | Smoke test staging | Render deploys `beta` to staging on its own. The job waits (up to 20 minutes, since staging sleeps when idle) until staging's `/api/health` reports this commit and status `ok`, then runs the Playwright suite in `e2e/` against it: sign-up and login, adding an antibody and lot, creating and cancelling an order, the demo request, and starting a Stripe test-mode checkout. Sign-up, inventory and orders run twice, in desktop Chromium and in WebKit at iPhone size, because layout bugs on phones and in Safari don't show in desktop Chromium. If staging is serving newer code, before or after the tests run, the newer run takes over and this one stops without promoting |
 | Promote to production | moves `main` to the tested commit and tags the release. There is no manual approval; the smoke tests are the gate |
 | Verify production | waits until `https://labaid.io/api/health` reports the commit with status `ok`, and `/` loads. Production gets no smoke tests, because they create data. If the check fails or times out, the job pushes the previous release back to `main` (Render redeploys it), opens a GitHub issue assigned to the owner and fails the run, so GitHub emails the owner. It never rolls back over a newer release: if production already runs newer code, the job stops, and the rollback refuses to push if `main` has moved to newer code |
+
+### Task walkthrough
+
+Screenshots catch what changed; they don't catch a flow that is confusing, slow or dead. So the nightly UI sweep (and the reviewer of any PR that changes a flow) also works through real bench tasks on staging the way a tech and a supervisor would: scan a vial (typed as a USB scanner types: fast keystrokes, then Enter), receive an order, open and deplete a vial, count reagents and supplies, request and approve an order, and upload a QC document. They do this on a bench desktop in Chrome and Safari, an iPad and an iPhone, and report anything clipped, dead, slow, confusing or ugly, not only what is broken. Findings go into `labaid-qa/ui-sweep/coverage.md` and are fixed in small PRs.
 
 A rollback restores the old code, not the database. If the failed release ran a migration, the old code may not start against the new schema, so someone must check production after every rollback.
 
@@ -103,6 +108,7 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
 - [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
 - [ ] A PR that changes the UI includes Playwright screenshots of every screen it changes, at phone width (390px) and desktop width, in Chromium and WebKit (Safari). They show the interactive states too: open popups, menus and dialogs, long names, and empty and full data, including popups near the screen edges. The design reviewer looks at each one before approving; a UI PR without them is blocked.
+- [ ] If the Visual Regression check found changed screens, every diff in its report is intended, and nothing else on those screens moved (look at popups and dialogs as well as pages at rest). Only then add the `visual-change-reviewed` label. A change to a screen the PR didn't mean to touch is blocking.
 
 ### Test quality
 

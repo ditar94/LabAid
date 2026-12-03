@@ -1,0 +1,143 @@
+name: Visual Regression
+
+# Photographs every screen, for every role, on bench desktop (Chromium and
+# Safari), iPad and iPhone, with the most used popups and dialogs open, on the
+# base branch and on the PR, from identical data. Any changed pixel fails the
+# check until a reviewer has looked at the report and added the
+# "visual-change-reviewed" label. Because every change to beta passes this
+# check, nothing reaches staging or production with an unreviewed look.
+on:
+  pull_request:
+    branches: [beta]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "e2e/visual/**"
+      - ".github/workflows/visual.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    name: Visual Regression
+    # Every label event runs too: a skipped run would count as the newest
+    # result and could hide a failing one. (Removing the label from this job
+    # uses GITHUB_TOKEN, which doesn't start another run.)
+    concurrency:
+      group: visual-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Only to take the review label off when new commits arrive.
+      pull-requests: write
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      # The PR as it would merge, and the base branch it is compared with.
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: head/backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install backend dependencies
+        run: pip install -r head/backend/requirements.txt
+
+      - name: Build both frontends
+        run: |
+          for side in base head; do
+            (cd $side/frontend && npm ci --no-audit --no-fund && npm run build)
+          done
+
+      - name: Install Playwright and browsers
+        working-directory: head/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+
+      - name: Compare screenshots
+        id: compare
+        continue-on-error: true
+        env:
+          VISUAL_PG: postgresql://test:test@localhost:5432
+          PYTHON: python
+          VISUAL_WORK: ${{ github.workspace }}/visual-work
+        run: head/e2e/visual/run.sh base head
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report
+          path: visual-work/report
+          retention-days: 14
+
+      # A review covers the screens as they were. New commits need a new look.
+      - name: Clear a stale review
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/visual-change-reviewed" \
+            >/dev/null 2>&1 || true
+
+      - name: Decide
+        env:
+          OUTCOME: ${{ steps.compare.outcome }}
+          REVIEWED: ${{ github.event.action != 'synchronize' && contains(github.event.pull_request.labels.*.name, 'visual-change-reviewed') }}
+        run: |
+          changed=$(find visual-work/results -name '*-diff.png' 2>/dev/null | wc -l)
+          new=$(find visual-work/results -name '*-actual.png' 2>/dev/null | wc -l)
+          {
+            echo "## Visual regression"
+            echo ""
+            if [ "$OUTCOME" = success ]; then
+              echo "No screen changed."
+            else
+              echo "$changed screenshot(s) changed and $new differ from base or are new."
+              echo "Download the **visual-report** artifact and open \`index.html\` to see expected, actual and diff side by side."
+              find visual-work/results -name '*-diff.png' | sed 's|.*/results/||; s|-diff.png$||' | sort | sed 's/^/- /'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" = success ]; then exit 0; fi
+          # No report means the comparison itself broke (a server didn't
+          # start, a migration failed); a label can't approve that.
+          # Without base screenshots every PR screenshot looks "new", which a
+          # label must not wave through.
+          if [ ! -f visual-work/report/index.html ] || [ -z "$(find visual-work/baseline -name '*.png' 2>/dev/null | head -1)" ]; then
+            echo "::error::The comparison didn't run. See the Compare screenshots step."
+            exit 1
+          fi
+          if [ "$REVIEWED" = true ]; then
+            echo "Screens changed, and a reviewer marked them reviewed (visual-change-reviewed label)."
+            exit 0
+          fi
+          echo "::error::Screens changed. A reviewer must look at the visual-report artifact and add the visual-change-reviewed label."
+          exit 1
