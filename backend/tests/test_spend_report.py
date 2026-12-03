@@ -154,10 +154,15 @@ class TestEndpoints:
         other_headers = _headers(_make_user(db, other_lab, UserRole.LAB_ADMIN, "other@test.com"))
         assert client.get("/api/reports/spend/preview", headers=other_headers).json()["summary"]["orders"] == 0
 
-    def test_every_lab_role_can_view(self, client, db, lab):
-        for role in (UserRole.SUPERVISOR, UserRole.TECH, UserRole.READ_ONLY):
+    def test_supervisors_can_view(self, client, db, lab):
+        user = _make_user(db, lab, UserRole.SUPERVISOR, "supervisor@test.com")
+        assert client.get("/api/reports/spend/preview", headers=_headers(user)).status_code == 200
+
+    def test_techs_and_read_only_cannot_see_prices(self, client, db, lab):
+        for role in (UserRole.TECH, UserRole.READ_ONLY):
             user = _make_user(db, lab, role, f"{role.value}@test.com")
-            assert client.get("/api/reports/spend/preview", headers=_headers(user)).status_code == 200
+            for fmt in ("preview", "csv", "pdf"):
+                assert client.get(f"/api/reports/spend/{fmt}", headers=_headers(user)).status_code == 403
 
     def test_needs_sign_in(self, client):
         assert client.get("/api/reports/spend/preview").status_code == 401
