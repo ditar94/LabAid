@@ -70,8 +70,8 @@ Labs can belong to an `Organization` (a lab network run by one company; super ad
 
 - Their home `User` row holds the login: email, password, lockout and invite tokens. Login, forgot-password and SSO discovery only look at home rows (`lab_seat_service.find_login_user`).
 - In each sister lab they get an extra `User` row with that lab's `lab_id` and role, pointing home through `primary_user_id`. A lab admin creates it by adding the person's email; this only works when both labs are in the same organization, and any other existing email is still refused as already registered.
-- `POST /api/auth/switch-lab` issues a session for the seat in the chosen lab, so `current_user` is that seat and every lab-scoped query, role check and audit entry follows it unchanged. `GET /api/auth/my-labs` lists the labs a person can switch to. Labs that require SSO can't be entered by switching.
-- A seat stops working when its home row is deactivated (`get_current_user` checks), and a sister lab can deactivate its seat without touching the person's other labs. Passwords and emails are managed in the home lab only; an email change there is copied to the seats.
+- `POST /api/auth/switch-lab` issues a session for the seat in the chosen lab, so `current_user` is that seat and every lab-scoped query, role check and audit entry follows it unchanged. `GET /api/auth/my-labs` (also in `/api/bootstrap` as `my_labs`) lists the labs a person can switch to; the sidebar shows a lab picker when there is more than one. Labs that require SSO can't be entered by switching.
+- A seat stops working when its home row is deactivated (`get_current_user` checks), and a sister lab can deactivate its seat without touching the person's other labs. A seat also can't be entered or reactivated once its lab and the home lab are no longer in the same organization. Passwords and emails are managed in the home lab only; an email change there is copied to the seats.
 
 `backend/tests/test_lab_seats.py` covers adding, switching and that a switched session reaches only its current lab.
 
