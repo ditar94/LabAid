@@ -77,19 +77,40 @@ jobs:
           done
 
       # Browser downloads are cached; the system packages still come from apt,
-      # whose mirror sometimes stalls, so a stall fails fast instead of
-      # holding the release queue until the job limit.
+      # whose Azure mirror sometimes slows to a crawl (Dec 3 2026: three runs in
+      # a row timed out mid-download). Each attempt is capped and retried;
+      # packages already downloaded stay in apt's cache, so a retry resumes
+      # rather than starting over.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('head/e2e/package-lock.json') }}
 
-      - name: Install Playwright and browsers
+      - name: Install Playwright
+        working-directory: head/e2e
+        run: npm ci --no-audit --no-fund
+
+      - name: Install browser system packages
+        working-directory: head/e2e
+        timeout-minutes: 20
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
+          for attempt in 1 2 3; do
+            if timeout 360 npx playwright install-deps chromium webkit; then exit 0; fi
+            echo "::warning::apt install attempt $attempt stalled or failed, retrying"
+            # timeout stops npx, not the apt-get it started under sudo, so end
+            # that too and finish any half-done install before retrying.
+            sudo pkill -x apt-get || true
+            sleep 5
+            sudo dpkg --configure -a || true
+          done
+          echo "::error::Couldn't install the browsers' system packages after 3 attempts (apt mirror)."
+          exit 1
+
+      - name: Install browsers
         working-directory: head/e2e
         timeout-minutes: 10
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium webkit
+        run: npx playwright install chromium webkit
 
       - name: Compare screenshots
         id: compare
