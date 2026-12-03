@@ -7,6 +7,17 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def email_logo_html() -> str:
+    """Header logo shared by every outgoing email.
+
+    A PNG served from the app, because Gmail and Outlook don't render SVG images.
+    """
+    return (
+        f'<img src="{settings.APP_URL}/email-logo.png" alt="LabAid" width="144" height="48" '
+        'style="display:block;border:0;margin:0 0 24px">'
+    )
+
+
 def _send(subject: str, html_body: str) -> None:
     """Send a support-ticket notification to the team's support inbox (ADMIN_EMAIL).
 
@@ -52,12 +63,12 @@ def _build_link(token: str) -> str:
 def _invite_html(full_name: str, link: str) -> str:
     full_name = escape(full_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Welcome to LabAid, {full_name}!</h2>"
         "<p>Your administrator has created an account for you. "
         "Click the button below to set your password and get started.</p>"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{link}" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{link}" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Set Your Password</a></p>'
         "<p style=\"color:#666;font-size:13px\">This link expires in 24 hours. "
         "If you didn't expect this email, you can safely ignore it.</p>"
@@ -68,12 +79,12 @@ def _invite_html(full_name: str, link: str) -> str:
 def _reset_html(full_name: str, link: str) -> str:
     full_name = escape(full_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Reset Your Password</h2>"
         f"<p>Hi {full_name}, your administrator has reset your password. "
         "Click the button below to set a new one.</p>"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{link}" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{link}" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Set New Password</a></p>'
         "<p style=\"color:#666;font-size:13px\">This link expires in 24 hours. "
         "If you didn't request this, contact your administrator.</p>"
@@ -126,12 +137,12 @@ def send_reset_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
 def _forgot_password_html(full_name: str, link: str) -> str:
     full_name = escape(full_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Reset Your Password</h2>"
         f"<p>Hi {full_name}, you requested a password reset. "
         "Click the button below to set a new password.</p>"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{link}" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{link}" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Set New Password</a></p>'
         "<p style=\"color:#666;font-size:13px\">This link expires in 24 hours. "
         "If you didn't request this, you can safely ignore this email.</p>"
@@ -148,12 +159,12 @@ def send_forgot_password_email(to: str, full_name: str, token: str) -> tuple[boo
 
 def _demo_ready_html(login_link: str) -> str:
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         "<h2>Your LabAid Demo Is Ready!</h2>"
         "<p>A demo slot just opened up. Click below to log in and start exploring — "
         "you'll have 72 hours of full access.</p>"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{login_link}" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{login_link}" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Log In to Your Demo</a></p>'
         '<p style="color:#666;font-size:13px">This link expires in 15 minutes. '
         "If it expires, just visit labaid.io and enter your email again.</p>"
@@ -164,7 +175,7 @@ def _demo_ready_html(login_link: str) -> str:
 def _trial_welcome_html(full_name: str, trial_end_date: str) -> str:
     full_name = escape(full_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Welcome to LabAid, {full_name}!</h2>"
         "<p>Your 7-day free trial is now active. You have full access to everything LabAid offers:</p>"
         '<ul style="color:#374151;line-height:1.8">'
@@ -179,7 +190,7 @@ def _trial_welcome_html(full_name: str, trial_end_date: str) -> str:
         f'border:1px solid #bbf7d0;color:#15803d;font-weight:600">'
         f"Your trial ends on {trial_end_date}.</p>"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{settings.APP_URL}" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{settings.APP_URL}" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Go to LabAid</a></p>'
         '<p style="color:#666;font-size:13px">Questions? Open a '
         "support ticket from within the app.</p>"
@@ -201,7 +212,7 @@ def _deletion_request_html(lab_name: str) -> str:
     confirm_link = f"{settings.APP_URL}/confirm-deletion"
     lab_name = escape(lab_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Action Required: Confirm Data Deletion</h2>"
         f"<p>A deletion request has been submitted for your lab <strong>{lab_name}</strong>.</p>"
         "<p><strong>The following data will be permanently deleted:</strong></p>"
@@ -235,7 +246,7 @@ def send_deletion_request_email(to: str, lab_name: str) -> bool:
 def _deletion_confirmation_html(lab_name: str, deleted_date: str) -> str:
     lab_name = escape(lab_name)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>Your LabAid Account Data Has Been Deleted</h2>"
         f"<p>This confirms that business data associated with <strong>{lab_name}</strong> "
         f"has been permanently deleted from LabAid as of {deleted_date}.</p>"
