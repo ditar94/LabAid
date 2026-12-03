@@ -4785,6 +4785,8 @@ h2 .temp-badge {
 
 .register-panel h2 {
   margin-bottom: var(--space-xs);
+  /* A GS1 barcode is one long unbroken string that would run off a phone screen. */
+  overflow-wrap: anywhere;
 }
 
 .register-form {

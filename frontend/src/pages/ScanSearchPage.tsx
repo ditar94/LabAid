@@ -30,7 +30,7 @@ import { useToast } from "../context/ToastContext";
 import { useViewPreference } from "../hooks/useViewPreference";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { lotSummaryToLot } from "../utils/lotAdapters";
-import { findMatchingAntibody } from "../utils/normalize";
+import { findAntibodyByCatalog, findMatchingAntibody } from "../utils/normalize";
 import AntibodyForm, { NEW_FLUORO_VALUE, EMPTY_AB_FORM } from "../components/AntibodyForm";
 import { kitMarkersPayload } from "../utils/kitMarkers";
 import { useFluoroMap } from "../hooks/useFluoroMap";
@@ -254,13 +254,18 @@ export default function ScanSearchPage() {
       setResult(res.data);
       setMode("scan");
     } catch (scanErr: any) {
-      // If 404, try antibody search
-      if (scanErr.response?.status === 404) {
+      // If 404, try antibody search. Read-only users can't scan (403) but can still search.
+      const status = scanErr.response?.status;
+      if (status === 404 || status === 403) {
         try {
           const searchRes = await api.get("/antibodies/search", { params: { q } });
           if (searchRes.data.length > 0) {
             setSearchResults(searchRes.data);
             setMode("search");
+          } else if (!canReceive) {
+            setError(status === 403
+              ? "No reagent matches this. Read-only accounts can search reagents but can't look up vial barcodes."
+              : "No lot or reagent matches this.");
           } else {
             // Neither scan nor search found results — offer registration
             setScannedBarcode(q);
@@ -325,8 +330,18 @@ export default function ScanSearchPage() {
                 // IVD detection: designation is "ivd" (case-insensitive) with product_name but no target
                 const isIVDProduct = enrich.suggested_designation?.toLowerCase() === "ivd" && enrich.product_name && !enrichTarget;
 
+                const catalogMatch = findAntibodyByCatalog(
+                  abRes.data,
+                  enrich.catalog_number || (enrich.gudid_devices.length === 1 ? enrich.gudid_devices[0].catalog_number : null),
+                );
+
+                // ── A new lot of a reagent the lab already stocks ──
+                if (catalogMatch) {
+                  setRegForm((prev) => ({ ...prev, antibody_id: catalogMatch.id }));
+                  addToast("Matched a reagent you already stock by catalog number", "info");
+                }
                 // ── Handle IVD products (multitest or single IVD) ──
-                if (isIVDProduct) {
+                else if (isIVDProduct) {
                   setRegForm((prev) => ({ ...prev, antibody_id: NEW_ANTIBODY_VALUE }));
                   setNewAbForm((prev) => ({
                     ...prev,
@@ -935,7 +950,7 @@ export default function ScanSearchPage() {
         <div className="register-panel">
           <h2>New Lot — Barcode "{scannedBarcode}"</h2>
           <p className="page-desc">
-            This barcode isn't registered and no antibodies match. Fill in the details below to register a new lot.
+            This barcode isn't registered yet. Check the details below to register a new lot.
           </p>
 
           {enrichResult && enrichResult.warnings.length > 0 && (
