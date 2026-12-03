@@ -9,8 +9,8 @@
 #   VISUAL_PG   Postgres server URL without a database name, with rights to
 #               create databases (default postgresql://labaid:labaid@localhost:5432)
 #   PYTHON      Python with backend/requirements.txt installed (default python3)
-# Exit status is Playwright's: non-zero when any screenshot differs, is new,
-# or couldn't be taken.
+# Exit status is Playwright's: non-zero when a role check fails, or when any
+# screenshot differs, is new, or couldn't be taken.
 set -euo pipefail
 
 BASE_SRC=$(cd "$1" && pwd)
@@ -75,6 +75,15 @@ export VISUAL_FONT_CACHE="$WORK/fonts"
 # those as new screenshots.
 VISUAL_URL="http://127.0.0.1:$BASE_PORT" VISUAL_OUTPUT_DIR="$WORK/base-results" VISUAL_REPORT_DIR="$WORK/base-report" \
   VISUAL_AUTH_DIR="$WORK/auth-base" npx playwright test -c visual/playwright.config.ts --update-snapshots=all --reporter=line || true
+
+# Which buttons each role sees, on the PR build. This runs before the
+# comparison so a failure leaves no report and the label can't approve it.
+if ! VISUAL_SUITE=roles VISUAL_URL="http://127.0.0.1:$HEAD_PORT" VISUAL_OUTPUT_DIR="$WORK/role-results" \
+  VISUAL_REPORT_DIR="$WORK/role-report" VISUAL_AUTH_DIR="$WORK/auth-head" \
+  npx playwright test -c visual/playwright.config.ts --project=desktop-chromium --reporter=line; then
+  echo "::error::Role checks failed: a role sees a button it shouldn't, or misses one it should (e2e/visual/roles.spec.ts)."
+  exit 1
+fi
 
 VISUAL_URL="http://127.0.0.1:$HEAD_PORT" VISUAL_OUTPUT_DIR="$WORK/results" VISUAL_REPORT_DIR="$WORK/report" \
   VISUAL_AUTH_DIR="$WORK/auth-head" npx playwright test -c visual/playwright.config.ts --update-snapshots=none

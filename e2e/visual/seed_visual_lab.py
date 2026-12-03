@@ -3,7 +3,7 @@
 Run from a backend directory (``cd backend && python ../e2e/visual/seed_visual_lab.py``)
 with DATABASE_URL pointing at an empty, migrated database. It creates one lab
 filled by the demo seeder (long IVD kit names, storage grids, orders in every
-state, supplies, cocktails) and one user per role. run.sh seeds the base
+state, supplies, cocktails) one user per role, and a second lab admin. run.sh seeds the base
 build's database once and copies it for the PR build, so both builds show
 identical data, timestamps included (the demo seeder
 uses the clock and Python's per-process hash, so seeding twice would differ).
@@ -53,6 +53,15 @@ def main() -> None:
         users[role] = user
     db.flush()
     seed_demo_lab(db, lab, users[UserRole.LAB_ADMIN])
+    # A second lab admin, so roles.spec.ts can check that one admin isn't
+    # offered controls the API refuses on a fellow admin.
+    db.add(User(
+        lab_id=lab.id,
+        email="admin2@visuallab.io",
+        hashed_password=hash_password(PASSWORD),
+        full_name="Avery Admin",
+        role=UserRole.LAB_ADMIN,
+    ))
     # seed_demo_lab only runs on demo labs; turn it into a normal lab after so
     # the demo-only restrictions don't change what the screens show.
     lab.is_demo = False
