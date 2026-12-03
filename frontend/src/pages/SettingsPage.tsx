@@ -1,19 +1,30 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import ToggleSwitch from "../components/ToggleSwitch";
-import { Download, Pencil, Shield } from "lucide-react";
+import { Building2, Download, Pencil, Shield } from "lucide-react";
 import { downloadFile } from "../utils/download";
 import { errorDetail } from "../utils/supplies";
+import { MAX_SITES, SITE_YEARLY, usd } from "../utils/pricing";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
+const AddSiteModal = lazy(() => import("../components/AddSiteModal"));
+
+interface SiteBilling {
+  billing_status: string;
+  billing_interval?: "year" | "month";
+  collection_method: string | null;
+  billed_with_lab_name?: string | null;
+  extra_sites?: string[];
+}
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 
 export default function SettingsPage() {
-  const { user, labSettings, labName, refreshUser } = useAuth();
+  const { user, labSettings, labName, refreshUser, switchLab } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [showSsoModal, setShowSsoModal] = useState(false);
@@ -22,6 +33,13 @@ export default function SettingsPage() {
   const expiryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+  const [showAddSite, setShowAddSite] = useState(false);
+  const canAddSites = user?.role === "lab_admin" && !labSettings.is_demo;
+  const { data: siteBilling } = useQuery<SiteBilling>({
+    queryKey: ["billing-status"],
+    queryFn: () => api.get("/labs/billing/status").then((r) => r.data),
+    enabled: canAddSites,
+  });
 
   useEffect(() => {
     setExpiryDays(labSettings.expiry_warn_days ?? DEFAULT_EXPIRY_WARN_DAYS);
@@ -318,6 +336,50 @@ export default function SettingsPage() {
           {exporting ? "Preparing…" : "Download"}
         </button>
       </div>
+
+      {canAddSites && siteBilling && (() => {
+        const payerName = siteBilling.billed_with_lab_name || labName || "your lab";
+        const atLimit = (siteBilling.extra_sites?.length ?? 0) + 1 >= MAX_SITES;
+        return (
+          <div className="setting-row">
+            <div className="setting-label">
+              <div className="setting-title">
+                <Building2 size={16} style={{ verticalAlign: -2, marginRight: 4 }} />
+                Sites
+              </div>
+              <div className="setting-desc">
+                {atLimit ? (
+                  <>Your plan covers up to {MAX_SITES} sites. For more, <a href="mailto:support@labaid.io?subject=Enterprise%20quote%20for%20more%20sites">contact us for an Enterprise quote</a>.</>
+                ) : (
+                  <>Open another location with its own staff, inventory and QC. Sites 2 and 3 are {usd(SITE_YEARLY)} a year each, on {payerName}'s bill.</>
+                )}
+              </div>
+            </div>
+            {!atLimit && (
+              <button className="btn-chip btn-chip-primary" onClick={() => setShowAddSite(true)}>
+                Add a site
+              </button>
+            )}
+            {showAddSite && (
+              <Suspense fallback={null}>
+                <AddSiteModal
+                  payerName={payerName}
+                  billingStatus={siteBilling.billing_status}
+                  billingInterval={siteBilling.billing_interval ?? "year"}
+                  invoiceBilled={siteBilling.collection_method === "send_invoice"}
+                  onClose={() => setShowAddSite(false)}
+                  onAdded={async (labId, siteName) => {
+                    setShowAddSite(false);
+                    await switchLab(labId);
+                    addToast(`${siteName} added. You're now working in it.`, "success");
+                    navigate("/lab-setup");
+                  }}
+                />
+              </Suspense>
+            )}
+          </div>
+        );
+      })()}
 
       {user.role === "lab_admin" && (
         <button

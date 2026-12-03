@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     STRIPE_PRICE_ID: str | None = None  # Standard, billed yearly
     STRIPE_MONTHLY_PRICE_ID: str | None = None  # Standard, billed monthly (card only)
     STRIPE_ENTERPRISE_PRICE_ID: str | None = None
+    STRIPE_SITE_PRICE_ID: str | None = None  # Each extra site, billed yearly
+    STRIPE_SITE_MONTHLY_PRICE_ID: str | None = None  # Each extra site on a monthly plan
     STRIPE_CHECK_ADDRESS: str | None = None
 
     # Shared secret that scheduled jobs send to /api/internal/* endpoints

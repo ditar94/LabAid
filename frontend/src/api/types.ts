@@ -78,6 +78,7 @@ export interface LabSettings {
   daily_alert_email?: boolean;
   monthly_spend_email?: boolean;
   supplies_enabled?: boolean;
+  billed_with_lab_name?: string | null;
 }
 
 export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "invoice_pending";

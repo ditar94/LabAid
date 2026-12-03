@@ -82,6 +82,15 @@ class OrganizationOut(BaseModel):
     lab_ids: list[UUID]
 
 
+class SiteCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class SiteOut(BaseModel):
+    lab_id: UUID
+    lab_name: str
+
+
 class LabOrganizationUpdate(BaseModel):
     organization_id: UUID | None
 
@@ -1243,6 +1252,8 @@ class BillingStatusResponse(BaseModel):
     cancellation_reason: str | None = None
     plan_tier: str = "standard"
     billing_interval: str = "year"
+    billed_with_lab_name: str | None = None
+    extra_sites: list[str] = []
 
 
 class UpgradePreviewResponse(BaseModel):

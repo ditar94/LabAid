@@ -8,6 +8,15 @@ from app.models.models import Lab, User
 from app.services.audit import log_audit, snapshot_lab
 
 
+def ensure_lab_name_free(db: Session, name: str, except_lab_id=None) -> None:
+    """Raise 409 if another lab already uses ``name``, ignoring case."""
+    query = db.query(Lab.id).filter(func.lower(Lab.name) == name.lower())
+    if except_lab_id is not None:
+        query = query.filter(Lab.id != except_lab_id)
+    if query.first():
+        raise HTTPException(status_code=409, detail="A lab with this name already exists")
+
+
 def rename_lab(db: Session, lab: Lab, new_name: str, actor: User) -> Lab:
     """Give a lab a new name, keeping lab names unique regardless of case.
 
@@ -21,9 +30,7 @@ def rename_lab(db: Session, lab: Lab, new_name: str, actor: User) -> Lab:
         raise HTTPException(status_code=403, detail="Demo labs can't be renamed")
     if name == lab.name:
         return lab
-    taken = db.query(Lab.id).filter(func.lower(Lab.name) == name.lower(), Lab.id != lab.id).first()
-    if taken:
-        raise HTTPException(status_code=409, detail="A lab with this name already exists")
+    ensure_lab_name_free(db, name, except_lab_id=lab.id)
 
     before = snapshot_lab(lab)
     lab.name = name

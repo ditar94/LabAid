@@ -146,6 +146,8 @@ export default function Layout() {
 
   const accountBanner = useMemo(() => {
     if (!hasLabContext) return null;
+    // A sister site's billing is managed in the lab that pays for it.
+    const canFixBilling = isAdmin && !labSettings.billed_with_lab_name;
     if (labSettings.is_demo) {
       return { variant: "trial", icon: Info, message: "This is a demo lab. Explore freely \u2014 all data resets automatically." };
     }
@@ -164,7 +166,7 @@ export default function Layout() {
         variant: "cancelled",
         icon: XCircle,
         message: (reason && reasonMessages[reason]) || "Your account has been cancelled.",
-        action: isAdmin ? { text: "Reactivate", type: "checkout" as const } : undefined,
+        action: canFixBilling ? { text: "Reactivate", type: "checkout" as const } : undefined,
       };
     }
     if (active === false) {
@@ -175,7 +177,7 @@ export default function Layout() {
         variant: "past-due",
         icon: AlertTriangle,
         message: "Your payment is past due. Update your payment method to avoid interruption.",
-        action: isAdmin ? { text: "Update payment", type: "portal" as const } : undefined,
+        action: canFixBilling ? { text: "Update payment", type: "portal" as const } : undefined,
       };
     }
     if (billing === "invoice_pending") {
@@ -183,7 +185,7 @@ export default function Layout() {
         variant: "trial",
         icon: FileText,
         message: "Your invoice is awaiting payment.",
-        action: isAdmin ? { text: "View billing", type: "portal" as const } : undefined,
+        action: canFixBilling ? { text: "View billing", type: "portal" as const } : undefined,
       };
     }
     if (billing === "trial") {
@@ -205,11 +207,11 @@ export default function Layout() {
         variant: "trial",
         icon: Info,
         message: trialMsg,
-        action: isAdmin ? { text: "Subscribe", type: "checkout" as const } : undefined,
+        action: canFixBilling ? { text: "Subscribe", type: "checkout" as const } : undefined,
       };
     }
     return null;
-  }, [hasLabContext, labSettings.is_demo, labSettings.billing_status, labSettings.is_active, labSettings.trial_ends_at, labSettings.cancellation_reason, isAdmin]);
+  }, [hasLabContext, labSettings.is_demo, labSettings.billed_with_lab_name, labSettings.billing_status, labSettings.is_active, labSettings.trial_ends_at, labSettings.cancellation_reason, isAdmin]);
 
   const { selectedLab } = useSharedData();
   const queryClient = useQueryClient();
