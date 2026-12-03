@@ -43,6 +43,7 @@ export interface LabSettings {
   order_approval_required?: boolean;
   flag_low_stock?: boolean;
   daily_alert_email?: boolean;
+  monthly_spend_email?: boolean;
   supplies_enabled?: boolean;
 }
 

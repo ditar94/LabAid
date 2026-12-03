@@ -185,6 +185,7 @@ class LabSettingsUpdate(BaseModel):
     order_approval_required: bool | None = None
     flag_low_stock: bool | None = None
     daily_alert_email: bool | None = None
+    monthly_spend_email: bool | None = None
     supplies_enabled: bool | None = None
 
 
@@ -897,6 +898,7 @@ class ReagentOrderPlace(BaseModel):
     po_number: str | None = None
     vendor_order_number: str | None = None
     expected_date: date | None = None
+    unit_price: Decimal | None = Field(default=None, ge=0)
 
 
 class ReagentOrderBackorder(BaseModel):
