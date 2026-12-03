@@ -203,6 +203,22 @@ def send_trial_welcome_email(to: str, full_name: str, trial_end_date: str) -> bo
     return _send_invite_or_reset(to, "Welcome to LabAid — Your 7-Day Trial Starts Now", html)
 
 
+def _admin_access_changed_html(full_name: str, actor_name: str, change: str) -> str:
+    return (
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
+        f"<p>Hi {escape(full_name)},</p>"
+        f"<p>{escape(actor_name)}, a lab admin in your lab, {escape(change)} in LabAid.</p>"
+        "<p>If this wasn't expected, talk to the other admins in your lab.</p>"
+        "</div>"
+    )
+
+
+def send_admin_access_changed_email(to: str, full_name: str, actor_name: str, change: str) -> bool:
+    """Tell a lab admin that another admin demoted or deactivated them."""
+    html = _admin_access_changed_html(full_name, actor_name, change)
+    return _send_invite_or_reset(to, "Your LabAid admin access changed", html)
+
+
 def send_demo_ready_email(to: str, login_link: str) -> bool:
     html = _demo_ready_html(login_link)
     return _send_invite_or_reset(to, "Your LabAid Demo Is Ready", html)

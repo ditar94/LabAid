@@ -6,8 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, aliased
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -24,7 +24,12 @@ from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
 from app.services.storage import create_temporary_storage
 from app.services import lab_seat_service
-from app.services.email import send_forgot_password_email, send_invite_email, send_reset_email
+from app.services.email import (
+    send_admin_access_changed_email,
+    send_forgot_password_email,
+    send_invite_email,
+    send_reset_email,
+)
 from app.schemas.schemas import (
     AcceptInviteRequest,
     ChangePasswordRequest,
@@ -59,7 +64,63 @@ _ROLE_RANK = {
     UserRole.SUPER_ADMIN: 4,
 }
 
+_ROLE_LABEL = {
+    UserRole.READ_ONLY: "Read Only",
+    UserRole.TECH: "Tech",
+    UserRole.SUPERVISOR: "Supervisor",
+    UserRole.LAB_ADMIN: "Lab Admin",
+    UserRole.SUPER_ADMIN: "Super Admin",
+}
+
 MIN_PASSWORD_LENGTH = 10
+
+
+def _check_lab_keeps_an_admin(db: Session, lab_id: UUID, leaving_id: UUID) -> None:
+    """Raise unless the lab has a usable lab admin besides ``leaving_id``.
+
+    A seat (a person's row in a sister lab) only works while its home login
+    is active, so a seat whose home row is deactivated doesn't count.
+    """
+    home = aliased(User)
+    # Lock every active admin row in the lab, the leaving one included, so two
+    # admins removing each other at the same moment wait for one another
+    # instead of each seeing the other as the one who remains.
+    admins = (
+        db.query(User.id)
+        .outerjoin(home, home.id == User.primary_user_id)
+        .filter(
+            User.lab_id == lab_id,
+            User.role == UserRole.LAB_ADMIN,
+            User.is_active.is_(True),
+            or_(User.primary_user_id.is_(None), home.is_active.is_(True)),
+        )
+        .with_for_update(of=User)
+        .all()
+    )
+    if not any(admin_id != leaving_id for (admin_id,) in admins):
+        raise HTTPException(status_code=400, detail="A lab needs at least one active lab admin")
+
+
+def _require_another_active_admin(db: Session, target: User, deactivating: bool) -> None:
+    """Refuse to demote or deactivate a lab's last active lab admin.
+
+    Lab admins may remove a fellow admin (staff turnover is routine), but a
+    lab with no active admin could no longer manage users or billing.
+    Deactivating a home login also switches off that person's seats, so each
+    sister lab where they are an admin must keep another one too.
+    """
+    if not target.is_active or not target.lab_id:
+        return
+    if target.role == UserRole.LAB_ADMIN:
+        _check_lab_keeps_an_admin(db, target.lab_id, target.id)
+    if deactivating and target.primary_user_id is None:
+        seats = db.query(User).filter(
+            User.primary_user_id == target.id,
+            User.role == UserRole.LAB_ADMIN,
+            User.is_active.is_(True),
+        ).all()
+        for seat in seats:
+            _check_lab_keeps_an_admin(db, seat.lab_id, seat.id)
 
 
 def _validate_password(pw: str) -> None:
@@ -116,6 +177,31 @@ def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(key=COOKIE_NAME, path="/", domain=settings.COOKIE_DOMAIN)
 
 
+def _audit_account_event(
+    db: Session, user: User, action: str, *, lab_id=None, entity_id=None, note: str | None = None
+) -> None:
+    """Audit a sign-in or password event in the lab it happened in.
+
+    ``lab_id`` defaults to the person's own lab. A super admin outside any
+    lab has no lab audit log to write to (``audit_log.lab_id`` must name a
+    lab), so the event goes to the application log instead. The caller
+    commits.
+    """
+    lab_id = lab_id or user.lab_id
+    if lab_id is None:
+        logger.info("Account event %s for platform admin %s", action, user.id)
+        return
+    log_audit(
+        db,
+        lab_id=lab_id,
+        user_id=user.id,
+        action=action,
+        entity_type="user",
+        entity_id=entity_id or user.id,
+        note=note,
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
@@ -140,9 +226,14 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
         # Track failed attempts
         if user:
             user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+            _audit_account_event(db, user, "user.login_failed", note=f"Failed attempt {user.failed_login_attempts}")
             if user.failed_login_attempts >= 5:
                 user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=15)
+                _audit_account_event(db, user, "user.locked_out", note="Locked for 15 minutes after 5 failed attempts")
             db.commit()
+        else:
+            # No lab to file this under; the email itself is not logged.
+            logger.warning("Failed sign-in for an email with no active account")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -169,6 +260,9 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
                 detail="Your demo has expired. Request a new demo at labaid.io",
             )
 
+    _audit_account_event(db, user, "user.login", note="Password sign-in")
+    db.commit()
+
     token = create_access_token(
         {"sub": str(user.id), "lab_id": str(user.lab_id) if user.lab_id else None, "role": user.role.value}
     )
@@ -192,14 +286,7 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
         user.invite_token = invite_token
         user.invite_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
 
-        log_audit(
-            db,
-            lab_id=user.lab_id or user.id,
-            user_id=user.id,
-            action="user.forgot_password_requested",
-            entity_type="user",
-            entity_id=user.id,
-        )
+        _audit_account_event(db, user, "user.forgot_password_requested")
 
         db.commit()
 
@@ -451,11 +538,12 @@ def reset_password(
     if not password_enabled(db, target.lab_id):
         raise HTTPException(status_code=403, detail="Password is disabled for this lab (SSO-only)")
 
-    # Scope check: can't reset password of users above your role
-    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+    # A reset scrambles the current password, so a lab admin may not lock a
+    # fellow admin out (same rule as changing their email in update_user).
+    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
         raise HTTPException(
             status_code=403,
-            detail="Cannot reset password of a user with a higher role",
+            detail="Cannot reset password of a user with your own or a higher role",
         )
 
     invite_token = generate_invite_token()
@@ -525,14 +613,7 @@ def accept_invite(
     user.must_change_password = False
     user.sessions_revoked_at = datetime.now(timezone.utc)
 
-    log_audit(
-        db,
-        lab_id=user.lab_id or user.id,
-        user_id=user.id,
-        action="user.password_set_via_invite",
-        entity_type="user",
-        entity_id=user.id,
-    )
+    _audit_account_event(db, user, "user.password_set_via_invite")
 
     db.commit()
 
@@ -645,10 +726,12 @@ def update_user_role(
     if target.id == current_user.id:
         raise HTTPException(status_code=403, detail="Cannot change your own role")
 
-    # Same rule as update_user: otherwise a lab admin could demote a fellow
-    # admin and then deactivate them, which update_user refuses directly.
-    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
-        raise HTTPException(status_code=403, detail="Cannot change the role of a user with equal or higher role")
+    # A lab admin may change a fellow admin's role, but not a super admin's.
+    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+        raise HTTPException(status_code=403, detail="Cannot change the role of a user with a higher role")
+
+    if body.role != UserRole.LAB_ADMIN:
+        _require_another_active_admin(db, target, deactivating=False)
 
     # Can't assign a role above your own
     if _ROLE_RANK.get(body.role, 0) > _ROLE_RANK[current_user.role]:
@@ -673,6 +756,12 @@ def update_user_role(
     )
     db.commit()
     db.refresh(target)
+    # An admin who loses admin rights hears about it from LabAid, not by
+    # finding the Users page gone.
+    if before["role"] == UserRole.LAB_ADMIN.value and body.role != UserRole.LAB_ADMIN:
+        send_admin_access_changed_email(
+            target.email, target.full_name, current_user.full_name, f"changed your role to {_ROLE_LABEL[body.role]}"
+        )
     return target
 
 
@@ -697,8 +786,15 @@ def update_user(
     if target.id == current_user.id:
         raise HTTPException(status_code=403, detail="Cannot modify your own account here")
 
-    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
-        raise HTTPException(status_code=403, detail="Cannot modify a user with equal or higher role")
+    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+        raise HTTPException(status_code=403, detail="Cannot modify a user with a higher role")
+    # Deactivating a fellow admin is allowed; taking over their login by
+    # changing its email is not.
+    peer = _ROLE_RANK.get(target.role, 0) == _ROLE_RANK[current_user.role]
+    if peer and body.email is not None and body.email.lower() != target.email:
+        raise HTTPException(status_code=403, detail="Cannot change the email of a user with your own role")
+    if body.is_active is False:
+        _require_another_active_admin(db, target, deactivating=True)
 
     before = snapshot_user(target)
     changes: list[str] = []
@@ -745,6 +841,10 @@ def update_user(
         lab_seat_service.sync_seat_emails(db, target, current_user)
     db.commit()
     db.refresh(target)
+    if target.role == UserRole.LAB_ADMIN and "deactivated" in changes:
+        send_admin_access_changed_email(
+            target.email, target.full_name, current_user.full_name, "deactivated your account"
+        )
     return target
 
 
@@ -776,14 +876,7 @@ def change_password(
     # Sign out every other session; the fresh token issued below keeps this one.
     login_user.sessions_revoked_at = datetime.now(timezone.utc)
 
-    log_audit(
-        db,
-        lab_id=current_user.lab_id or current_user.id,
-        user_id=current_user.id,
-        action="user.password_changed",
-        entity_type="user",
-        entity_id=login_user.id,
-    )
+    _audit_account_event(db, current_user, "user.password_changed", entity_id=login_user.id)
 
     db.commit()
 

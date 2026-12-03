@@ -23,6 +23,10 @@ from app.services.audit import batch_resolve_audit_logs
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
 
+# Sign-in history: shown on the Audit page only when filtered for.
+SIGN_IN_ACTIONS = ["user.login", "user.login_sso", "user.login_failed", "user.locked_out"]
+
+
 def _apply_audit_filters(
     q,
     db: Session,
@@ -98,7 +102,8 @@ def _apply_audit_filters(
         else:
             q = q.filter(AuditLog.action.in_(actions))
     else:
-        q = q.filter(AuditLog.action.notin_(["user.login_sso"]))
+        # Sign-in events are frequent, so they show only when asked for.
+        q = q.filter(AuditLog.action.notin_(SIGN_IN_ACTIONS))
 
     return q
 

@@ -9,6 +9,7 @@ import { formatDate, formatDateTime } from "../utils/format";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { GUIDE_CONTENT, type RoleBadge } from "../data/guideContent";
 import EmptyState from "../components/EmptyState";
+import { FilterChips, ListSearch } from "../components/ListTools";
 
 const STATUS_BADGE: Record<TicketStatus, string> = {
   open: "badge-yellow",
@@ -23,6 +24,9 @@ const STATUS_LABEL: Record<TicketStatus, string> = {
   resolved: "Resolved",
   closed: "Closed",
 };
+
+const TICKET_PAGE_SIZE = 25;
+const UNRESOLVED: TicketStatus[] = ["open", "in_progress"];
 
 const ROLE_BADGE_CLASS: Record<RoleBadge, string> = {
   admin: "badge-yellow",
@@ -168,6 +172,9 @@ function renderInline(text: string): React.ReactNode {
 export default function TicketsPage() {
   const { user, labSettings, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState<"guide" | "tickets">("guide");
+  // Everyone gets the App Guide; support tickets are for supervisors and
+  // admins, who speak for the lab.
+  const canUseTickets = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
 
   const queryClient = useQueryClient();
   // Ticket state
@@ -175,6 +182,7 @@ export default function TicketsPage() {
     queryKey: ["tickets"],
     queryFn: () => api.get("/tickets/").then((r) => r.data),
     staleTime: 20_000,
+    enabled: canUseTickets,
   });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ subject: "", message: "" });
@@ -192,6 +200,35 @@ export default function TicketsPage() {
   const isSuperAdmin = user?.role === "super_admin";
   const isAdmin = user?.role === "lab_admin" || isSuperAdmin;
   const { addToast } = useToast();
+
+  // The super admin sees every lab's tickets, so start on the ones that
+  // still need an answer. A lab sees only its own few and starts on all.
+  const [ticketStatus, setTicketStatus] = useState(isSuperAdmin ? "unresolved" : "all");
+  const [ticketSearch, setTicketSearch] = useState("");
+  const [ticketsShown, setTicketsShown] = useState(TICKET_PAGE_SIZE);
+
+  const searchedTickets = useMemo(() => {
+    const q = ticketSearch.trim().toLowerCase();
+    if (!q) return tickets;
+    return tickets.filter((t) =>
+      [t.subject, t.message, t.lab_name, t.user_name].some((f) => (f || "").toLowerCase().includes(q)));
+  }, [tickets, ticketSearch]);
+  const visibleTickets = searchedTickets.filter((t) =>
+    ticketStatus === "all" ||
+    (ticketStatus === "unresolved" ? UNRESOLVED.includes(t.status) : t.status === ticketStatus));
+  const ticketChips = [
+    { key: "unresolved", label: "Needs reply", count: searchedTickets.filter((t) => UNRESOLVED.includes(t.status)).length },
+    { key: "all", label: "All", count: searchedTickets.length },
+    ...(Object.keys(STATUS_LABEL) as TicketStatus[]).map((st) => ({
+      key: st,
+      label: STATUS_LABEL[st],
+      count: searchedTickets.filter((t) => t.status === st).length,
+    })),
+  ];
+  const selectTicketStatus = (key: string) => {
+    setTicketStatus(key);
+    setTicketsShown(TICKET_PAGE_SIZE);
+  };
 
 
   // Guide search filtering
@@ -308,14 +345,16 @@ export default function TicketsPage() {
         >
           App Guide
         </button>
-        <button
-          className={`guide-tab-btn${activeTab === "tickets" ? " active" : ""}`}
-          role="tab"
-          aria-selected={activeTab === "tickets"}
-          onClick={() => setActiveTab("tickets")}
-        >
-          Tickets
-        </button>
+        {canUseTickets && (
+          <button
+            className={`guide-tab-btn${activeTab === "tickets" ? " active" : ""}`}
+            role="tab"
+            aria-selected={activeTab === "tickets"}
+            onClick={() => setActiveTab("tickets")}
+          >
+            Tickets
+          </button>
+        )}
       </div>
 
       {/* Guide Tab */}
@@ -440,8 +479,30 @@ export default function TicketsPage() {
             <p className="empty">No tickets yet.</p>
           )}
 
+          {tickets.length > 0 && (
+            <>
+              <div className="list-tools">
+                <ListSearch
+                  value={ticketSearch}
+                  onChange={setTicketSearch}
+                  placeholder={isSuperAdmin ? "Search subject, lab or person..." : "Search tickets..."}
+                  label="Search tickets"
+                />
+              </div>
+              <FilterChips
+                label="Filter tickets by status"
+                selected={ticketStatus}
+                onSelect={selectTicketStatus}
+                chips={ticketChips}
+              />
+              {visibleTickets.length === 0 && (
+                <p className="empty">No tickets match these filters.</p>
+              )}
+            </>
+          )}
+
           <div className="ticket-list">
-            {tickets.map((ticket) => {
+            {visibleTickets.slice(0, ticketsShown).map((ticket) => {
               const expanded = expandedId === ticket.id;
               return (
                 <div
@@ -533,6 +594,13 @@ export default function TicketsPage() {
               );
             })}
           </div>
+          {visibleTickets.length > ticketsShown && (
+            <div className="list-tools-more">
+              <button className="btn-secondary" onClick={() => setTicketsShown((n) => n + TICKET_PAGE_SIZE)}>
+                Show more ({visibleTickets.length - ticketsShown} remaining)
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

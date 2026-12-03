@@ -431,6 +431,7 @@ CHECKED_ELSEWHERE = {
     ("PATCH", "/api/auth/users/{}/role"): "test_user_admin_roles.py",
     ("PATCH", "/api/auth/users/{}"): "test_user_admin_roles.py",
     ("PATCH", "/api/labs/{}/settings"): "test_user_admin_roles.py",
+    ("PATCH", "/api/labs/{}/name"): "test_lab_rename.py",
     ("GET", "/api/auth/providers/{}"): "test_auth_providers.py",
     ("PATCH", "/api/auth/providers/{}"): "test_cannot_change_other_lab_sign_in_provider",
     ("POST", "/api/documents/lots/{}"): "test_cannot_upload_document_to_other_lab_record",

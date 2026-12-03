@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { BarcodeDetector } from "barcode-detector/pure";
+import { BarcodeDetector, setZXingModuleOverrides } from "barcode-detector/pure";
 import { Camera, X } from "lucide-react";
+import zxingReaderWasm from "zxing-wasm/reader/zxing_reader.wasm?url";
+
+// The barcode reader's WebAssembly file is served from our own origin. By
+// default the library downloads it from a public CDN, which the app's Content
+// Security Policy blocks (and which would run third-party code in the app).
+setZXingModuleOverrides({
+  locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? zxingReaderWasm : prefix + path),
+});
 
 type Props = {
   onDetected: (value: string) => void;

@@ -53,8 +53,8 @@ def main() -> None:
         users[role] = user
     db.flush()
     seed_demo_lab(db, lab, users[UserRole.LAB_ADMIN])
-    # A second lab admin, so roles.spec.ts can check that one admin isn't
-    # offered controls the API refuses on a fellow admin.
+    # A second lab admin, so roles.spec.ts can check what one admin is
+    # offered on a fellow admin's row.
     db.add(User(
         lab_id=lab.id,
         email="admin2@visuallab.io",

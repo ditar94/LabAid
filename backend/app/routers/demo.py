@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -22,10 +24,12 @@ from app.schemas.schemas import (
     DemoGetLinkResponse,
     DemoLabOut,
     DemoLeadOut,
+    DemoLeadPage,
     DemoResendResponse,
     TryDemoRequest,
     TryDemoResponse,
 )
+from app.services.demo_lead_service import SMOKE_TEST_SOURCE, list_leads
 from app.services.demo_service import seed_demo_lab, wipe_demo_lab
 from app.services.email import send_demo_ready_email
 
@@ -37,10 +41,9 @@ DEMO_DURATION_HOURS = 72
 DEMO_MAGIC_LINK_EXPIRY_MINUTES = 15
 DEMO_RESERVATION_TIMEOUT_MINUTES = 20
 DEMO_USER_EMAIL_PATTERN = "demo-{}@demo.labaid.io"
-# The staging smoke suite requests a demo on every release. Its labs are
-# reset after a few minutes and it never joins the waitlist, otherwise test
-# runs hold every slot for the full demo period.
-SMOKE_TEST_SOURCE = "smoke_test"
+# The staging smoke suite (SMOKE_TEST_SOURCE) requests a demo on every
+# release. Its labs are reset after a few minutes and it never joins the
+# waitlist, otherwise test runs hold every slot for the full demo period.
 SMOKE_TEST_DEMO_MINUTES = 15
 DEMO_CREATE_ATTEMPTS = 3
 
@@ -607,21 +610,32 @@ def provision_demo_labs(
     return created
 
 
-@router.get("/leads", response_model=list[DemoLeadOut])
+@router.get("/leads", response_model=DemoLeadPage)
 def list_demo_leads(
+    q: str | None = Query(None, max_length=255),
+    status: str | None = Query(None, max_length=20),
+    include_tests: bool = False,
+    sort: Literal["created_at", "last_login_at", "login_count", "email"] = "created_at",
+    direction: Literal["asc", "desc"] = "desc",
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
     _run_expire_stale(db)
     db.flush()
-    leads = (
-        db.query(DemoLead)
-        .order_by(DemoLead.created_at.desc())
-        .limit(200)
-        .all()
+    page = list_leads(
+        db,
+        q=q,
+        status=status,
+        include_tests=include_tests,
+        sort=sort,
+        direction=direction,
+        limit=limit,
+        offset=offset,
     )
     db.commit()
-    return leads
+    return page
 
 
 @router.post("/expire-stale")

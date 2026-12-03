@@ -220,6 +220,10 @@ class TrialEndsAtUpdate(BaseModel):
     trial_ends_at: datetime | None
 
 
+class LabRename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
 class LabSettingsUpdate(BaseModel):
     sealed_counts_only: bool | None = None
     expiry_warn_days: int | None = None
@@ -1343,6 +1347,16 @@ class DemoLeadOut(BaseModel):
     created_at: datetime
     login_count: int = 0
     last_login_at: datetime | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class DemoLeadPage(BaseModel):
+    items: list[DemoLeadOut]
+    total: int
+    status_counts: dict[str, int]
+    test_count: int
 
     class Config:
         from_attributes = True
