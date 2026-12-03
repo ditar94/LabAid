@@ -18,7 +18,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.middleware.auth import COOKIE_NAME, get_current_user, require_role, revoke_session
+from app.middleware.auth import COOKIE_NAME, get_current_user, require_role, revoke_session, same_session
 from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, UserRole
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
@@ -260,7 +260,9 @@ def switch_lab(
             status_code=403,
             detail=f"{lab.name} requires single sign-on. Sign out, then sign in with SSO.",
         )
-    token = create_access_token({"sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value})
+    token = create_access_token({
+        "sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value, **same_session(current_user),
+    })
     _set_auth_cookies(response, token)
     return TokenResponse(access_token=token)
 
@@ -820,6 +822,7 @@ def impersonate_lab(
         "lab_id": str(lab.id),
         "role": UserRole.SUPER_ADMIN.value,
         "impersonating": True,
+        **same_session(current_user),
     })
 
     _set_auth_cookies(response, token)
@@ -863,6 +866,7 @@ def end_impersonate(
         "sub": str(current_user.id),
         "lab_id": None,
         "role": UserRole.SUPER_ADMIN.value,
+        **same_session(current_user),
     })
 
     _set_auth_cookies(response, token)

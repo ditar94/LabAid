@@ -204,3 +204,26 @@ class TestRenewal:
         assert client.get("/api/auth/me", cookies={COOKIE_NAME: token}).status_code == 401
         session_cookies = [c for c in res.headers.get_list("set-cookie") if c.startswith(f"{COOKIE_NAME}=")]
         assert session_cookies and all("Max-Age=0" in c for c in session_cookies)
+
+
+class TestSupportAccess:
+    def test_starting_and_ending_support_access_stays_in_the_same_session(self, client, super_admin, lab, db):
+        lab.settings = {"support_access_enabled": True}
+        db.commit()
+        signed_in = _older_token(super_admin)
+        original = decode_access_token(signed_in)
+
+        started = client.post("/api/auth/impersonate", json={"lab_id": str(lab.id)}, headers=_bearer(signed_in))
+        assert started.status_code == 200, started.text
+        support = started.json()["token"]
+        ended = client.post("/api/auth/end-impersonate", headers=_bearer(support))
+        back = ended.json()["token"]
+
+        for token in (support, back):
+            claims = decode_access_token(token)
+            assert claims["sid"] == original["sid"]
+            assert claims["auth_time"] == original["auth_time"]
+
+        client.post("/api/auth/logout", headers=_bearer(back))
+        for token in (signed_in, support, back):
+            assert client.get("/api/auth/me", headers=_bearer(token)).status_code == 401

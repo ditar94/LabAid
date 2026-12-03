@@ -160,7 +160,19 @@ def get_current_user(
             # Expunge first so SQLAlchemy won't auto-flush this change to DB
             db.expunge(user)
             user.lab_id = UUID(impersonated_lab_id)
+    user._session = {"sid": payload["sid"], "auth_time": payload["auth_time"]}
     return user
+
+
+def same_session(user: User) -> dict:
+    """Claims that keep a new token in the request's session.
+
+    Switching labs and starting or ending support access issue a new token
+    for the same sign-in. Passing these keeps the session id, so signing out
+    still ends it, and the sign-in time, so the 12-hour cap still counts
+    from the original sign-in.
+    """
+    return dict(user._session)
 
 
 def require_role(*roles: UserRole):
