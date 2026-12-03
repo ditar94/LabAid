@@ -236,7 +236,7 @@ export function LeadSources({ rows }: { rows: LeadSourceRow[] }) {
       {sources.length === 0 ? (
         <p className="text-muted">No demo leads in this period.</p>
       ) : (
-        <div className="table-scroll saas-table-scroll">
+        <div className="table-scroll saas-table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -355,7 +355,7 @@ function TrialCohorts({ trials }: { trials: NonNullable<BillingMetrics["trials"]
       {trials.cohorts.length === 0 ? (
         <p className="text-muted">No trials in the last 12 months.</p>
       ) : (
-        <div className="table-scroll saas-table-scroll">
+        <div className="table-scroll saas-table-scroll mobile-cards">
           <table>
             <thead>
               <tr>

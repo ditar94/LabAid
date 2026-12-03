@@ -9574,6 +9574,13 @@ textarea:focus-visible {
   .mobile-cards tbody td:empty,
   .mobile-cards tfoot td:empty { display: none; }
 
+  /* Lab names run long; let them wrap inside the card. */
+  .mobile-cards .labs-table td { white-space: normal; overflow-wrap: anywhere; }
+
+  /* A full-width message row ("No labs match these filters") has no label. */
+  .mobile-cards tbody td[colspan] { justify-content: center; text-align: center; }
+  .mobile-cards tbody td[colspan]::before { display: none; }
+
   .mobile-cards tbody td.action-btns::before { display: none; }
   .mobile-cards tbody td.action-btns:empty { display: none; }
 }
@@ -10477,8 +10484,6 @@ button.plan-option:disabled { opacity: 0.5; cursor: not-allowed; background: var
 @media (max-width: 768px) {
   /* The app hides view toggles on phones; this one filters data, so keep it. */
   .view-toggle.saas-window-toggle { display: inline-flex; }
-  .saas-table-scroll { overflow-x: auto; }
-  .saas-table-scroll table { min-width: 520px; }
   .saas-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
   .saas-kpi { padding: var(--space-md) var(--space-lg); }
   .saas-kpi-hero { grid-column: 1 / -1; }

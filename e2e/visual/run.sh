@@ -85,5 +85,13 @@ if ! VISUAL_SUITE=roles VISUAL_URL="http://127.0.0.1:$HEAD_PORT" VISUAL_OUTPUT_D
   exit 1
 fi
 
+# Every screen fits a phone without sideways scrolling, on the PR build.
+if ! VISUAL_SUITE=fit VISUAL_URL="http://127.0.0.1:$HEAD_PORT" VISUAL_OUTPUT_DIR="$WORK/fit-results" \
+  VISUAL_REPORT_DIR="$WORK/fit-report" VISUAL_AUTH_DIR="$WORK/auth-head" \
+  npx playwright test -c visual/playwright.config.ts --project=iphone-safari --reporter=line; then
+  echo "::error::A screen scrolls sideways on a phone. Make wide tables phone cards (e2e/visual/fit.spec.ts)."
+  exit 1
+fi
+
 VISUAL_URL="http://127.0.0.1:$HEAD_PORT" VISUAL_OUTPUT_DIR="$WORK/results" VISUAL_REPORT_DIR="$WORK/report" \
   VISUAL_AUTH_DIR="$WORK/auth-head" npx playwright test -c visual/playwright.config.ts --update-snapshots=none
