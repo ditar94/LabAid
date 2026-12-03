@@ -39,6 +39,7 @@ import OrderActionModal from "../components/OrderActionModal";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import CopyButton from "../components/CopyButton";
+import { RevenueHeadline } from "../components/RevenueOverview";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
@@ -148,7 +149,7 @@ export default function DashboardPage() {
     enabled: isAdminDashboard,
   });
 
-  const { data: funnel } = useQuery<{ total_demos: number; converted_to_trial: number; converted_to_paid: number; demo_to_trial_rate: number; trial_to_paid_rate: number }>({
+  const { data: funnel } = useQuery<{ total_demos: number; converted_to_trial: number; converted_to_paid: number; demo_to_trial_rate: number }>({
     queryKey: ["conversion-funnel"],
     queryFn: () => api.get("/admin/conversion-funnel").then(r => r.data),
     enabled: isAdminDashboard,
@@ -575,6 +576,8 @@ export default function DashboardPage() {
           <h1>Dashboard</h1>
         </div>
 
+        <RevenueHeadline />
+
         {loaded && s && (
           <div className="admin-overview">
             <span><strong>{s.active_demos}</strong> active demo{s.active_demos !== 1 ? "s" : ""}</span>
@@ -602,8 +605,6 @@ export default function DashboardPage() {
               <>
                 <span className="admin-overview-sep">&middot;</span>
                 <span><strong>{funnel.demo_to_trial_rate.toFixed(0)}%</strong> demo&rarr;trial</span>
-                <span className="admin-overview-sep">&middot;</span>
-                <span><strong>{funnel.trial_to_paid_rate.toFixed(0)}%</strong> trial&rarr;paid</span>
               </>
             )}
           </div>

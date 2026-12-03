@@ -1352,6 +1352,16 @@ class DemoLeadOut(BaseModel):
         from_attributes = True
 
 
+class DemoLeadPage(BaseModel):
+    items: list[DemoLeadOut]
+    total: int
+    status_counts: dict[str, int]
+    test_count: int
+
+    class Config:
+        from_attributes = True
+
+
 class DemoExtendRequest(BaseModel):
     hours: int = 24
 
@@ -1438,6 +1448,98 @@ class ConversionFunnelSummary(BaseModel):
     weekly: list[ConversionPeriodStats] = []
     rows: list[ConversionFunnelRow]
 
+
+
+class TrialCohort(BaseModel):
+    month: str
+    started: int
+    converted: int
+    in_trial: int
+    expired: int
+    still_paying: int
+    conversion_rate: float | None = None
+
+
+class TrialMetrics(BaseModel):
+    active: int
+    ending_7d: int
+    converted: int
+    expired: int
+    conversion_rate: float | None = None
+    cohorts: list[TrialCohort]
+
+
+class PlanMix(BaseModel):
+    plan_tier: str
+    interval: str
+    labs: int
+    mrr_cents: int
+
+
+class MrrTrendPoint(BaseModel):
+    month: str
+    mrr_cents: int
+    paying_labs: int
+    new_mrr_cents: int
+    churned_mrr_cents: int
+    new_labs: int
+    churned_labs: int
+
+
+class ChurnSummary(BaseModel):
+    window_days: int
+    labs_at_start: int
+    churned_labs: int
+    churned_mrr_cents: int
+    new_labs: int
+    new_mrr_cents: int
+    logo_churn_rate: float | None = None
+    revenue_churn_rate: float | None = None
+
+
+class CancellationReasonCount(BaseModel):
+    reason: str
+    labs: int
+
+
+class RevenueAtRiskBucket(BaseModel):
+    labs: int
+    mrr_cents: int
+
+
+class RevenueAtRisk(BaseModel):
+    past_due: RevenueAtRiskBucket
+    cancelling: RevenueAtRiskBucket
+
+
+class UpcomingRenewal(BaseModel):
+    lab_id: UUID
+    lab_name: str
+    renews_at: datetime
+    amount_cents: int
+    interval: str | None = None
+    plan_tier: str
+    payment_method: str
+    status: str
+    will_cancel: bool
+
+
+class BillingMetrics(BaseModel):
+    """Revenue, trial and renewal metrics from Stripe; ``stripe_available`` is False when Stripe can't be read."""
+
+    stripe_available: bool
+    generated_at: datetime | None = None
+    mrr_cents: int = 0
+    arr_cents: int = 0
+    paying_labs: int = 0
+    arpa_cents: int = 0
+    plans: list[PlanMix] = []
+    trend: list[MrrTrendPoint] = []
+    churn: ChurnSummary | None = None
+    cancellation_reasons: list[CancellationReasonCount] = []
+    at_risk: RevenueAtRisk | None = None
+    trials: TrialMetrics | None = None
+    renewals: list[UpcomingRenewal] = []
 
 # ── Supplies ────────────────────────────────────────────────────────────────
 

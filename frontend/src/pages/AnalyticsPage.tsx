@@ -4,6 +4,8 @@ import { Users, UserCheck, CreditCard, TrendingUp, Calendar, ArrowRight } from "
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import MonthPicker, { type DateRange } from "../components/MonthPicker";
+import { FilterChips, ListSearch } from "../components/ListTools";
+import { LeadSources, RevenueOverview } from "../components/RevenueOverview";
 
 interface PeriodStats {
   period: string;
@@ -89,11 +91,23 @@ function barCell(value: number, max: number, color: string) {
 
 const LEADS_PAGE_SIZE = 50;
 
+// Lead stages in funnel order; "demo" is a lead that never started a lab.
+const LEAD_STAGES = [
+  { key: "demo", label: "Demo Only" },
+  { key: "trial", label: "Trial" },
+  { key: "active", label: "Paid" },
+  { key: "invoice_pending", label: "Invoice Pending" },
+  { key: "past_due", label: "Past Due" },
+  { key: "cancelled", label: "Cancelled" },
+];
+
 export default function AnalyticsPage() {
   const { user } = useAuth();
   const [periodView, setPeriodView] = useState<"monthly" | "weekly">("monthly");
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
   const [leadsShown, setLeadsShown] = useState(LEADS_PAGE_SIZE);
+  const [leadSearch, setLeadSearch] = useState("");
+  const [leadStage, setLeadStage] = useState("all");
 
   const isSuperAdmin = user?.role === "super_admin";
 
@@ -105,7 +119,7 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     setLeadsShown(LEADS_PAGE_SIZE);
-  }, [dateRange]);
+  }, [dateRange, leadSearch, leadStage]);
 
   const filtered = useMemo(() => {
     if (!funnel) return null;
@@ -183,8 +197,15 @@ export default function AnalyticsPage() {
   const maxTrials = Math.max(1, ...periods.map((p) => p.trials));
   const maxPaid = Math.max(1, ...periods.map((p) => p.paid));
 
-  const visibleRows = filtered.rows.slice(0, leadsShown);
-  const hasMoreLeads = leadsShown < filtered.rows.length;
+  const leadQuery = leadSearch.trim().toLowerCase();
+  const searchedRows = leadQuery
+    ? filtered.rows.filter((r) =>
+        [r.email, r.demo_source, r.lab_name].some((f) => (f || "").toLowerCase().includes(leadQuery)))
+    : filtered.rows;
+  const stageOf = (r: (typeof filtered.rows)[number]) => r.billing_status || "demo";
+  const leadRows = leadStage === "all" ? searchedRows : searchedRows.filter((r) => stageOf(r) === leadStage);
+  const visibleRows = leadRows.slice(0, leadsShown);
+  const hasMoreLeads = leadsShown < leadRows.length;
 
   return (
     <div>
@@ -196,6 +217,10 @@ export default function AnalyticsPage() {
           onClear={() => setDateRange(null)}
         />
       </div>
+
+      <RevenueOverview />
+
+      <h2 className="saas-section-title saas-funnel-title">Demo funnel</h2>
 
       {/* Funnel summary */}
       <div className="analytics-funnel-bar">
@@ -304,14 +329,42 @@ export default function AnalyticsPage() {
         )}
       </div>
 
+      <LeadSources rows={filtered.rows} />
+
       {/* Lead detail table */}
       <div className="card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <h2 style={{ margin: 0 }}>All Leads</h2>
           <span className="text-muted" style={{ fontSize: "var(--text-sm)" }}>
-            {filtered.rows.length} total
+            {leadRows.length === filtered.rows.length
+              ? `${filtered.rows.length} total`
+              : `${leadRows.length} of ${filtered.rows.length}`}
           </span>
         </div>
+        {filtered.rows.length > 0 && (
+          <>
+            <div className="list-tools">
+              <ListSearch
+                value={leadSearch}
+                onChange={setLeadSearch}
+                placeholder="Search email, source or lab..."
+                label="Search leads"
+              />
+            </div>
+            <FilterChips
+              label="Filter leads by stage"
+              selected={leadStage}
+              onSelect={setLeadStage}
+              chips={[
+                { key: "all", label: "All", count: searchedRows.length },
+                ...LEAD_STAGES.map((st) => ({
+                  ...st,
+                  count: searchedRows.filter((r) => stageOf(r) === st.key).length,
+                })),
+              ]}
+            />
+          </>
+        )}
         <div className="table-responsive">
           <table>
             <thead>
@@ -337,6 +390,13 @@ export default function AnalyticsPage() {
                   <td>{statusBadge(row.billing_status)}</td>
                 </tr>
               ))}
+              {visibleRows.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="text-muted" style={{ textAlign: "center", padding: "var(--space-xl)" }}>
+                    {filtered.rows.length === 0 ? "No leads in this period." : "No leads match these filters."}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -346,7 +406,7 @@ export default function AnalyticsPage() {
               className="btn-secondary"
               onClick={() => setLeadsShown((n) => n + LEADS_PAGE_SIZE)}
             >
-              Load more ({filtered.rows.length - leadsShown} remaining)
+              Load more ({leadRows.length - leadsShown} remaining)
             </button>
           </div>
         )}

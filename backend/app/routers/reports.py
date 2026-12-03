@@ -63,6 +63,9 @@ _REPORT_ROLES = (
     UserRole.TECH, UserRole.READ_ONLY,
 )
 _ADMIN_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
+# Spend shows prices and budget totals, which labs keep with the people who
+# approve orders.
+_MANAGER_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
 
 
 def _lab_name(db: Session, lab_id: UUID) -> str:
@@ -727,7 +730,7 @@ def spend_preview(
     date_to: date | None = None,
     tz: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+    current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     return {"summary": summary, "rows": lines[:PREVIEW_LIMIT], "total": len(lines)}
@@ -739,7 +742,7 @@ def spend_csv(
     date_to: date | None = None,
     tz: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+    current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     csv_bytes = _csv_with_metadata(
@@ -754,7 +757,7 @@ def spend_pdf(
     date_to: date | None = None,
     tz: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(*_REPORT_ROLES)),
+    current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     period = _date_range_part(date_from, date_to)
