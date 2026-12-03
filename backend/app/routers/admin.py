@@ -22,9 +22,11 @@ from app.schemas.schemas import (
     AdminDashboardStats,
     AdminSubscriptionSummary,
     AdminTrialSummary,
+    BillingMetrics,
     ConversionFunnelSummary,
 )
 from app.services.audit import log_audit
+from app.services.billing_metrics_service import get_billing_metrics
 from app.services.object_storage import object_storage
 from app.services.stripe_service import get_or_create_customer, get_subscription_details
 
@@ -648,3 +650,13 @@ def reconcile_subscriptions(
         "changes": changes,
         "errors": errors,
     }
+
+
+@router.get("/billing-metrics", response_model=BillingMetrics)
+def billing_metrics(
+    refresh: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
+):
+    """MRR, churn, trial results and upcoming renewals for every lab, read from Stripe."""
+    return get_billing_metrics(db, refresh=refresh)

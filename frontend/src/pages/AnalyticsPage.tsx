@@ -4,6 +4,7 @@ import { Users, UserCheck, CreditCard, TrendingUp, Calendar, ArrowRight } from "
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import MonthPicker, { type DateRange } from "../components/MonthPicker";
+import { LeadSources, RevenueOverview } from "../components/RevenueOverview";
 
 interface PeriodStats {
   period: string;
@@ -197,6 +198,10 @@ export default function AnalyticsPage() {
         />
       </div>
 
+      <RevenueOverview />
+
+      <h2 className="saas-section-title saas-funnel-title">Demo funnel</h2>
+
       {/* Funnel summary */}
       <div className="analytics-funnel-bar">
         <div className="analytics-funnel-step">
@@ -303,6 +308,8 @@ export default function AnalyticsPage() {
           </div>
         )}
       </div>
+
+      <LeadSources rows={filtered.rows} />
 
       {/* Lead detail table */}
       <div className="card">
