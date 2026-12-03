@@ -39,6 +39,8 @@ class UserOut(BaseModel):
     role: UserRole
     is_active: bool
     must_change_password: bool = False
+    # Set on a seat for someone whose login lives in a sister lab.
+    primary_user_id: UUID | None = None
 
     class Config:
         from_attributes = True
@@ -53,6 +55,35 @@ class UserCreate(BaseModel):
 class UserCreateResponse(UserOut):
     invite_sent: bool
     set_password_link: str | None = None
+    # True when the person already had a login in a sister lab and was given
+    # a seat here instead of an invite.
+    joined_existing_account: bool = False
+
+
+class LabSeatOut(BaseModel):
+    """A lab the signed-in person can switch to."""
+    lab_id: UUID
+    lab_name: str
+    role: UserRole
+    is_current: bool
+
+
+class SwitchLabRequest(BaseModel):
+    lab_id: UUID
+
+
+class OrganizationCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class OrganizationOut(BaseModel):
+    id: UUID
+    name: str
+    lab_ids: list[UUID]
+
+
+class LabOrganizationUpdate(BaseModel):
+    organization_id: UUID | None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -138,6 +169,7 @@ class LabCreate(BaseModel):
 class Lab(BaseModel):
     id: UUID
     name: str
+    organization_id: UUID | None = None
     is_active: bool
     billing_status: str = "trial"
     billing_updated_at: datetime | None = None

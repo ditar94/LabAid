@@ -69,6 +69,16 @@ def get_current_user(
             detail="User not found or inactive",
         )
 
+    # An extra lab seat borrows its home row's login, so it stops working
+    # once the person is deactivated in their home lab.
+    if user.primary_user_id is not None:
+        home = db.query(User).filter(User.id == user.primary_user_id, User.is_active.is_(True)).first()
+        if home is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found or inactive",
+            )
+
     # Demo sessions end when the lab expires or is reset for the next visitor
     # (which bumps demo_cycle_count), even if the JWT itself is still valid.
     if payload.get("is_demo"):

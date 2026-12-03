@@ -102,6 +102,22 @@ class CocktailLotStatus(str, enum.Enum):
 # ── Models ─────────────────────────────────────────────────────────────────
 
 
+class Organization(Base):
+    """A group of labs run by one company, such as a network of sites.
+
+    Labs in the same organization can share people: a lab admin can add
+    someone from a sister lab without a second login (see ``User``), and
+    managers who belong to several of the labs get a combined view.
+    """
+    __tablename__ = "organizations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String(200), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    labs = relationship("Lab", back_populates="organization")
+
+
 class Lab(Base):
     __tablename__ = "labs"
     __table_args__ = (
@@ -110,6 +126,7 @@ class Lab(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(200), nullable=False, unique=True)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
     billing_status = Column(String(20), nullable=False, server_default="trial", default="trial")
     billing_updated_at = Column(DateTime(timezone=True), nullable=True)
@@ -134,6 +151,7 @@ class Lab(Base):
     demo_reset_at = Column(DateTime(timezone=True), nullable=True)
     demo_cycle_count = Column(Integer, nullable=False, default=0, server_default="0")
 
+    organization = relationship("Organization", back_populates="labs")
     users = relationship("User", back_populates="lab")
     antibodies = relationship("Antibody", back_populates="lab")
     storage_units = relationship("StorageUnit", back_populates="lab")
@@ -155,11 +173,31 @@ class Fluorochrome(Base):
 
 
 class User(Base):
+    """A person's seat in one lab, with that lab's role.
+
+    Most people have a single row. Someone who works in several labs of one
+    organization has a home row, which holds their login (email, password,
+    lockout, invite tokens), plus one extra seat per other lab that points at
+    it through ``primary_user_id``. An extra seat never logs in by itself; the
+    person signs in with the home row and switches labs. Keeping one row per
+    lab means every lab-scoped query, role check and audit entry keeps working
+    on ``lab_id`` alone.
+    """
     __tablename__ = "users"
+    __table_args__ = (
+        # Login emails are unique; extra seats repeat their home row's email.
+        Index(
+            "uq_users_login_email", "email", unique=True,
+            postgresql_where=text("primary_user_id IS NULL"),
+            sqlite_where=text("primary_user_id IS NULL"),
+        ),
+        UniqueConstraint("primary_user_id", "lab_id", name="uq_users_primary_lab"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=True, index=True)
-    email = Column(String(255), nullable=False, unique=True)
+    primary_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    email = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(200), nullable=False)
     role = Column(Enum(UserRole, values_callable=lambda e: [x.value for x in e]), nullable=False, default=UserRole.TECH)
@@ -172,6 +210,7 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     lab = relationship("Lab", back_populates="users")
+    primary_user = relationship("User", remote_side=[id])
     external_identities = relationship("ExternalIdentity", back_populates="user")
 
 

@@ -64,6 +64,17 @@ Super admins have no lab of their own. Some read endpoints skip the lab filter f
 
 A super admin can act inside a customer's lab for support. The JWT then carries `impersonating: true` and the target `lab_id`. `get_current_user` expunges the user from the session before overriding `user.lab_id`. Without that step, SQLAlchemy would write the impersonated lab onto the super admin's own row at the next flush. `is_support(user)` reports whether the current action is impersonated, so audit entries can be marked as support actions.
 
+### People in several labs
+
+Labs can belong to an `Organization` (a lab network run by one company; super admins group labs under `/api/organizations`). Someone who works in several labs of one organization keeps one login and holds a seat in each lab:
+
+- Their home `User` row holds the login: email, password, lockout and invite tokens. Login, forgot-password and SSO discovery only look at home rows (`lab_seat_service.find_login_user`).
+- In each sister lab they get an extra `User` row with that lab's `lab_id` and role, pointing home through `primary_user_id`. A lab admin creates it by adding the person's email; this only works when both labs are in the same organization, and any other existing email is still refused as already registered.
+- `POST /api/auth/switch-lab` issues a session for the seat in the chosen lab, so `current_user` is that seat and every lab-scoped query, role check and audit entry follows it unchanged. `GET /api/auth/my-labs` lists the labs a person can switch to. Labs that require SSO can't be entered by switching.
+- A seat stops working when its home row is deactivated (`get_current_user` checks), and a sister lab can deactivate its seat without touching the person's other labs. Passwords and emails are managed in the home lab only; an email change there is copied to the seats.
+
+`backend/tests/test_lab_seats.py` covers adding, switching and that a switched session reaches only its current lab.
+
 ### Every mutation is audited
 
 `services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`. `log_audit()` marks an entry as support activity (`is_support_action`) whenever the acting user is a super admin working in a lab that isn't their own, so impersonated changes are flagged even if the caller doesn't pass the flag.

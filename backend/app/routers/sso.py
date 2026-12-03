@@ -8,6 +8,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.lab_seat_service import find_login_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, decode_access_token
@@ -71,7 +72,7 @@ def sso_authorize(
     # If login_hint (email) is provided, scope to the user's lab
     provider = None
     if login_hint:
-        user = db.query(User).filter(func.lower(User.email) == login_hint.lower()).first()
+        user = find_login_user(db, login_hint)
         if user and user.lab_id:
             provider = db.query(LabAuthProvider).filter(
                 LabAuthProvider.provider_type == ptype,
