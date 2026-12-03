@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type {
@@ -52,12 +52,20 @@ const DEFAULT_EXPIRY_WARN_DAYS = 30;
 const CURRENT_LOT_EXPIRY_WARN_DAYS = 7;
 const EMPTY_LOT_AGE_MAP = new Map<string, "current" | "new">();
 
+const DASHBOARD_CARDS = ["requests", "pending", "low", "incoming", "expiring", "temp"] as const;
+type DashboardCard = (typeof DASHBOARD_CARDS)[number];
+
 export default function DashboardPage() {
   const { user, labSettings } = useAuth();
   const { labs, fluorochromes, selectedLab, setSelectedLab } = useSharedData();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selectedCard, setSelectedCard] = useState<"requests" | "pending" | "low" | "incoming" | "expiring" | "temp" | null>(null);
+  const [searchParams] = useSearchParams();
+  // Other pages (the All labs overview) link straight to one card's list with ?open=<card>.
+  const [selectedCard, setSelectedCard] = useState<DashboardCard | null>(() => {
+    const requested = searchParams.get("open");
+    return DASHBOARD_CARDS.find((card) => card === requested) ?? null;
+  });
   const [adminCard, setAdminCard] = useState<"rerequested" | "trials" | "expiring" | "unconverted" | "subscribers" | "renewals" | null>(null);
   const [reviewingRequest, setReviewingRequest] = useState<LotRequest | null>(null);
   const [reorderAntibody, setReorderAntibody] = useState<Antibody | null>(null);
