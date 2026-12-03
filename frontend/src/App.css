@@ -5194,6 +5194,39 @@ h2 .temp-badge {
   font-weight: 600;
 }
 
+/* ── SSO setup: redirect URI the customer registers with their provider ── */
+
+.sso-redirect-uri {
+  background: var(--surface-primary);
+  border: 1px solid var(--primary-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+
+.sso-redirect-uri-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.sso-redirect-uri-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+/* Narrow screens scroll the provider table instead of the whole dialog */
+.sso-provider-table {
+  overflow-x: auto;
+}
+
+.sso-redirect-uri-value code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* ── Audit Range Banner ────────────────────────────────────────────── */
 
 .audit-range-banner {

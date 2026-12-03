@@ -22,6 +22,7 @@ from app.models.models import (
 )
 from app.services.audit import log_audit
 from app.services.oidc_service import exchange_code, get_authorize_url, validate_id_token
+from app.services.sso_service import account_in_lab
 
 logger = logging.getLogger("labaid.sso")
 
@@ -59,6 +60,7 @@ def sso_authorize(
     provider_type: str,
     email_domain: str = Query(..., description="Email domain for provider lookup"),
     login_hint: str | None = Query(None, description="Email to pre-select at the identity provider"),
+    lab_id: UUID | None = Query(None, description="Sign in to this lab, used by the lab switcher"),
     db: Session = Depends(get_db),
 ):
     try:
@@ -69,9 +71,17 @@ def sso_authorize(
     if ptype not in _OIDC_TYPES:
         raise HTTPException(status_code=400, detail=f"Provider type {provider_type} is not an OIDC provider")
 
-    # If login_hint (email) is provided, scope to the user's lab
     provider = None
-    if login_hint:
+    if lab_id:
+        # The lab switcher names the sister lab to enter. The callback still
+        # checks that the verified person has an account in that lab.
+        provider = db.query(LabAuthProvider).filter(
+            LabAuthProvider.provider_type == ptype,
+            LabAuthProvider.lab_id == lab_id,
+            LabAuthProvider.is_enabled.is_(True),
+        ).first()
+    elif login_hint:
+        # Scope to the lab of the person signing in
         user = find_login_user(db, login_hint)
         if user and user.lab_id:
             provider = db.query(LabAuthProvider).filter(
@@ -80,7 +90,7 @@ def sso_authorize(
                 LabAuthProvider.is_enabled.is_(True),
             ).first()
 
-    if not provider:
+    if not provider and not lab_id:
         provider = db.query(LabAuthProvider).filter(
             LabAuthProvider.provider_type == ptype,
             func.lower(LabAuthProvider.email_domain) == email_domain.lower(),
@@ -210,6 +220,11 @@ async def sso_callback(
                     provider_email=email,
                 )
                 db.add(ext_identity)
+
+    # A person with seats in sister labs signs in to the lab whose provider
+    # verified them, whichever of their rows the identity was first linked to.
+    if user:
+        user = account_in_lab(db, user, provider.lab_id)
 
     if not user:
         logger.warning("SSO user_not_found: provider_lab_id=%s", provider.lab_id)
