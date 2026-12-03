@@ -75,6 +75,8 @@ Labs can belong to an `Organization` (a lab network run by one company; super ad
 
 `backend/tests/test_lab_seats.py` covers adding, switching and that a switched session reaches only its current lab.
 
+The All labs page (`/all-labs`, `GET /api/organizations/overview`) is the one place that reads several labs in a single request. `organization_overview_service.managed_labs` picks the labs from the person's own active seats where they are a lab admin or supervisor and the lab is still in the home lab's organization, so the lab ids come from the signed-in person, never from the request. Each row reuses the single-lab queries (`order_service.low_stock_antibodies`, `alert_digest_service.expiring_lots_query`, the spend report's order lines), so the numbers match what that lab's own dashboard shows. `backend/tests/test_organization_overview.py` covers which labs appear and what each count includes.
+
 ### Every mutation is audited
 
 `services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`. `log_audit()` marks an entry as support activity (`is_support_action`) whenever the acting user is a super admin working in a lab that isn't their own, so impersonated changes are flagged even if the caller doesn't pass the flag.

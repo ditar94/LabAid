@@ -852,6 +852,79 @@ def usable_lot_filters(today: date) -> tuple:
     )
 
 
+def low_stock_antibodies(db: Session, lab_id: UUID, today: date) -> list[Antibody]:
+    """Active reagents under either reorder level, counting usable sealed vials.
+
+    ``low_stock_threshold`` compares with all usable sealed vials and
+    ``approved_low_threshold`` with those from QC-approved lots only.
+    """
+    # Usable sealed vials: non-archived, non-failed, unexpired lots (pending QC + approved)
+    usable = usable_lot_filters(today)
+    total_vials_subquery = (
+        db.query(
+            Lot.antibody_id,
+            func.count(Vial.id).label("total_vial_count"),
+        )
+        .join(Vial, Lot.id == Vial.lot_id)
+        .filter(
+            Lot.lab_id == lab_id,
+            *usable,
+            Vial.status == VialStatus.SEALED,
+        )
+        .group_by(Lot.antibody_id)
+        .subquery()
+    )
+
+    # Approved lots' usable sealed vials only
+    approved_vials_subquery = (
+        db.query(
+            Lot.antibody_id,
+            func.count(Vial.id).label("approved_vial_count"),
+        )
+        .join(Vial, Lot.id == Vial.lot_id)
+        .filter(
+            Lot.lab_id == lab_id,
+            *usable,
+            Lot.qc_status == QCStatus.APPROVED,
+            Vial.status == VialStatus.SEALED,
+        )
+        .group_by(Lot.antibody_id)
+        .subquery()
+    )
+
+    # Antibodies below EITHER threshold
+    antibodies = (
+        db.query(Antibody)
+        .outerjoin(
+            total_vials_subquery,
+            Antibody.id == total_vials_subquery.c.antibody_id,
+        )
+        .outerjoin(
+            approved_vials_subquery,
+            Antibody.id == approved_vials_subquery.c.antibody_id,
+        )
+        .filter(
+            Antibody.lab_id == lab_id,
+            Antibody.is_active.is_(True),
+            or_(
+                (Antibody.low_stock_threshold.isnot(None))
+                & (
+                    func.coalesce(total_vials_subquery.c.total_vial_count, 0)
+                    < Antibody.low_stock_threshold
+                ),
+                (Antibody.approved_low_threshold.isnot(None))
+                & (
+                    func.coalesce(approved_vials_subquery.c.approved_vial_count, 0)
+                    < Antibody.approved_low_threshold
+                ),
+            ),
+        )
+        .all()
+    )
+
+    return antibodies
+
+
 def sealed_stock(db: Session, ab: Antibody) -> int:
     """Usable sealed vials of an antibody (see ``usable_lot_filters``).
 

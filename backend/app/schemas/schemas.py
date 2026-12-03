@@ -86,6 +86,22 @@ class LabOrganizationUpdate(BaseModel):
     organization_id: UUID | None
 
 
+class LabOverviewRow(BaseModel):
+    """One lab's numbers on the organization overview."""
+    lab_id: UUID
+    lab_name: str
+    role: UserRole
+    is_current: bool
+    low_stock_reagents: int
+    low_stock_supplies: int
+    overstocked: int
+    expiring_lots: int
+    pending_qc: int
+    open_orders: int
+    spend_this_month: str
+    unpriced_orders_this_month: int
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str | None = None
     new_password: str

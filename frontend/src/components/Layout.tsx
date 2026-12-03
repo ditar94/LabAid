@@ -19,6 +19,7 @@ import {
   FileSpreadsheet,
   Users,
   Building2,
+  Network,
   LifeBuoy,
   Settings,
   Palette,
@@ -137,6 +138,8 @@ export default function Layout() {
   const isSupervisor = isAdmin || user?.role === "supervisor";
   // Lab-specific pages should only show if user has a lab context
   const hasLabContext = !isSuperAdmin || isImpersonating;
+  // A manager of two or more labs gets a page comparing them.
+  const managedLabCount = myLabs.filter((l) => l.role === "lab_admin" || l.role === "supervisor").length;
   const storageEnabled = labSettings.storage_enabled !== false;
   const cocktailsEnabled = labSettings.cocktails_enabled === true;
   const suppliesEnabled = labSettings.supplies_enabled !== false;
@@ -322,6 +325,12 @@ export default function Layout() {
             Dashboard
             {pendingRequestCount > 0 && <span className="nav-badge">{pendingRequestCount}</span>}
           </NavLink>
+          {!isSuperAdmin && managedLabCount > 1 && (
+            <NavLink to="/all-labs" onClick={handleNavClick}>
+              <Network className="nav-icon" />
+              All labs
+            </NavLink>
+          )}
           {hasLabContext && (
             <>
               <NavLink to="/scan-search" onClick={handleNavClick}>

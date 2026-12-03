@@ -23,7 +23,7 @@ from app.services import antibody_service
 from app.services.audit import log_audit, snapshot_antibody
 from app.services.barcode_parser import normalize_for_matching, normalize_target
 from app.services.fluorochrome_catalog import normalize_fluorochrome
-from app.services.order_service import usable_lot_filters
+from app.services.order_service import low_stock_antibodies
 from app.services.stock_levels import check_max_stock
 from app.services.vendor_catalog_names import normalize_vendor
 
@@ -366,74 +366,7 @@ def get_low_stock_antibodies(
     target_lab_id = current_user.lab_id
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
-
-    from app.models.models import QCStatus as QCS
-
-    # Usable sealed vials: non-archived, non-failed, unexpired lots (pending QC + approved)
-    usable = usable_lot_filters(date.today())
-    total_vials_subquery = (
-        db.query(
-            Lot.antibody_id,
-            func.count(Vial.id).label("total_vial_count"),
-        )
-        .join(Vial, Lot.id == Vial.lot_id)
-        .filter(
-            Lot.lab_id == target_lab_id,
-            *usable,
-            Vial.status == VialStatus.SEALED,
-        )
-        .group_by(Lot.antibody_id)
-        .subquery()
-    )
-
-    # Approved lots' usable sealed vials only
-    approved_vials_subquery = (
-        db.query(
-            Lot.antibody_id,
-            func.count(Vial.id).label("approved_vial_count"),
-        )
-        .join(Vial, Lot.id == Vial.lot_id)
-        .filter(
-            Lot.lab_id == target_lab_id,
-            *usable,
-            Lot.qc_status == QCS.APPROVED,
-            Vial.status == VialStatus.SEALED,
-        )
-        .group_by(Lot.antibody_id)
-        .subquery()
-    )
-
-    # Antibodies below EITHER threshold
-    antibodies = (
-        db.query(Antibody)
-        .outerjoin(
-            total_vials_subquery,
-            Antibody.id == total_vials_subquery.c.antibody_id,
-        )
-        .outerjoin(
-            approved_vials_subquery,
-            Antibody.id == approved_vials_subquery.c.antibody_id,
-        )
-        .filter(
-            Antibody.lab_id == target_lab_id,
-            Antibody.is_active.is_(True),
-            or_(
-                (Antibody.low_stock_threshold.isnot(None))
-                & (
-                    func.coalesce(total_vials_subquery.c.total_vial_count, 0)
-                    < Antibody.low_stock_threshold
-                ),
-                (Antibody.approved_low_threshold.isnot(None))
-                & (
-                    func.coalesce(approved_vials_subquery.c.approved_vial_count, 0)
-                    < Antibody.approved_low_threshold
-                ),
-            ),
-        )
-        .all()
-    )
-
-    return antibodies
+    return low_stock_antibodies(db, target_lab_id, date.today())
 
 
 @router.patch("/{antibody_id}/archive", response_model=AntibodyOut)

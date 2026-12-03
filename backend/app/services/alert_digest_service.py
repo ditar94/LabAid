@@ -38,11 +38,12 @@ DEFAULT_EXPIRY_WARN_DAYS = 30
 RECIPIENT_ROLES = (UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
 
 
-def _expiring_lots(db: Session, lab: Lab, today: date) -> list[tuple[Lot, int]]:
-    """Unreported lots expiring within the lab's warning window, with their vials still on hand.
+def expiring_lots_query(db: Session, lab: Lab, today: date):
+    """Lots expiring within the lab's warning window, with their vials still on hand.
 
     Lots with nothing left to use (no sealed or opened vials), failed lots and
-    archived lots are left out, since nobody needs to act on them.
+    archived lots are left out, since nobody needs to act on them. Yields
+    ``(lot, vials_on_hand)`` rows.
     """
     window = (lab.settings or {}).get("expiry_warn_days") or DEFAULT_EXPIRY_WARN_DAYS
     on_hand = func.count(Vial.id)
@@ -57,9 +58,16 @@ def _expiring_lots(db: Session, lab: Lab, today: date) -> list[tuple[Lot, int]]:
             Lot.qc_status != QCStatus.FAILED,
             Lot.expiration_date >= today,
             Lot.expiration_date <= today + timedelta(days=window),
-            Lot.expiry_alert_sent_at.is_(None),
         )
         .group_by(Lot.id)
+    )
+
+
+def _expiring_lots(db: Session, lab: Lab, today: date) -> list[tuple[Lot, int]]:
+    """Expiring lots (see ``expiring_lots_query``) not yet reported in a digest."""
+    return (
+        expiring_lots_query(db, lab, today)
+        .filter(Lot.expiry_alert_sent_at.is_(None))
         .order_by(Lot.expiration_date, Lot.lot_number)
         .all()
     )

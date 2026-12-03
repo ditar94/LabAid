@@ -30,6 +30,22 @@ export interface Organization {
   lab_ids: string[];
 }
 
+/** One lab's numbers on the All labs page. */
+export interface LabOverviewRow {
+  lab_id: string;
+  lab_name: string;
+  role: UserRole;
+  is_current: boolean;
+  low_stock_reagents: number;
+  low_stock_supplies: number;
+  overstocked: number;
+  expiring_lots: number;
+  pending_qc: number;
+  open_orders: number;
+  spend_this_month: string;
+  unpriced_orders_this_month: number;
+}
+
 /** A lab the signed-in person can switch to. */
 export interface LabSeat {
   lab_id: string;

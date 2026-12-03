@@ -7167,6 +7167,35 @@ tr.lot-separator-row td {
   color: #fff;
 }
 
+/* All labs page */
+.org-overview-table .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.org-overview-lab {
+  font-weight: 600;
+}
+
+.org-overview-current {
+  margin-left: var(--space-sm);
+  vertical-align: middle;
+}
+
+.org-overview-flag {
+  color: var(--danger-600, #dc2626);
+  font-weight: 600;
+}
+
+.org-overview-total td {
+  font-weight: 700;
+  border-top: 2px solid var(--border-color, var(--neutral-200));
+}
+
+.org-overview-table .action-btns .btn-sm {
+  white-space: nowrap;
+}
+
 .badge-sister-lab {
   margin-left: var(--space-sm);
   vertical-align: middle;
@@ -9422,13 +9451,15 @@ textarea:focus-visible {
   .mobile-cards table,
   .mobile-cards thead,
   .mobile-cards tbody,
+  .mobile-cards tfoot,
   .mobile-cards th,
   .mobile-cards td,
   .mobile-cards tr { display: block; }
 
   .mobile-cards thead { display: none; }
 
-  .mobile-cards tbody tr {
+  .mobile-cards tbody tr,
+  .mobile-cards tfoot tr {
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -9436,7 +9467,8 @@ textarea:focus-visible {
     margin-bottom: var(--space-sm);
   }
 
-  .mobile-cards tbody td {
+  .mobile-cards tbody td,
+  .mobile-cards tfoot td {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -9445,7 +9477,8 @@ textarea:focus-visible {
     text-align: right;
   }
 
-  .mobile-cards tbody td::before {
+  .mobile-cards tbody td::before,
+  .mobile-cards tfoot td::before {
     content: attr(data-label);
     font-weight: 600;
     font-size: 0.82rem;
@@ -9466,7 +9499,8 @@ textarea:focus-visible {
   }
 
   /* Nothing to show yet (e.g. a count's difference before a number is typed). */
-  .mobile-cards tbody td:empty { display: none; }
+  .mobile-cards tbody td:empty,
+  .mobile-cards tfoot td:empty { display: none; }
 
   .mobile-cards tbody td.action-btns::before { display: none; }
   .mobile-cards tbody td.action-btns:empty { display: none; }

@@ -1,0 +1,134 @@
+/**
+ * All labs: one table across every lab the person manages in their
+ * organization, so a network's operations lead can see which site is short,
+ * what will expire and what each site has spent without switching labs.
+ */
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { Network } from "lucide-react";
+import api from "../api/client";
+import type { LabOverviewRow } from "../api/types";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import EmptyState from "../components/EmptyState";
+import TableSkeleton from "../components/TableSkeleton";
+import { errorDetail } from "../utils/supplies";
+
+const money = (amount: string | number) =>
+  Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+const COUNT_COLUMNS: { key: keyof LabOverviewRow; label: string; warn: boolean }[] = [
+  { key: "low_stock_reagents", label: "Low reagents", warn: true },
+  { key: "low_stock_supplies", label: "Low supplies", warn: true },
+  { key: "expiring_lots", label: "Expiring lots", warn: true },
+  { key: "pending_qc", label: "Pending QC", warn: true },
+  { key: "overstocked", label: "Overstocked", warn: true },
+  { key: "open_orders", label: "Open orders", warn: false },
+];
+
+export default function OrganizationPage() {
+  const { switchLab } = useAuth();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState<string | null>(null);
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { data: rows = [], isLoading, isError } = useQuery<LabOverviewRow[]>({
+    queryKey: ["organization-overview", tz],
+    queryFn: () => api.get("/organizations/overview", { params: { tz } }).then((r) => r.data),
+  });
+
+  const openLab = async (row: LabOverviewRow) => {
+    if (row.is_current) {
+      navigate("/dashboard");
+      return;
+    }
+    setOpening(row.lab_id);
+    try {
+      await switchLab(row.lab_id);
+      navigate("/dashboard");
+    } catch (err) {
+      addToast(errorDetail(err, "Couldn't open that lab"), "danger");
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  const total = (key: keyof LabOverviewRow) => rows.reduce((sum, r) => sum + Number(r[key]), 0);
+  const unpriced = total("unpriced_orders_this_month");
+
+  return (
+    <div>
+      <div className="page-header">
+        <h1>All labs</h1>
+      </div>
+      <p className="page-desc">
+        Stock, QC and this month's spend for each lab you manage. Open a lab to act on it.
+      </p>
+
+      {isLoading ? (
+        <TableSkeleton rows={3} cols={8} />
+      ) : isError ? (
+        <p className="text-muted">Could not load your labs. Refresh the page to try again.</p>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={Network}
+          title="No labs to show"
+          description="This page lists labs where you're a lab admin or supervisor."
+        />
+      ) : (
+        <div className="table-scroll mobile-cards">
+          <table className="org-overview-table">
+            <thead>
+              <tr>
+                <th>Lab</th>
+                {COUNT_COLUMNS.map((c) => <th key={c.key} className="numeric">{c.label}</th>)}
+                <th className="numeric">Spend this month</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.lab_id}>
+                  <td data-label="Lab" className="org-overview-lab">
+                    {r.lab_name}
+                    {r.is_current && <span className="badge badge-blue org-overview-current">Current</span>}
+                  </td>
+                  {COUNT_COLUMNS.map((c) => {
+                    const value = Number(r[c.key]);
+                    return (
+                      <td key={c.key} data-label={c.label} className={`numeric${c.warn && value > 0 ? " org-overview-flag" : ""}`}>
+                        {value}
+                      </td>
+                    );
+                  })}
+                  <td data-label="Spend this month" className="numeric">{money(r.spend_this_month)}</td>
+                  <td className="action-btns">
+                    <button className="btn-sm btn-secondary" onClick={() => openLab(r)} disabled={opening !== null}>
+                      {opening === r.lab_id ? "Opening…" : "Open lab"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {rows.length > 1 && (
+              <tfoot>
+                <tr className="org-overview-total">
+                  <td data-label="Lab">All {rows.length} labs</td>
+                  {COUNT_COLUMNS.map((c) => <td key={c.key} data-label={c.label} className="numeric">{total(c.key)}</td>)}
+                  <td data-label="Spend this month" className="numeric">{money(total("spend_this_month"))}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+      {unpriced > 0 && (
+        <p className="text-muted text-xs">
+          {unpriced} {unpriced === 1 ? "order" : "orders"} this month had no price entered, so spend may be higher.
+        </p>
+      )}
+    </div>
+  );
+}
