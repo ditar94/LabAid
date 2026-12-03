@@ -5,7 +5,7 @@ import type { AuthProvider, AuthProviderType } from "../api/types";
 import { Modal } from "./Modal";
 import { useToast } from "../context/ToastContext";
 import { Shield, Plus } from "lucide-react";
-
+import CopyButton from "./CopyButton";
 interface Props {
   labId: string;
   labName: string;
@@ -37,13 +37,24 @@ const EMPTY_FORM: ProviderForm = {
   client_secret: "",
 };
 
+/** Where Microsoft and Google send people back to; the customer registers it in their app. */
+const REDIRECT_URI = `${window.location.origin}/api/auth/sso/callback`;
+
+const SETUP_HINTS: Partial<Record<AuthProviderType, string>> = {
+  oidc_microsoft:
+    "In Microsoft Entra admin center, open App registrations, then New registration. Choose single tenant, add the redirect URI above as a Web platform, then create a client secret under Certificates & secrets.",
+  oidc_google:
+    "In Google Cloud console, open APIs & Services, then Credentials, then Create OAuth client ID. Choose Web application and add the redirect URI above. Set the consent screen to Internal.",
+};
+
 export default function AuthProviderModal({ labId, labName, onClose }: Props) {
   const { addToast } = useToast();
   const queryClient = useQueryClient();
   const [showAdd, setShowAdd] = useState(false);
+  // The provider being edited, or null while adding a new one
+  const [editing, setEditing] = useState<AuthProvider | null>(null);
   const [form, setForm] = useState<ProviderForm>({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
-
   const { data: providers = [], isLoading } = useQuery<AuthProvider[]>({
     queryKey: ["auth-providers", labId],
     queryFn: () => api.get(`/auth/providers/${labId}`).then((r) => r.data),
@@ -91,35 +102,57 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
     }
   };
 
-  const handleAdd = async () => {
+  const closeForm = () => {
+    setShowAdd(false);
+    setEditing(null);
+    setForm({ ...EMPTY_FORM });
+  };
+
+  const startEdit = (provider: AuthProvider) => {
+    setEditing(provider);
+    setShowAdd(true);
+    setForm({
+      provider_type: provider.provider_type,
+      email_domain: provider.email_domain || "",
+      client_id: (provider.config?.client_id as string) || "",
+      tenant_id: (provider.config?.tenant_id as string) || "",
+      client_secret: "",
+    });
+  };
+
+  const handleSave = async () => {
     setSaving(true);
     try {
-      const config: Record<string, string> = { client_id: form.client_id };
+      const config: Record<string, string> = { client_id: form.client_id.trim() };
       if (form.provider_type === "oidc_microsoft") {
-        config.tenant_id = form.tenant_id;
+        config.tenant_id = form.tenant_id.trim();
       }
+      // A blank secret while editing keeps the stored one
       if (form.client_secret) {
         config.client_secret = form.client_secret;
       }
-
-      await api.post("/auth/providers/", {
-        lab_id: labId,
-        provider_type: form.provider_type,
-        email_domain: form.email_domain || null,
-        config,
-      });
-
+      if (editing) {
+        await api.patch(`/auth/providers/${editing.id}`, {
+          email_domain: form.email_domain.trim(),
+          config,
+        });
+      } else {
+        await api.post("/auth/providers/", {
+          lab_id: labId,
+          provider_type: form.provider_type,
+          email_domain: form.email_domain.trim() || null,
+          config,
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ["auth-providers", labId] });
-      addToast(`${PROVIDER_LABELS[form.provider_type]} added`, "success");
-      setShowAdd(false);
-      setForm({ ...EMPTY_FORM });
+      addToast(`${PROVIDER_LABELS[form.provider_type]} ${editing ? "updated" : "added"}`, "success");
+      closeForm();
     } catch (err: any) {
-      addToast(err.response?.data?.detail || "Failed to add provider", "danger");
+      addToast(err.response?.data?.detail || "Failed to save provider", "danger");
     } finally {
       setSaving(false);
     }
   };
-
   const configuredTypes = new Set(providers.map((p) => p.provider_type));
   const availableTypes = ADDABLE_TYPES.filter((t) => !configuredTypes.has(t));
 
@@ -131,10 +164,22 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
           <h2 style={{ margin: 0 }}>Auth Providers — {labName}</h2>
         </div>
 
+        <div className="sso-redirect-uri">
+          <div className="sso-redirect-uri-label">Redirect URI</div>
+          <div className="sso-redirect-uri-value">
+            <code>{REDIRECT_URI}</code>
+            <CopyButton value={REDIRECT_URI} />
+          </div>
+          <small className="text-muted">
+            Add this to your Microsoft Entra app or Google OAuth client before signing in.
+          </small>
+        </div>
+
         {isLoading ? (
           <p className="text-muted">Loading...</p>
         ) : (
           <>
+            <div className="sso-provider-table">
             <table style={{ width: "100%" }}>
               <thead>
                 <tr>
@@ -183,14 +228,20 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
                       </div>
                     </td>
                     <td>
-                      <span className="text-muted" style={{ fontSize: 12 }}>
-                        Client: {(p.config?.client_id as string) || "—"}
-                      </span>
+                      <button
+                        type="button"
+                        className="btn-sm btn-secondary"
+                        onClick={() => startEdit(p)}
+                        disabled={showAdd}
+                      >
+                        Edit
+                      </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
 
             {availableTypes.length > 0 && !showAdd && (
               <button
@@ -205,22 +256,31 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
 
             {showAdd && (
               <div className="card" style={{ marginTop: 16, padding: 16 }}>
-                <h3 style={{ margin: "0 0 12px" }}>Add SSO Provider</h3>
-                <div className="form-group">
-                  <label>Provider Type</label>
-                  <select
-                    value={form.provider_type}
-                    onChange={(e) =>
-                      setForm({ ...form, provider_type: e.target.value as AuthProviderType })
-                    }
-                  >
-                    {availableTypes.map((t) => (
-                      <option key={t} value={t}>
-                        {PROVIDER_LABELS[t]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <h3 style={{ margin: "0 0 12px" }}>
+                  {editing ? `Edit ${PROVIDER_LABELS[editing.provider_type]}` : "Add SSO Provider"}
+                </h3>
+                {!editing && (
+                  <div className="form-group">
+                    <label>Provider Type</label>
+                    <select
+                      value={form.provider_type}
+                      onChange={(e) =>
+                        setForm({ ...form, provider_type: e.target.value as AuthProviderType })
+                      }
+                    >
+                      {availableTypes.map((t) => (
+                        <option key={t} value={t}>
+                          {PROVIDER_LABELS[t]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {!editing && SETUP_HINTS[form.provider_type] && (
+                  <p className="text-muted" style={{ fontSize: 13, margin: "0 0 12px" }}>
+                    {SETUP_HINTS[form.provider_type]}
+                  </p>
+                )}
                 <div className="form-group">
                   <label>Email Domain</label>
                   <input
@@ -234,7 +294,7 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
                   </small>
                 </div>
                 <div className="form-group">
-                  <label>Client ID</label>
+                  <label>{form.provider_type === "oidc_microsoft" ? "Application (client) ID" : "Client ID"}</label>
                   <input
                     type="text"
                     placeholder="OAuth client ID"
@@ -245,10 +305,10 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
                 </div>
                 {form.provider_type === "oidc_microsoft" && (
                   <div className="form-group">
-                    <label>Tenant ID</label>
+                    <label>Directory (tenant) ID</label>
                     <input
                       type="text"
-                      placeholder="Microsoft Entra tenant ID"
+                      placeholder="0a1b2c3d-1111-2222-3333-444455556666"
                       value={form.tenant_id}
                       onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}
                       required
@@ -259,29 +319,26 @@ export default function AuthProviderModal({ labId, labName, onClose }: Props) {
                   <label>Client Secret</label>
                   <input
                     type="password"
-                    placeholder="OAuth client secret"
+                    placeholder={editing ? "Leave blank to keep the current secret" : "OAuth client secret"}
                     value={form.client_secret}
                     onChange={(e) => setForm({ ...form, client_secret: e.target.value })}
                     autoComplete="off"
                   />
                   <small className="text-muted">
-                    Stored securely — never saved in plaintext.
+                    Stored encrypted. Microsoft secrets expire, so add the new one here before the old one runs out.
                   </small>
                 </div>
                 <div className="action-btns" style={{ marginTop: 12 }}>
                   <button
                     className="btn-primary"
-                    onClick={handleAdd}
+                    onClick={handleSave}
                     disabled={saving || !form.client_id}
                   >
-                    {saving ? "Adding..." : "Add Provider"}
+                    {saving ? "Saving..." : editing ? "Save" : "Add Provider"}
                   </button>
                   <button
                     className="btn-secondary"
-                    onClick={() => {
-                      setShowAdd(false);
-                      setForm({ ...EMPTY_FORM });
-                    }}
+                    onClick={closeForm}
                   >
                     Cancel
                   </button>

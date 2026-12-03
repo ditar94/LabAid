@@ -52,6 +52,8 @@ export interface LabSeat {
   lab_name: string;
   role: UserRole;
   is_current: boolean;
+  /** Set when the lab only accepts SSO: switching signs in through this provider. */
+  sso_provider: string | null;
 }
 
 export interface LabSettings {

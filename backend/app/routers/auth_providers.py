@@ -84,7 +84,7 @@ def _check_password_disable_safe(db: Session, lab_id: UUID) -> None:
         )
 
 
-def _validate_provider_config(provider_type: AuthProviderType, config: dict) -> None:
+def _validate_provider_config(provider_type: AuthProviderType, config: dict, email_domain: str | None) -> None:
     required = _PROVIDER_REQUIRED_CONFIG.get(provider_type, set())
     missing = required - set(config.keys())
     if missing:
@@ -92,6 +92,20 @@ def _validate_provider_config(provider_type: AuthProviderType, config: dict) -> 
             status_code=400,
             detail=f"Missing required config fields for {provider_type.value}: {', '.join(sorted(missing))}",
         )
+    if provider_type == AuthProviderType.OIDC_MICROSOFT:
+        # Entra signs tokens with the tenant's GUID as issuer, so a domain name or
+        # "common" here would refuse every login, and "common" would let in any tenant.
+        try:
+            UUID(str(config["tenant_id"]).strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Tenant ID must be your Directory (tenant) ID from Microsoft Entra, "
+                "like 0a1b2c3d-1111-2222-3333-444455556666.",
+            )
+    if provider_type == AuthProviderType.OIDC_GOOGLE and not email_domain:
+        # The domain is what limits sign-in to the lab's own Google Workspace.
+        raise HTTPException(status_code=400, detail="Google Workspace needs your email domain, like hospital.org")
 
 
 def _store_raw_secret_if_present(config: dict, lab_id: UUID, provider_type: AuthProviderType) -> dict:
@@ -160,7 +174,7 @@ def create_provider(
     if body.provider_type == AuthProviderType.PASSWORD and not body.is_enabled:
         _check_password_disable_safe(db, body.lab_id)
 
-    _validate_provider_config(body.provider_type, body.config)
+    _validate_provider_config(body.provider_type, body.config, body.email_domain)
     config = _store_raw_secret_if_present(dict(body.config), body.lab_id, body.provider_type)
 
     provider = LabAuthProvider(
@@ -213,11 +227,14 @@ def update_provider(
     if body.config is not None:
         merged = dict(provider.config)
         merged.update(body.config)
-        _validate_provider_config(provider.provider_type, merged)
+        domain = provider.email_domain if body.email_domain is None else body.email_domain
+        _validate_provider_config(provider.provider_type, merged, domain)
         merged = _store_raw_secret_if_present(merged, provider.lab_id, provider.provider_type)
         provider.config = merged
 
     if body.email_domain is not None:
+        if provider.provider_type == AuthProviderType.OIDC_GOOGLE and not body.email_domain.strip():
+            raise HTTPException(status_code=400, detail="Google Workspace needs your email domain, like hospital.org")
         provider.email_domain = body.email_domain.lower().strip() if body.email_domain else None
 
     if body.is_enabled is not None:

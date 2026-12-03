@@ -138,7 +138,7 @@ The log shows each row's entity by name through `batch_resolve_audit_logs`. Anti
 ## Authentication
 
 - **Password login** (`routers/auth.py`): bcrypt hashes, a JWT in an HttpOnly cookie, and login rate limiting via slowapi. New users get an invite link to set their password. Resets use single-use tokens.
-- **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts.
+- **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts. SSO comes with Enterprise: the plan change switches `sso_enabled` on (`services/sso_service.py`) and only a super admin can change it by hand. An SSO login opens the person's account in the lab whose provider verified them (home row or seat), and the lab switcher sends people into an SSO-only sister lab through that lab's provider (`authorize?lab_id=`).
 - **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs.
 
 ## Frontend

@@ -22,6 +22,7 @@ from app.middleware.auth import require_role
 from app.core.cache import suspension_cache
 from app.models.models import BillingStatus, Lab, StripeEvent, User, UserRole
 from app.services.audit import log_audit
+from app.services.sso_service import include_sso_with_enterprise
 from app.services.stripe_service import (
     apply_subscription_status, get_stripe_client, invoice_footer,
     _get_item_period, _resolve_plan_tier, _get_subscription_item_and_price,
@@ -402,6 +403,7 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
                 action="lab.plan_tier_changed", entity_type="lab", entity_id=lab.id,
                 note=f"Plan tier: {old_tier} → {new_tier}",
             )
+        include_sso_with_enterprise(db, lab, lab_admin.id if lab_admin else None)
 
 
 def _handle_subscription_created(db: Session, subscription: dict) -> None:

@@ -29,7 +29,7 @@ class TestDiscover:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org",
             is_enabled=True,
         )
@@ -61,7 +61,7 @@ class TestDiscover:
     def test_multiple_providers_for_same_domain(self, client, db, lab):
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         for ptype, config in [
-            (AuthProviderType.OIDC_MICROSOFT, {"client_id": "ms", "tenant_id": "t"}),
+            (AuthProviderType.OIDC_MICROSOFT, {"client_id": "ms", "tenant_id": "66666666-6666-4666-8666-666666666666"}),
             (AuthProviderType.OIDC_GOOGLE, {"client_id": "goog"}),
         ]:
             db.add(LabAuthProvider(
@@ -87,7 +87,7 @@ class TestDiscover:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org",
             is_enabled=True,
         ))
@@ -114,7 +114,7 @@ class TestDiscover:
             db.add(LabAuthProvider(
                 id=uuid.uuid4(), lab_id=l.id,
                 provider_type=AuthProviderType.OIDC_MICROSOFT,
-                config={"client_id": "cid", "tenant_id": "tid"},
+                config={"client_id": "cid", "tenant_id": "55555555-5555-4555-8555-555555555555"},
                 email_domain="shared.org", is_enabled=True,
             ))
         db.commit()
@@ -182,7 +182,7 @@ class TestProviderCRUD:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "my-client", "tenant_id": "my-tenant"},
+            "config": {"client_id": "my-client", "tenant_id": "22222222-2222-4222-8222-222222222222"},
             "email_domain": "hospital.org",
         }, headers=headers)
         assert res.status_code == 201
@@ -200,7 +200,7 @@ class TestProviderCRUD:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org",
             is_enabled=True,
         ))
@@ -209,7 +209,7 @@ class TestProviderCRUD:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "other", "tenant_id": "other"},
+            "config": {"client_id": "other", "tenant_id": "33333333-3333-4333-8333-333333333333"},
         }, headers=headers)
         assert res.status_code == 400
         assert "already configured" in res.json()["detail"]
@@ -233,7 +233,7 @@ class TestProviderCRUD:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "old", "tenant_id": "old-tenant"},
+            config={"client_id": "old", "tenant_id": "44444444-4444-4444-8444-444444444444"},
             email_domain="hospital.org",
             is_enabled=True,
         )
@@ -256,7 +256,7 @@ class TestProviderCRUD:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org",
             is_enabled=True,
         )
@@ -270,7 +270,7 @@ class TestProviderCRUD:
         # tenant_id should still be there (merge, not replace)
         config = res.json()["config"]
         assert config["client_id"] == "new-client"
-        assert config["tenant_id"] == "xyz"
+        assert config["tenant_id"] == "11111111-1111-4111-8111-111111111111"
 
     def test_secret_sanitized_in_response(self, client, db, super_token, lab):
         headers = {"Authorization": f"Bearer {super_token}"}
@@ -296,7 +296,7 @@ class TestProviderCRUD:
             id=uuid.uuid4(),
             lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org",
             is_enabled=True,
         ))
@@ -320,7 +320,7 @@ class TestProviderCRUD:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "abc", "tenant_id": "xyz"},
+            "config": {"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
         }, headers=auth_headers)
         assert res.status_code == 201
 
@@ -332,7 +332,7 @@ class TestProviderCRUD:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(other_lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "abc", "tenant_id": "xyz"},
+            "config": {"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
         }, headers=auth_headers)
         assert res.status_code == 403
 
@@ -341,7 +341,7 @@ class TestProviderCRUD:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(uuid.uuid4()),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "abc", "tenant_id": "xyz"},
+            "config": {"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
         }, headers=headers)
         assert res.status_code == 404
 
@@ -354,7 +354,7 @@ class TestPasswordEnabled:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.add(LabAuthProvider(
@@ -392,7 +392,7 @@ class TestPasswordEnabled:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.commit()
@@ -435,7 +435,7 @@ class TestPasswordDisableLockout:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.commit()
@@ -454,7 +454,7 @@ class TestPasswordDisableLockout:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.add(ExternalIdentity(
@@ -500,7 +500,7 @@ class TestPasswordDisableLockout:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.add(ExternalIdentity(
@@ -529,7 +529,7 @@ class TestSecurityVerification:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "enc:v1:test-token"},
+            "config": {"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111", "client_secret_ref": "enc:v1:test-token"},
         }, headers=headers)
         assert res.status_code == 201
         config = res.json()["config"]
@@ -570,7 +570,7 @@ class TestSecurityVerification:
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="test.com", is_enabled=True,
         ))
         db.add(ExternalIdentity(
@@ -603,7 +603,7 @@ class TestSecretStorage:
             "provider_type": "oidc_microsoft",
             "config": {
                 "client_id": "my-client",
-                "tenant_id": "my-tenant",
+                "tenant_id": "22222222-2222-4222-8222-222222222222",
                 "client_secret": "super-secret-value",
             },
             "email_domain": "hospital.org",
@@ -622,7 +622,7 @@ class TestSecretStorage:
         res = client.post("/api/auth/providers/", json={
             "lab_id": str(lab.id),
             "provider_type": "oidc_microsoft",
-            "config": {"client_id": "my-client", "tenant_id": "my-tenant"},
+            "config": {"client_id": "my-client", "tenant_id": "22222222-2222-4222-8222-222222222222"},
             "email_domain": "hospital.org",
         }, headers=headers)
         assert res.status_code == 201
@@ -634,7 +634,7 @@ class TestSecretStorage:
         provider = LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111"},
             email_domain="hospital.org", is_enabled=True,
         )
         db.add(provider)
@@ -653,7 +653,7 @@ class TestSecretStorage:
         provider = LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,
             provider_type=AuthProviderType.OIDC_MICROSOFT,
-            config={"client_id": "abc", "tenant_id": "xyz", "client_secret_ref": "enc:v1:test-token"},
+            config={"client_id": "abc", "tenant_id": "11111111-1111-4111-8111-111111111111", "client_secret_ref": "enc:v1:test-token"},
             email_domain="hospital.org", is_enabled=True,
         )
         db.add(provider)
@@ -675,7 +675,7 @@ class TestSecretStorage:
             "provider_type": "oidc_microsoft",
             "config": {
                 "client_id": "my-client",
-                "tenant_id": "my-tenant",
+                "tenant_id": "22222222-2222-4222-8222-222222222222",
                 "client_secret": "some-secret",
             },
             "email_domain": "hospital.org",
