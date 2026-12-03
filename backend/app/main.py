@@ -12,7 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.security import create_access_token, decode_access_token
-from app.middleware.auth import COOKIE_NAME
+from app.middleware.auth import COOKIE_NAME, session_is_current
 from app.models.models import Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies
 
@@ -122,25 +122,30 @@ class SlidingWindowMiddleware(BaseHTTPMiddleware):
         # Reissue if past 50% of lifetime (skip demo sessions — they have fixed expiry)
         if remaining < total_lifetime * 0.5 and not payload.get("is_demo"):
             user_id = payload.get("sub")
-            if user_id:
-                db = SessionLocal()
-                try:
-                    user = db.query(User).filter(User.id == UUID(user_id)).first()
-                    if not user or not user.is_active:
-                        return response
-                    fresh_role = user.role.value if user.role else payload.get("role")
-                    fresh_lab_id = str(user.lab_id) if user.lab_id else payload.get("lab_id")
-                finally:
-                    db.close()
-            else:
-                fresh_role = payload.get("role")
-                fresh_lab_id = payload.get("lab_id")
+            if not user_id:
+                return response
+            db = SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == UUID(user_id)).first()
+                if not user or not user.is_active:
+                    return response
+                login_user = db.get(User, user.primary_user_id) if user.primary_user_id else user
+                # Never renew a session that was signed out or ended; the
+                # renewed token would otherwise bring it back.
+                if not login_user or not session_is_current(db, payload, login_user):
+                    return response
+                fresh_role = user.role.value if user.role else payload.get("role")
+                fresh_lab_id = str(user.lab_id) if user.lab_id else payload.get("lab_id")
+            finally:
+                db.close()
 
             new_token = create_access_token({
                 "sub": payload["sub"],
                 "lab_id": fresh_lab_id,
                 "role": fresh_role,
                 "impersonating": payload.get("impersonating"),
+                "sid": payload["sid"],
+                "auth_time": payload["auth_time"],
             })
             _set_auth_cookies(response, new_token)
 

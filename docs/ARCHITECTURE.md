@@ -44,10 +44,10 @@ scripts/            Database setup, seeding and restore drills
 2. Middleware in `main.py` runs in this order, outermost first. Starlette runs the middleware added *last* first:
    - **CORS** allows only the configured frontend origins.
    - **LabSuspensionMiddleware** blocks writes (anything but GET, HEAD and OPTIONS) for labs whose subscription has lapsed, so a suspended lab can still read and export its data. Lab status is cached for 60 seconds (`core/cache.py`), and Stripe is checked again before a lab is actually blocked.
-   - **SlidingWindowMiddleware** issues a fresh session cookie once half the token lifetime has passed, so active users stay signed in. It reloads the user's role and lab from the database, so role changes take effect at the next refresh.
+   - **SlidingWindowMiddleware** issues a fresh session cookie once half the token lifetime has passed, so active users stay signed in. It reloads the user's role and lab from the database, so role changes take effect at the next refresh. It never renews a session that has ended (see Sessions below), and a renewal keeps the session's id and sign-in time.
    - **SecurityHeadersMiddleware** adds security headers and cache rules to every response.
 3. FastAPI routes the request to a function in `routers/`. Its dependencies do the authentication:
-   - `get_current_user` (`middleware/auth.py`) decodes the JWT, loads the user, and rejects inactive users and expired demo sessions.
+   - `get_current_user` (`middleware/auth.py`) decodes the JWT, loads the user, and rejects inactive users, ended sessions and expired demo sessions.
    - `require_role(...)` additionally restricts an endpoint to certain roles.
 4. The router validates input with a Pydantic schema, then calls a function in `services/` for anything beyond simple reads.
 5. The service changes models and calls `log_audit()`. The session is committed either by the router or by the service itself (several `vial_service` functions commit their own changes), and the router returns a response schema.
@@ -139,6 +139,7 @@ The log shows each row's entity by name through `batch_resolve_audit_logs`. Anti
 
 - **Password login** (`routers/auth.py`): bcrypt hashes, a JWT in an HttpOnly cookie, and login rate limiting via slowapi. New users get an invite link to set their password. Resets use single-use tokens.
 - **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts.
+- **Sessions**: every token carries a session id (`sid`), its issue time (`iat`) and the sign-in time (`auth_time`). `session_is_current` (`middleware/auth.py`) refuses a session that was signed out (its `sid` is in `revoked_sessions`), one that began before the person's password was changed or reset (`users.sessions_revoked_at` on the home row), and any session more than `SESSION_MAX_HOURS` (12) after sign-in, however active.
 - **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs.
 
 ## Frontend

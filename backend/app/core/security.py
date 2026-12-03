@@ -6,6 +6,7 @@ every request by ``app.middleware.auth.get_current_user``.
 """
 
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -28,17 +29,32 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(data: dict, expires_minutes: int | None = None) -> str:
-    """Sign a JWT carrying ``data`` plus an ``exp`` claim.
+    """Sign a JWT carrying ``data`` plus expiry and session claims.
 
     Callers put the user id in ``sub`` and any session flags (such as
     ``impersonating`` or ``is_demo``) in ``data``. The token lasts
     ``ACCESS_TOKEN_EXPIRE_MINUTES`` unless ``expires_minutes`` is given.
+
+    Every token also carries ``iat`` (issued at), ``sid`` (a session id that
+    stays the same when the session is renewed, so signing out can revoke it)
+    and ``auth_time`` (when the person actually signed in). A renewal passes
+    the old ``sid`` and ``auth_time`` back in ``data``. Session tokens never
+    outlive ``auth_time`` plus ``SESSION_MAX_HOURS``, however often they are
+    renewed.
     """
-    to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
-    )
-    to_encode.update({"exp": expire})
+    now = datetime.now(timezone.utc)
+    auth_time = data.get("auth_time") or int(now.timestamp())
+    expire = now + timedelta(minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    if "sub" in data:
+        hard_limit = datetime.fromtimestamp(auth_time, timezone.utc) + timedelta(hours=settings.SESSION_MAX_HOURS)
+        expire = min(expire, hard_limit)
+    to_encode = {
+        **data,
+        "exp": expire,
+        "iat": int(now.timestamp()),
+        "sid": data.get("sid") or uuid.uuid4().hex,
+        "auth_time": auth_time,
+    }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
