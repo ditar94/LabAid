@@ -6,6 +6,7 @@ import { useToast } from "../context/ToastContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { Download, Pencil, Shield } from "lucide-react";
 import { downloadFile } from "../utils/download";
+import { errorDetail } from "../utils/supplies";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
 
@@ -68,8 +69,8 @@ export default function SettingsPage() {
       await refreshUser();
       setNameDraft(null);
       addToast("Lab renamed", "success");
-    } catch (err: any) {
-      addToast(err.response?.data?.detail || "Could not rename the lab", "danger");
+    } catch (err) {
+      addToast(errorDetail(err, "Could not rename the lab"), "danger");
     } finally {
       setSavingName(false);
     }
