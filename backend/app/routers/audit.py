@@ -128,7 +128,9 @@ def list_audit_logs(
         action=action, date_from=date_from, date_to=date_to,
     )
 
-    logs = q.order_by(AuditLog.created_at.desc()).offset(offset).limit(limit).all()
+    # Rows written together share a timestamp; without the id tiebreak their
+    # order varies between queries, so pages could repeat or skip rows.
+    logs = q.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit).all()
 
     # Build a map of user_id -> full_name for all users referenced in this page
     user_ids = {log.user_id for log in logs}
