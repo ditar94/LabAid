@@ -22,6 +22,7 @@ from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, User
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
 from app.services.storage import create_temporary_storage
+from app.services import lab_seat_service
 from app.services.email import send_forgot_password_email, send_invite_email, send_reset_email
 from app.schemas.schemas import (
     AcceptInviteRequest,
@@ -29,11 +30,13 @@ from app.schemas.schemas import (
     ForgotPasswordRequest,
     ImpersonateRequest,
     ImpersonateResponse,
+    LabSeatOut,
     LoginRequest,
     ResetPasswordResponse,
     RoleUpdateRequest,
     SetupRequest,
     SignupRequest,
+    SwitchLabRequest,
     TokenResponse,
     UserCreate,
     UserCreateResponse,
@@ -115,7 +118,9 @@ def _clear_auth_cookies(response: Response) -> None:
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(func.lower(User.email) == body.email.lower(), User.is_active.is_(True)).first()
+    user = lab_seat_service.find_login_user(db, body.email)
+    if user and not user.is_active:
+        user = None
 
     # Check lockout before password verification
     if user and user.locked_until:
@@ -175,12 +180,9 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
 @limiter.limit("5/minute")
 def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """Send a password-reset link if the email matches an active user."""
-    user = db.query(User).filter(
-        func.lower(User.email) == body.email.lower(),
-        User.is_active.is_(True),
-    ).first()
+    user = lab_seat_service.find_login_user(db, body.email)
 
-    if user:
+    if user and user.is_active:
         if user.lab_id:
             lab = db.query(Lab).filter(Lab.id == user.lab_id).first()
             if lab and lab.is_demo:
@@ -215,6 +217,41 @@ def logout(response: Response):
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.get("/my-labs", response_model=list[LabSeatOut])
+def my_labs(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Labs the signed-in person can switch to. Empty for super admins."""
+    return lab_seat_service.seat_summaries(db, current_user)
+
+
+@router.post("/switch-lab", response_model=TokenResponse)
+def switch_lab(
+    body: SwitchLabRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Start a session in another lab where the person holds an active seat.
+
+    The new session belongs to that lab's seat, so its role and every
+    lab-scoped query follow from the seat. Labs that require SSO can't be
+    entered this way; the person signs in there through their SSO provider.
+    """
+    if getattr(current_user, "_is_impersonating", False) or current_user.role == UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=400, detail="Super admins switch labs through support access")
+    found = lab_seat_service.find_seat(db, current_user, body.lab_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Lab not found")
+    seat, lab = found
+    if not password_enabled(db, lab.id):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{lab.name} requires single sign-on. Sign out, then sign in with SSO.",
+        )
+    token = create_access_token({"sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value})
+    _set_auth_cookies(response, token)
+    return TokenResponse(access_token=token)
 
 
 @router.post("/setup", response_model=UserOut)
@@ -276,9 +313,31 @@ def create_user(
     else:
         target_lab_id = current_user.lab_id
 
-    existing = db.query(User).filter(func.lower(User.email) == body.email.lower()).first()
+    existing = lab_seat_service.find_login_user(db, body.email)
     if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
+        # Someone from a sister lab joins with their existing login; anyone
+        # else's email stays taken, as before organizations existed.
+        if not (
+            target_lab_id
+            and existing.lab_id
+            and lab_seat_service.labs_share_organization(db, existing.lab_id, target_lab_id)
+        ):
+            raise HTTPException(status_code=400, detail="Email already registered")
+        seat = lab_seat_service.add_seat(db, home=existing, lab_id=target_lab_id, role=body.role, actor=current_user)
+        db.commit()
+        db.refresh(seat)
+        return UserCreateResponse(
+            id=seat.id,
+            lab_id=seat.lab_id,
+            email=seat.email,
+            full_name=seat.full_name,
+            role=seat.role,
+            is_active=seat.is_active,
+            must_change_password=False,
+            primary_user_id=seat.primary_user_id,
+            invite_sent=False,
+            joined_existing_account=True,
+        )
 
     sso_only = target_lab_id and not password_enabled(db, target_lab_id)
 
@@ -369,6 +428,12 @@ def reset_password(
     target = q.first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if target.primary_user_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="This person signs in through their home lab. Ask that lab's admin to reset their password.",
+        )
 
     if not password_enabled(db, target.lab_id):
         raise HTTPException(status_code=403, detail="Password is disabled for this lab (SSO-only)")
@@ -624,8 +689,15 @@ def update_user(
     if body.email is not None:
         new_email = body.email.lower()
         if new_email != target.email:
+            if target.primary_user_id is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="This person's email is managed in their home lab.",
+                )
             existing = db.query(User).filter(
-                func.lower(User.email) == new_email, User.id != target.id
+                func.lower(User.email) == new_email,
+                User.id != target.id,
+                User.primary_user_id.is_distinct_from(target.id),
             ).first()
             if existing:
                 raise HTTPException(status_code=400, detail="Email already registered")
@@ -633,6 +705,8 @@ def update_user(
             changes.append(f"email changed from {before['email']} to {new_email}")
 
     if body.is_active is not None and body.is_active != target.is_active:
+        if body.is_active and target.primary_user_id is not None:
+            lab_seat_service.check_seat_reactivation(db, target)
         target.is_active = body.is_active
         changes.append("deactivated" if not body.is_active else "reactivated")
 
@@ -650,6 +724,8 @@ def update_user(
         after_state=snapshot_user(target),
         note=f"{'; '.join(changes)} by {current_user.email}",
     )
+    if target.primary_user_id is None:
+        lab_seat_service.sync_seat_emails(db, target, current_user)
     db.commit()
     db.refresh(target)
     return target
@@ -664,17 +740,22 @@ def change_password(
 ):
     _check_demo(db, current_user.lab_id)
 
+    # The password lives on the home row, even when signed in to another lab.
+    login_user = current_user
+    if current_user.primary_user_id is not None:
+        login_user = db.get(User, current_user.primary_user_id)
+
     # Require current password unless this is a forced first-login change
-    if not current_user.must_change_password:
+    if not login_user.must_change_password:
         if not body.current_password:
             raise HTTPException(status_code=400, detail="Current password is required")
-        if not verify_password(body.current_password, current_user.hashed_password):
+        if not verify_password(body.current_password, login_user.hashed_password):
             raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     _validate_password(body.new_password)
 
-    current_user.hashed_password = hash_password(body.new_password)
-    current_user.must_change_password = False
+    login_user.hashed_password = hash_password(body.new_password)
+    login_user.must_change_password = False
 
     log_audit(
         db,
@@ -682,7 +763,7 @@ def change_password(
         user_id=current_user.id,
         action="user.password_changed",
         entity_type="user",
-        entity_id=current_user.id,
+        entity_id=login_user.id,
     )
 
     db.commit()

@@ -19,6 +19,23 @@ export interface User {
   role: UserRole;
   is_active: boolean;
   must_change_password: boolean;
+  /** Set when this person's login lives in a sister lab of the same organization. */
+  primary_user_id?: string | null;
+}
+
+/** A group of labs that can share people (managed by super admins). */
+export interface Organization {
+  id: string;
+  name: string;
+  lab_ids: string[];
+}
+
+/** A lab the signed-in person can switch to. */
+export interface LabSeat {
+  lab_id: string;
+  lab_name: string;
+  role: UserRole;
+  is_current: boolean;
 }
 
 export interface LabSettings {
@@ -64,6 +81,7 @@ export interface AuthProvider {
 export interface Lab {
   id: string;
   name: string;
+  organization_id?: string | null;
   is_active: boolean;
   billing_status: BillingStatus;
   billing_updated_at?: string | null;

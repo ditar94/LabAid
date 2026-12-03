@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { User, LabSettings } from "../api/types";
+import type { User, LabSettings, LabSeat } from "../api/types";
 
 interface ImpersonatingLab {
   id: string;
@@ -20,12 +20,14 @@ interface AuthContextType {
   user: User | null;
   labSettings: LabSettings;
   labName: string | null;
+  myLabs: LabSeat[];
   impersonatingLab: ImpersonatingLab | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   startImpersonation: (labId: string) => Promise<void>;
   endImpersonation: () => Promise<void>;
+  switchLab: (labId: string) => Promise<void>;
   loading: boolean;
 }
 
@@ -35,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [labSettings, setLabSettings] = useState<LabSettings>({});
   const [labName, setLabName] = useState<string | null>(null);
+  const [myLabs, setMyLabs] = useState<LabSeat[]>([]);
   const [impersonatingLab, setImpersonatingLab] = useState<ImpersonatingLab | null>(() => {
     try {
       const stored = localStorage.getItem("impersonatingLab");
@@ -48,10 +51,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchUser = async () => {
     const res = await api.get("/bootstrap");
-    const { user: u, lab_settings, lab_name, fluorochromes, storage_units, labs } = res.data;
+    const { user: u, lab_settings, lab_name, fluorochromes, storage_units, labs, my_labs } = res.data;
     setUser(u);
     setLabSettings(lab_settings || {});
     setLabName(lab_name || null);
+    setMyLabs(my_labs || []);
 
     // Seed TanStack Query cache so SharedDataContext and pages show data instantly
     const labId = u.lab_id || "";
@@ -94,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("impersonatingLab");
     setUser(null);
     setLabSettings({});
+    setMyLabs([]);
     setImpersonatingLab(null);
   }, []);
 
@@ -117,10 +122,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchUser();
   }, []);
 
+  // Every cached query belongs to the lab it was fetched in, so drop them all
+  // before loading the next lab rather than showing the old lab's data.
+  const switchLab = useCallback(async (labId: string) => {
+    await api.post("/auth/switch-lab", { lab_id: labId });
+    queryClient.clear();
+    await refreshUser();
+  }, [queryClient, refreshUser]);
+
   const value = useMemo(() => ({
-    user, labSettings, labName, impersonatingLab,
-    login, logout, refreshUser, startImpersonation, endImpersonation, loading,
-  }), [user, labSettings, labName, impersonatingLab, login, logout, refreshUser, startImpersonation, endImpersonation, loading]);
+    user, labSettings, labName, myLabs, impersonatingLab,
+    login, logout, refreshUser, startImpersonation, endImpersonation, switchLab, loading,
+  }), [user, labSettings, labName, myLabs, impersonatingLab, login, logout, refreshUser, startImpersonation, endImpersonation, switchLab, loading]);
 
   return (
     <AuthContext.Provider value={value}>

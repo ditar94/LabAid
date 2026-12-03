@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type { Antibody, Lot, User } from "../api/types";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { errorDetail } from "../utils/supplies";
 import { useSharedData } from "../context/SharedDataContext";
 import {
   LayoutDashboard,
@@ -51,7 +53,9 @@ const PaymentChoiceModal = lazy(() => import("./PaymentChoiceModal"));
 const CURRENT_YEAR = new Date().getFullYear();
 
 export default function Layout() {
-  const { user, logout, impersonatingLab, endImpersonation, labSettings, labName, refreshUser } = useAuth();
+  const { user, logout, impersonatingLab, endImpersonation, labSettings, labName, refreshUser, myLabs, switchLab } = useAuth();
+  const { addToast } = useToast();
+  const [switchingLab, setSwitchingLab] = useState(false);
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
@@ -106,6 +110,19 @@ export default function Layout() {
 
   const handleNavClick = () => {
     setSidebarOpen(false);
+  };
+
+  const handleSwitchLab = async (labId: string) => {
+    setSwitchingLab(true);
+    try {
+      await switchLab(labId);
+      setSidebarOpen(false);
+      navigate("/dashboard");
+    } catch (err) {
+      addToast(errorDetail(err, "Couldn't switch labs"), "danger");
+    } finally {
+      setSwitchingLab(false);
+    }
   };
 
   const handleExitImpersonation = async () => {
@@ -271,6 +288,21 @@ export default function Layout() {
               )}
             </div>
           </div>
+          {!isSuperAdmin && myLabs.length > 1 && (
+            // The current lab is shown in full above, so this only lists the others.
+            <select
+              className="lab-switcher"
+              aria-label="Switch lab"
+              value=""
+              onChange={(e) => e.target.value && handleSwitchLab(e.target.value)}
+              disabled={switchingLab}
+            >
+              <option value="">{switchingLab ? "Switching…" : "Switch lab…"}</option>
+              {myLabs.filter((l) => !l.is_current).map((l) => (
+                <option key={l.lab_id} value={l.lab_id}>{l.lab_name}</option>
+              ))}
+            </select>
+          )}
         </div>
         {isImpersonating && (
           <div className="impersonation-banner">
