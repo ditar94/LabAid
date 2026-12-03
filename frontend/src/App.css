@@ -2415,6 +2415,24 @@ td.action-btns > * {
   margin-top: 2px;
 }
 
+.lab-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.lab-name-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.lab-name-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
 /* ── Forms ────────────────────────────────────────────────────────────── */
 
 .inline-form {

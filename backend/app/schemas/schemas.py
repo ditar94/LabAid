@@ -222,6 +222,10 @@ class TrialEndsAtUpdate(BaseModel):
     trial_ends_at: datetime | None
 
 
+class LabRename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
 class LabSettingsUpdate(BaseModel):
     sealed_counts_only: bool | None = None
     expiry_warn_days: int | None = None
