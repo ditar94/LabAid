@@ -8198,9 +8198,11 @@ textarea:focus-visible {
     min-height: 24px;
   }
 
+  /* The phone-wide button padding would squeeze the 20px icon to 8px wide. */
   .hamburger-btn {
     width: 44px;
     height: 44px;
+    padding: 0;
   }
 
   /* ── Grid: fit to viewport on mobile ─────────────────────────────── */

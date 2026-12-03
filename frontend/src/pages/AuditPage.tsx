@@ -434,13 +434,13 @@ export default function AuditPage() {
         )}
 
         <select
-          aria-label="Filter by antibody or cocktail"
+          aria-label="Filter by reagent or cocktail"
           value={filterScope}
           onChange={(e) => { setFilterScope(e.target.value); setFilterLot(""); setFilterCocktailLot(""); }}
         >
-          <option value="">All antibodies & cocktails</option>
+          <option value="">All reagents & cocktails</option>
           {antibodies.length > 0 && (
-            <optgroup label="Antibodies">
+            <optgroup label="Reagents">
               {antibodies.map((ab) => (
                 <option key={ab.id} value={`ab:${ab.id}`}>
                   {antibodyLabel(ab)}
