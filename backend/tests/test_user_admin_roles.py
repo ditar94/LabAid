@@ -13,7 +13,7 @@ import uuid
 import pytest
 
 from app.core.security import create_access_token, hash_password
-from app.models.models import Antibody, AuditLog, Lab, Lot, User, UserRole
+from app.models.models import Antibody, AuditLog, Lab, Lot, Organization, User, UserRole
 
 
 def _user(db, lab_id, role, email=None):
@@ -314,3 +314,70 @@ def test_admin_notice_escapes_names():
     html = _admin_access_changed_html("<b>Pat</b>", "Sam & Co", "deactivated your account")
     assert "<b>Pat</b>" not in html and "&lt;b&gt;Pat&lt;/b&gt;" in html
     assert "Sam &amp; Co" in html
+
+
+# ── Seats in sister labs (multi-site) ──────────────────────────────────────
+
+
+@pytest.fixture()
+def sister_lab(db, lab):
+    """A sister lab in the same organization as the test lab."""
+    organization = Organization(id=uuid.uuid4(), name="Network")
+    sister = Lab(id=uuid.uuid4(), name="Sister Lab", is_active=True, settings={}, organization_id=organization.id)
+    lab.organization_id = organization.id
+    db.add_all([organization, sister])
+    db.commit()
+    return sister
+
+
+def _seat(db, home, lab_id, role):
+    """``home``'s extra row in another lab, sharing their login."""
+    seat = User(
+        id=uuid.uuid4(), lab_id=lab_id, email=home.email, hashed_password=home.hashed_password,
+        full_name=home.full_name, role=role, is_active=True, must_change_password=False,
+        primary_user_id=home.id,
+    )
+    db.add(seat)
+    db.commit()
+    return seat
+
+
+def test_seat_with_deactivated_home_does_not_count_as_remaining_admin(
+    client, db, lab, sister_lab, admin_user, super_token,
+):
+    """The other admin is a seat whose home login is off, so it can't sign in."""
+    outsider_home = _user(db, lab.id, UserRole.TECH)
+    _seat(db, outsider_home, sister_lab.id, UserRole.LAB_ADMIN)
+    outsider_home.is_active = False
+    sister_admin = _user(db, sister_lab.id, UserRole.LAB_ADMIN)
+    db.commit()
+
+    res = client.patch(
+        f"/api/auth/users/{sister_admin.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(sister_admin)
+    assert sister_admin.is_active
+
+
+def test_deactivating_a_home_login_keeps_sister_labs_an_admin(client, db, lab, sister_lab, auth_headers):
+    """Deactivating someone's home row switches off their seats too."""
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    _seat(db, peer, sister_lab.id, UserRole.LAB_ADMIN)  # the sister lab's only admin
+
+    res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 400
+    db.refresh(peer)
+    assert peer.is_active
+
+
+def test_deactivating_a_home_login_is_fine_when_sister_lab_has_another_admin(
+    client, db, lab, sister_lab, auth_headers,
+):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    _seat(db, peer, sister_lab.id, UserRole.LAB_ADMIN)
+    _user(db, sister_lab.id, UserRole.LAB_ADMIN)
+
+    res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 200

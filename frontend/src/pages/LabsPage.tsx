@@ -2,7 +2,8 @@ import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
-import type { Lab, BillingStatus } from "../api/types";
+import type { Lab, BillingStatus, Organization } from "../api/types";
+import { errorDetail } from "../utils/supplies";
 import { Building2, LogIn, Shield, Trash2 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
 import CopyButton from "../components/CopyButton";
@@ -60,8 +61,14 @@ export default function LabsPage() {
     queryKey: ["labs"],
     queryFn: () => api.get("/labs/").then((r) => r.data),
   });
+  const { data: organizations = [] } = useQuery<Organization[]>({
+    queryKey: ["organizations"],
+    queryFn: () => api.get("/organizations/").then((r) => r.data),
+  });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "" });
+  const [showOrgForm, setShowOrgForm] = useState(false);
+  const [orgName, setOrgName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [suspendPrompt, setSuspendPrompt] = useState<{ id: string; name: string } | null>(null);
   const [suspendLoading, setSuspendLoading] = useState(false);
@@ -260,6 +267,30 @@ export default function LabsPage() {
     }
   };
 
+  const handleCreateOrganization = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post("/organizations/", { name: orgName });
+      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      addToast(`Organization "${orgName}" created`, "success");
+      setOrgName("");
+      setShowOrgForm(false);
+    } catch (err) {
+      addToast(errorDetail(err, "Failed to create organization"), "danger");
+    }
+  };
+
+  const handleOrganizationChange = async (labId: string, organizationId: string) => {
+    try {
+      await api.put(`/organizations/labs/${labId}`, { organization_id: organizationId || null });
+      await queryClient.invalidateQueries({ queryKey: ["labs"] });
+      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      addToast("Organization updated", "success");
+    } catch (err) {
+      addToast(errorDetail(err, "Failed to update organization"), "danger");
+    }
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -273,6 +304,9 @@ export default function LabsPage() {
             aria-label="Search labs"
             style={{ minWidth: 200 }}
           />
+          <button className="btn-chip btn-chip-secondary" onClick={() => setShowOrgForm(!showOrgForm)}>
+            {showOrgForm ? "Cancel" : "+ New Organization"}
+          </button>
           <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(!showForm)}>
             {showForm ? "Cancel" : "+ New Lab"}
           </button>
@@ -291,6 +325,20 @@ export default function LabsPage() {
             required
           />
           <button type="submit">Create Lab</button>
+        </form>
+      )}
+
+      {showOrgForm && (
+        <form className="inline-form" onSubmit={handleCreateOrganization}>
+          <input
+            aria-label="Organization name"
+            placeholder="Organization name"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
+            maxLength={200}
+            required
+          />
+          <button type="submit">Create Organization</button>
         </form>
       )}
 
@@ -320,6 +368,18 @@ export default function LabsPage() {
         const renderLabRow = (l: Lab, sectionKey: string) => (
               <tr key={l.id}>
                 <td>{l.name}</td>
+                <td>
+                  <select
+                    aria-label={`Organization for ${l.name}`}
+                    value={l.organization_id ?? ""}
+                    onChange={(e) => handleOrganizationChange(l.id, e.target.value)}
+                  >
+                    <option value="">None</option>
+                    {organizations.map((o) => (
+                      <option key={o.id} value={o.id}>{o.name}</option>
+                    ))}
+                  </select>
+                </td>
                 <td>
                   <ToggleSwitch
                     checked={l.is_active}
@@ -529,6 +589,7 @@ export default function LabsPage() {
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Organization</th>
                   <th>Status</th>
                   <th>Billing</th>
                   <th>Plan</th>

@@ -6,6 +6,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.lab_seat_service import find_login_user
 from app.core.database import get_db
 from app.middleware.auth import require_role
 from app.models.models import AuthProviderType, ExternalIdentity, Lab, LabAuthProvider, User, UserRole
@@ -261,7 +262,7 @@ def discover_providers(
         return DiscoverResponse(providers=["password"])
 
     # Look up the user to scope providers to their lab
-    user = db.query(User).filter(func.lower(User.email) == email).first()
+    user = find_login_user(db, email)
     if user and user.lab_id:
         lab_id = user.lab_id
     else:

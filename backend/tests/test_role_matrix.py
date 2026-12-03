@@ -60,6 +60,8 @@ ROLE_POLICY = {
     ("POST", "/api/auth/change-password"): SIGNED_IN,
     ("POST", "/api/auth/impersonate"): SUPER_ADMIN_ONLY,
     ("POST", "/api/auth/end-impersonate"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/auth/my-labs"): SIGNED_IN,
+    ("POST", "/api/auth/switch-lab"): SIGNED_IN,
     # auth_providers
     ("GET", "/api/auth/providers/{lab_id}"): ADMINS,
     ("POST", "/api/auth/providers/"): ADMINS,
@@ -76,6 +78,9 @@ ROLE_POLICY = {
     ("PATCH", "/api/labs/{lab_id}/suspend"): SUPER_ADMIN_ONLY,
     ("PATCH", "/api/labs/{lab_id}/billing"): SUPER_ADMIN_ONLY,
     ("PATCH", "/api/labs/{lab_id}/trial"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/organizations/"): SUPER_ADMIN_ONLY,
+    ("POST", "/api/organizations/"): SUPER_ADMIN_ONLY,
+    ("PUT", "/api/organizations/labs/{lab_id}"): SUPER_ADMIN_ONLY,
     ("POST", "/api/labs/billing/checkout"): ADMINS,
     ("POST", "/api/labs/billing/portal"): ADMINS,
     ("GET", "/api/labs/billing/status"): SIGNED_IN,
