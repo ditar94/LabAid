@@ -208,6 +208,27 @@ def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> No
         logger.warning("Could not send invoice %s for lab %s", invoice_id, lab_id)
 
 
+def sync_customer_lab_name(lab: Lab, old_name: str) -> None:
+    """Carry a lab's new name over to its Stripe customer, best effort.
+
+    The customer's name only follows the lab when it still holds the old lab
+    name: a business name the lab entered at checkout or on the invoice form
+    is what their purchasing department expects on invoices, so it stays.
+    A Stripe failure is logged and never undoes the rename.
+    """
+    if not lab.stripe_customer_id or not settings.STRIPE_SECRET_KEY:
+        return
+    try:
+        client = get_stripe_client()
+        customer = client.customers.retrieve(lab.stripe_customer_id)
+        params = {"metadata": {"lab_name": lab.name}}
+        if customer.name == old_name:
+            params["name"] = lab.name
+        client.customers.update(lab.stripe_customer_id, params=params)
+    except Exception as exc:
+        logger.warning("Could not update Stripe customer name for lab %s: %s", lab.id, type(exc).__name__)
+
+
 def get_or_create_customer(db: Session, lab: Lab) -> str:
     """Return the lab's Stripe customer id, creating the customer the first time."""
     if lab.stripe_customer_id:
