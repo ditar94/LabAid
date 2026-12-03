@@ -185,3 +185,93 @@ class TestScheduledDemoExpiry:
         db.refresh(demo_lab)
         assert demo_lab.demo_status == "in_use"
         assert demo_lab.demo_assigned_email == "visitor@lab.org"
+
+
+class TestDemoPoolStaysAvailable:
+    """Prospects get a demo lab instead of the waitlist, and smoke tests don't hold slots."""
+
+    def _request(self, client, email, source="landing_page"):
+        with patch("app.routers.demo.settings.DEMO_SEND_EMAIL", False), \
+                patch("app.routers.demo.seed_demo_lab") as seed, \
+                patch("app.routers.demo.wipe_demo_lab"):
+            res = client.post("/api/demo/try", json={"email": email, "source": source})
+        assert res.status_code == 200
+        return res.json(), seed
+
+    def _demo_labs(self, db):
+        return db.query(Lab).filter(Lab.is_demo.is_(True)).all()
+
+    def test_prospect_gets_a_new_lab_when_all_are_in_use(self, client, db, demo_lab):
+        self._request(client, "first@lab.org")
+
+        body, seed = self._request(client, "second@lab.org")
+
+        assert body["status"] == "assigned"
+        labs = self._demo_labs(db)
+        assert len(labs) == 2
+        new_lab = next(lab for lab in labs if lab.id != demo_lab.id)
+        assert new_lab.demo_assigned_email == "second@lab.org"
+        assert db.query(User).filter(User.lab_id == new_lab.id).one().email == "demo-2@demo.labaid.io"
+        seed.assert_called_once()
+
+    def test_prospect_is_waitlisted_once_the_pool_is_full(self, client, db, demo_lab):
+        self._request(client, "first@lab.org")
+
+        with patch("app.routers.demo.settings.DEMO_POOL_MAX", 1):
+            body, seed = self._request(client, "second@lab.org")
+
+        assert body["status"] == "waitlisted"
+        assert len(self._demo_labs(db)) == 1
+        seed.assert_not_called()
+        assert db.query(DemoLead).filter(DemoLead.email == "second@lab.org").one().status == "waitlisted"
+
+    def test_smoke_test_neither_grows_the_pool_nor_joins_the_waitlist(self, client, db, demo_lab):
+        self._request(client, "first@lab.org")
+
+        body, seed = self._request(client, "smoke+demo@example.com", source="smoke_test")
+
+        assert body["status"] == "waitlisted"
+        assert len(self._demo_labs(db)) == 1
+        seed.assert_not_called()
+        assert db.query(DemoLead).filter(DemoLead.email == "smoke+demo@example.com").count() == 0
+
+    def _assign_to_smoke_test(self, client, db, demo_lab, minutes_ago):
+        self._request(client, "smoke+demo@example.com", source="smoke_test")
+        demo_lab.demo_assigned_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        _demo_user(db, demo_lab).is_active = True  # the test logged in
+        db.commit()
+
+    def test_smoke_test_lab_is_reset_after_a_few_minutes(self, client, db, demo_lab):
+        self._assign_to_smoke_test(client, db, demo_lab, minutes_ago=20)
+
+        body, _ = self._request(client, "prospect@lab.org")
+
+        assert body["status"] == "assigned"
+        db.refresh(demo_lab)
+        assert demo_lab.demo_assigned_email == "prospect@lab.org"
+        assert demo_lab.demo_cycle_count == 1
+        assert len(self._demo_labs(db)) == 1
+
+    def test_fresh_smoke_test_lab_is_kept(self, client, db, demo_lab):
+        self._assign_to_smoke_test(client, db, demo_lab, minutes_ago=5)
+
+        self._request(client, "prospect@lab.org")
+
+        db.refresh(demo_lab)
+        assert demo_lab.demo_assigned_email == "smoke+demo@example.com"
+
+    def test_freed_lab_skips_waitlisted_smoke_tests(self, client, db, demo_lab):
+        demo_lab.demo_status = "expired"
+        db.add(DemoLead(email="smoke+old@example.com", status="waitlisted", source="smoke_test",
+                        created_at=datetime.now(timezone.utc) - timedelta(days=1)))
+        db.add(DemoLead(email="waiting@lab.org", status="waitlisted", source="landing_page"))
+        db.commit()
+
+        with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
+                patch("app.routers.demo.wipe_demo_lab"), patch("app.routers.demo.seed_demo_lab"), \
+                patch("app.routers.demo.send_demo_ready_email"), \
+                patch("app.routers.demo.settings.DEMO_SEND_EMAIL", True):
+            client.post("/api/internal/demo-expire", headers={"Authorization": "Bearer cron-secret"})
+
+        db.refresh(demo_lab)
+        assert demo_lab.demo_assigned_email == "waiting@lab.org"

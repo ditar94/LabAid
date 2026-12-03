@@ -71,6 +71,9 @@ class Settings(BaseSettings):
 
     # Demo environment
     DEMO_SEND_EMAIL: bool = False  # True on staging/prod to email magic links
+    # Requests beyond the existing demo labs create new ones up to this many,
+    # and only then join the waitlist.
+    DEMO_POOL_MAX: int = 25
 
     class Config:
         env_file = ".env"
