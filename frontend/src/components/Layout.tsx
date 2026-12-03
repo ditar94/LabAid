@@ -379,6 +379,13 @@ export default function Layout() {
               Reports
             </NavLink>
           )}
+          {/* Supervisors and admins find Support under Admin. */}
+          {hasLabContext && !isSupervisor && (
+            <NavLink to="/tickets" onClick={handleNavClick}>
+              <LifeBuoy className="nav-icon" />
+              Support
+            </NavLink>
+          )}
 
           {(isSupervisor || isSuperAdmin) && (
             <>

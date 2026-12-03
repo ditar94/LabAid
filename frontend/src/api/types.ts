@@ -156,6 +156,13 @@ export interface DemoLead {
   last_login_at: string | null;
 }
 
+export interface DemoLeadPage {
+  items: DemoLead[];
+  total: number;
+  status_counts: Record<string, number>;
+  test_count: number;
+}
+
 export interface AdminTrialSummary {
   lab_id: string;
   lab_name: string;
