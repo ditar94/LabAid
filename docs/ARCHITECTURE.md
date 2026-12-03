@@ -45,7 +45,8 @@ scripts/            Database setup, seeding and restore drills
    - **CORS** allows only the configured frontend origins.
    - **LabSuspensionMiddleware** blocks writes (anything but GET, HEAD and OPTIONS) for labs whose subscription has lapsed, so a suspended lab can still read and export its data. Lab status is cached for 60 seconds (`core/cache.py`), and Stripe is checked again before a lab is actually blocked.
    - **SlidingWindowMiddleware** issues a fresh session cookie once half the token lifetime has passed, so active users stay signed in. It reloads the user's role and lab from the database, so role changes take effect at the next refresh.
-   - **SecurityHeadersMiddleware** adds security headers and cache rules to every response.
+   - **SecurityHeadersMiddleware** adds security headers and cache rules to every response. The app's pages get a CSP with no inline script (only `'wasm-unsafe-eval'`, for the camera barcode reader's self-hosted WebAssembly); the public marketing pages (`/`, `/about`, `/pricing`) keep `'unsafe-inline'` for their inline handlers.
+   - **SameOriginWriteMiddleware** refuses a write that carries the session cookie but whose `Origin` (or `Referer`) is neither the app's own host nor a configured frontend origin.
 3. FastAPI routes the request to a function in `routers/`. Its dependencies do the authentication:
    - `get_current_user` (`middleware/auth.py`) decodes the JWT, loads the user, and rejects inactive users and expired demo sessions.
    - `require_role(...)` additionally restricts an endpoint to certain roles.
@@ -140,7 +141,7 @@ The log shows each row's entity by name through `batch_resolve_audit_logs`. Anti
 - **Password login** (`routers/auth.py`): bcrypt hashes, a JWT in an HttpOnly cookie, and login rate limiting via slowapi. New users get an invite link to set their password. Resets use single-use tokens.
 - **Sign-in audit**: successful, failed and locked-out sign-ins are written to the person's lab audit log (`user.login`, `user.login_sso`, `user.login_failed`, `user.locked_out`). The Audit page hides them unless filtered for. A super admin outside any lab has no lab log, so their account events go to the application log.
 - **SSO** (`routers/sso.py`, `services/oidc_service.py`): per-lab OpenID Connect providers (Microsoft, Google) are configured in `routers/auth_providers.py`. SSO users must already exist in the lab, so SSO never creates accounts. SSO comes with Enterprise: the plan change switches `sso_enabled` on (`services/sso_service.py`) and only a super admin can change it by hand. An SSO login opens the person's account in the lab whose provider verified them (home row or seat), and the lab switcher sends people into an SSO-only sister lab through that lab's provider (`authorize?lab_id=`).
-- **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs.
+- **CSRF**: the session cookie is `SameSite=lax`, so browsers don't send it on cross-site POSTs, and `SameOriginWriteMiddleware` also blocks writes from sibling subdomains, which SameSite treats as the same site.
 
 ## Frontend
 
