@@ -168,6 +168,9 @@ function renderInline(text: string): React.ReactNode {
 export default function TicketsPage() {
   const { user, labSettings, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState<"guide" | "tickets">("guide");
+  // Everyone gets the App Guide; support tickets are for supervisors and
+  // admins, who speak for the lab.
+  const canUseTickets = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
 
   const queryClient = useQueryClient();
   // Ticket state
@@ -175,6 +178,7 @@ export default function TicketsPage() {
     queryKey: ["tickets"],
     queryFn: () => api.get("/tickets/").then((r) => r.data),
     staleTime: 20_000,
+    enabled: canUseTickets,
   });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ subject: "", message: "" });
@@ -308,14 +312,16 @@ export default function TicketsPage() {
         >
           App Guide
         </button>
-        <button
-          className={`guide-tab-btn${activeTab === "tickets" ? " active" : ""}`}
-          role="tab"
-          aria-selected={activeTab === "tickets"}
-          onClick={() => setActiveTab("tickets")}
-        >
-          Tickets
-        </button>
+        {canUseTickets && (
+          <button
+            className={`guide-tab-btn${activeTab === "tickets" ? " active" : ""}`}
+            role="tab"
+            aria-selected={activeTab === "tickets"}
+            onClick={() => setActiveTab("tickets")}
+          >
+            Tickets
+          </button>
+        )}
       </div>
 
       {/* Guide Tab */}

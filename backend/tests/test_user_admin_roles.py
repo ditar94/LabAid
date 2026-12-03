@@ -2,7 +2,8 @@
 
 test_role_matrix.py pins which roles reach each endpoint. These tests cover
 the checks the handlers make after that: who a lab admin may promote, demote
-or deactivate, that a role change or deactivation takes effect on tokens
+or deactivate (a fellow admin, with a notice email, but never the lab's last
+active admin), that a role change or deactivation takes effect on tokens
 already issued, and the super-admin-only lab endpoints that check the role
 inline.
 """
@@ -12,7 +13,7 @@ import uuid
 import pytest
 
 from app.core.security import create_access_token, hash_password
-from app.models.models import Antibody, AuditLog, Lab, Lot, User, UserRole
+from app.models.models import Antibody, AuditLog, Lab, Lot, Organization, User, UserRole
 
 
 def _user(db, lab_id, role, email=None):
@@ -57,16 +58,61 @@ def test_lab_admin_can_promote_a_tech(client, db, lab, auth_headers, admin_user)
     assert entry.entity_id == tech.id and entry.user_id == admin_user.id
 
 
-def test_lab_admin_cannot_demote_a_fellow_admin(client, db, lab, auth_headers):
-    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
-    res = client.patch(f"/api/auth/users/{peer.id}/role", json={"role": "read_only"}, headers=auth_headers)
-    assert res.status_code == 403
+@pytest.fixture()
+def sent(monkeypatch):
+    """Admin-access notices, captured instead of sent."""
+    calls = []
+    monkeypatch.setattr(
+        "app.routers.auth.send_admin_access_changed_email",
+        lambda to, name, actor, change: calls.append((to, change)) or True,
+    )
+    return calls
+
+
+def test_lab_admin_can_demote_a_fellow_admin(client, db, lab, auth_headers, admin_user, sent):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN, email="peer@roles.io")
+    res = client.patch(f"/api/auth/users/{peer.id}/role", json={"role": "tech"}, headers=auth_headers)
+    assert res.status_code == 200
     db.refresh(peer)
-    assert peer.role == UserRole.LAB_ADMIN
-    assert db.query(AuditLog).filter(AuditLog.action == "user.role_changed").count() == 0
+    assert peer.role == UserRole.TECH
+    entry = db.query(AuditLog).filter(AuditLog.action == "user.role_changed").one()
+    assert entry.entity_id == peer.id and entry.user_id == admin_user.id
+    assert sent == [("peer@roles.io", "changed your role to Tech")]
 
 
-def test_super_admin_can_demote_a_lab_admin(client, db, lab, super_token):
+def test_promoting_to_admin_sends_no_notice(client, db, lab, auth_headers, sent):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.patch(f"/api/auth/users/{tech.id}/role", json={"role": "lab_admin"}, headers=auth_headers)
+    assert res.status_code == 200
+    assert sent == []
+
+
+def test_last_active_admin_cannot_be_demoted(client, db, lab, admin_user, super_token, sent):
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}/role", json={"role": "supervisor"},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "A lab needs at least one active lab admin"
+    db.refresh(admin_user)
+    assert admin_user.role == UserRole.LAB_ADMIN
+    assert sent == []
+
+
+def test_inactive_admins_do_not_count_as_the_remaining_admin(client, db, lab, admin_user, super_token):
+    former = _user(db, lab.id, UserRole.LAB_ADMIN)
+    former.is_active = False
+    db.commit()
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(admin_user)
+    assert admin_user.is_active
+
+
+def test_super_admin_can_demote_a_lab_admin(client, db, lab, admin_user, super_token):
     peer = _user(db, lab.id, UserRole.LAB_ADMIN)
     res = client.patch(
         f"/api/auth/users/{peer.id}/role", json={"role": "supervisor"},
@@ -103,12 +149,41 @@ def test_lab_admin_cannot_change_role_in_another_lab(client, db, other_lab, auth
 # ── Edits, deactivation and password resets ─────────────────────────────────
 
 
-def test_lab_admin_cannot_deactivate_a_fellow_admin(client, db, lab, auth_headers):
-    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+def test_lab_admin_can_deactivate_a_fellow_admin(client, db, lab, auth_headers, admin_user, sent):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN, email="peer@roles.io")
     res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
-    assert res.status_code == 403
+    assert res.status_code == 200
     db.refresh(peer)
-    assert peer.is_active
+    assert not peer.is_active
+    entry = db.query(AuditLog).filter(AuditLog.action == "user.updated").one()
+    assert entry.entity_id == peer.id and entry.user_id == admin_user.id
+    assert sent == [("peer@roles.io", "deactivated your account")]
+
+
+def test_deactivating_a_tech_sends_no_admin_notice(client, db, lab, auth_headers, sent):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.patch(f"/api/auth/users/{tech.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 200
+    assert sent == []
+
+
+def test_last_active_admin_cannot_be_deactivated(client, db, lab, admin_user, super_token, sent):
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(admin_user)
+    assert admin_user.is_active
+    assert sent == []
+
+
+def test_lab_admin_cannot_deactivate_themselves(client, db, auth_headers, admin_user):
+    _user(db, admin_user.lab_id, UserRole.LAB_ADMIN)
+    res = client.patch(f"/api/auth/users/{admin_user.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 403
+    db.refresh(admin_user)
+    assert admin_user.is_active
 
 
 def test_lab_admin_cannot_change_a_fellow_admins_email(client, db, lab, auth_headers):
@@ -117,6 +192,23 @@ def test_lab_admin_cannot_change_a_fellow_admins_email(client, db, lab, auth_hea
     assert res.status_code == 403
     db.refresh(peer)
     assert peer.email == "peer@roles.io"
+
+
+def test_lab_admin_cannot_reset_a_fellow_admins_password(client, db, lab, auth_headers):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    res = client.post(f"/api/auth/users/{peer.id}/reset-password", headers=auth_headers)
+    assert res.status_code == 403
+    db.refresh(peer)
+    assert peer.invite_token is None
+    assert not peer.must_change_password
+
+
+def test_lab_admin_can_reset_a_techs_password(client, db, lab, auth_headers):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.post(f"/api/auth/users/{tech.id}/reset-password", headers=auth_headers)
+    assert res.status_code == 200
+    db.refresh(tech)
+    assert tech.invite_token is not None
 
 
 def test_lab_admin_cannot_edit_user_in_another_lab(client, db, other_lab, auth_headers):
@@ -214,3 +306,78 @@ def test_lab_admin_cannot_change_another_labs_settings(client, db, other_lab, au
     assert res.status_code == 403
     db.refresh(other_lab)
     assert not (other_lab.settings or {}).get("storage_enabled")
+
+
+def test_admin_notice_escapes_names():
+    from app.services.email import _admin_access_changed_html
+
+    html = _admin_access_changed_html("<b>Pat</b>", "Sam & Co", "deactivated your account")
+    assert "<b>Pat</b>" not in html and "&lt;b&gt;Pat&lt;/b&gt;" in html
+    assert "Sam &amp; Co" in html
+
+
+# ── Seats in sister labs (multi-site) ──────────────────────────────────────
+
+
+@pytest.fixture()
+def sister_lab(db, lab):
+    """A sister lab in the same organization as the test lab."""
+    organization = Organization(id=uuid.uuid4(), name="Network")
+    sister = Lab(id=uuid.uuid4(), name="Sister Lab", is_active=True, settings={}, organization_id=organization.id)
+    lab.organization_id = organization.id
+    db.add_all([organization, sister])
+    db.commit()
+    return sister
+
+
+def _seat(db, home, lab_id, role):
+    """``home``'s extra row in another lab, sharing their login."""
+    seat = User(
+        id=uuid.uuid4(), lab_id=lab_id, email=home.email, hashed_password=home.hashed_password,
+        full_name=home.full_name, role=role, is_active=True, must_change_password=False,
+        primary_user_id=home.id,
+    )
+    db.add(seat)
+    db.commit()
+    return seat
+
+
+def test_seat_with_deactivated_home_does_not_count_as_remaining_admin(
+    client, db, lab, sister_lab, admin_user, super_token,
+):
+    """The other admin is a seat whose home login is off, so it can't sign in."""
+    outsider_home = _user(db, lab.id, UserRole.TECH)
+    _seat(db, outsider_home, sister_lab.id, UserRole.LAB_ADMIN)
+    outsider_home.is_active = False
+    sister_admin = _user(db, sister_lab.id, UserRole.LAB_ADMIN)
+    db.commit()
+
+    res = client.patch(
+        f"/api/auth/users/{sister_admin.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(sister_admin)
+    assert sister_admin.is_active
+
+
+def test_deactivating_a_home_login_keeps_sister_labs_an_admin(client, db, lab, sister_lab, auth_headers):
+    """Deactivating someone's home row switches off their seats too."""
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    _seat(db, peer, sister_lab.id, UserRole.LAB_ADMIN)  # the sister lab's only admin
+
+    res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 400
+    db.refresh(peer)
+    assert peer.is_active
+
+
+def test_deactivating_a_home_login_is_fine_when_sister_lab_has_another_admin(
+    client, db, lab, sister_lab, auth_headers,
+):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    _seat(db, peer, sister_lab.id, UserRole.LAB_ADMIN)
+    _user(db, sister_lab.id, UserRole.LAB_ADMIN)
+
+    res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 200

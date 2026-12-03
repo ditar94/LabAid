@@ -1258,6 +1258,9 @@ export default function ReportsPage() {
     if (c.type === "admin-activity") {
       return user?.role === "super_admin" || user?.role === "lab_admin";
     }
+    if (c.type === "spend") {
+      return user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
+    }
     if (c.type === "cocktail-lots") {
       return cocktailsEnabled;
     }

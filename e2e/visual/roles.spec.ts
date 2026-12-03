@@ -26,7 +26,7 @@ const MENU: [string, MinRole][] = [
   ["Orders", "read_only"],
   ["Reports", "read_only"],
   ["Users", "supervisor"],
-  ["Support", "supervisor"],
+  ["Support", "read_only"],
   ["Fluorochromes", "supervisor"],
   ["Billing", "lab_admin"],
   ["Settings", "lab_admin"],
@@ -113,30 +113,43 @@ for (const role of ROLES) {
       });
     }
 
-    // Admin-only report: its card is the only way to download it.
+    // Everyone gets the App Guide; only supervisors and admins file tickets.
+    test("support tabs", async ({ page }) => {
+      await open(page, "tickets");
+      await expect(page.getByRole("tab", { name: "App Guide" })).toBeVisible();
+      const tickets = page.getByRole("tab", { name: "Tickets" });
+      if (allowed("supervisor")) await expect(tickets).toBeVisible();
+      else await expect(tickets).toHaveCount(0);
+    });
+
+    // Report cards only some roles get: spend shows prices and budget totals.
     test("reports", async ({ page }) => {
       await open(page, "reports");
-      const card = page.getByText("Admin Activity", { exact: true });
-      if (allowed("lab_admin")) await expect(card).toBeVisible();
-      else await expect(card).toHaveCount(0);
+      for (const [title, min] of [["Admin Activity", "lab_admin"], ["Spend", "supervisor"]] as const) {
+        const card = page.getByText(title, { exact: true });
+        if (allowed(min)) await expect(card, `${title} for ${role}`).toBeVisible();
+        else await expect(card, `${title} for ${role}`).toHaveCount(0);
+      }
     });
   });
 }
 
-// A lab admin can't change, reset or deactivate a fellow admin (the API
-// refuses it), so the Users page must not offer it.
+// A lab admin may change a fellow admin's role or deactivate them, but not
+// change their email or reset their password (that would hand over their
+// login), so the Users page offers only the first two.
 test.describe("lab_admin managing a fellow admin", () => {
   test.use({ storageState: authFile("lab_admin") });
 
-  test("no edit controls on another admin's row", async ({ page }) => {
+  test("role and deactivate, but no login controls", async ({ page }) => {
     await open(page, "users");
     const row = page.locator("main tr", { hasText: "admin2@visuallab.io" });
-    await expect(row).toBeVisible();
-    await expect(row.getByRole("button")).toHaveCount(0);
-    await expect(row.getByRole("combobox")).toHaveCount(0);
+    await expect(row.getByRole("combobox")).toBeVisible();
+    await expect(row.getByRole("button", { name: "Deactivate" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Reset Password" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Edit" })).toHaveCount(0);
 
     const techRow = page.locator("main tr", { hasText: "tech@visuallab.io" });
-    await expect(techRow.getByRole("button", { name: "Deactivate" })).toBeVisible();
-    await expect(techRow.getByRole("combobox")).toBeVisible();
+    await expect(techRow.getByRole("button", { name: "Reset Password" })).toBeVisible();
+    await expect(techRow.getByRole("button", { name: "Edit" })).toBeVisible();
   });
 });
