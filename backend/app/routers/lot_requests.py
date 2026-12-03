@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -18,10 +18,18 @@ from app.models.models import (
     StorageUnit,
     User,
     UserRole,
+    VendorCatalog,
 )
 from app.schemas.schemas import LotRequestCreate, LotRequestOut, LotRequestReview
 from app.services.audit import log_audit, snapshot_antibody
+from app.services.barcode_parser import parse_sysmex_barcode
+from app.services.gs1_parser import extract_fields, parse_gs1
 from app.services.labels import antibody_label
+from app.services.lot_matching import find_lot_by_gs1_label
+from app.services.vendor_catalog_service import (
+    update_shared_catalog_from_catalog_number,
+    update_shared_catalog_from_gtin,
+)
 from app.services.vial_service import receive_vials, received_expiry_note, require_expiration_date
 
 router = APIRouter(prefix="/api/lot-requests", tags=["lot-requests"])
@@ -74,6 +82,35 @@ def _batch_lookups(db: Session, requests: list[LotRequest]):
     return users, units
 
 
+def _learn_barcode(db: Session, barcode: str, antibody: Antibody, lab_id: UUID) -> None:
+    """Add an approved request's barcode to the shared catalog, as registering a lot does.
+
+    The product key is read from the barcode on the server rather than taken
+    from the request, so a request can't attach another product's GTIN.
+    """
+    sysmex = parse_sysmex_barcode(barcode)
+    if sysmex:
+        update_shared_catalog_from_catalog_number(
+            db, catalog_number=sysmex["catalog_number"], antibody=antibody,
+            lab_id=lab_id, vendor=antibody.vendor,
+        )
+        return
+    gtin = extract_fields(parse_gs1(barcode))["gtin"]
+    if gtin:
+        # catalog_number is unique in the catalog; leave it off rather than
+        # fail the approval when another entry already holds it.
+        catalog_number = antibody.catalog_number
+        if catalog_number and db.query(VendorCatalog.id).filter(
+            VendorCatalog.catalog_number == catalog_number,
+            or_(VendorCatalog.gtin.is_(None), VendorCatalog.gtin != gtin),
+        ).first():
+            catalog_number = None
+        update_shared_catalog_from_gtin(
+            db, gtin=gtin, antibody=antibody, lab_id=lab_id,
+            vendor=antibody.vendor, catalog_number=catalog_number,
+        )
+
+
 @router.get("/", response_model=list[LotRequestOut])
 def list_lot_requests(
     db: Session = Depends(get_db),
@@ -117,6 +154,22 @@ def submit_lot_request(
     )),
 ):
     require_expiration_date(body.expiration_date, body.no_expiration_date)
+    # Two techs scanning the same new box would otherwise each file a request,
+    # and approving both would add the reagent and lot twice.
+    already_pending = (
+        db.query(LotRequest.id)
+        .filter(
+            LotRequest.lab_id == current_user.lab_id,
+            LotRequest.barcode == body.barcode,
+            LotRequest.status == LotRequestStatus.PENDING,
+        )
+        .first()
+    )
+    if already_pending:
+        raise HTTPException(
+            status_code=409,
+            detail="A request for this barcode is already waiting for supervisor review.",
+        )
     req = LotRequest(
         lab_id=current_user.lab_id,
         user_id=current_user.id,
@@ -173,6 +226,17 @@ def approve_lot_request(
         raise HTTPException(status_code=404, detail="Lot request not found")
     if req.status != LotRequestStatus.PENDING:
         raise HTTPException(status_code=400, detail="Request is not pending")
+    existing_lot = (
+        db.query(Lot)
+        .filter(Lot.lab_id == current_user.lab_id, Lot.vendor_barcode == req.barcode)
+        .first()
+    ) or find_lot_by_gs1_label(db, current_user.lab_id, req.barcode)
+    if existing_lot:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Lot {existing_lot.lot_number} with this barcode is already in inventory. "
+                   "Reject this request and receive the vials onto that lot instead.",
+        )
 
     # Apply reviewer edits
     if body:
@@ -185,7 +249,9 @@ def approve_lot_request(
         if body.storage_unit_id is not None:
             req.storage_unit_id = body.storage_unit_id
         if body.proposed_antibody is not None:
-            req.proposed_antibody = body.proposed_antibody
+            # The review form only sends the fields it shows, so keep the
+            # tech's kit markers and reorder quantity unless it overrides them.
+            req.proposed_antibody = {**req.proposed_antibody, **body.proposed_antibody}
 
     ab_data = req.proposed_antibody
     designation = ab_data.get("designation", "ruo")
@@ -223,6 +289,7 @@ def approve_lot_request(
         stability_days=ab_data.get("stability_days"),
         low_stock_threshold=ab_data.get("low_stock_threshold"),
         approved_low_threshold=ab_data.get("approved_low_threshold"),
+        reorder_quantity=ab_data.get("reorder_quantity"),
     )
     db.add(ab)
     db.flush()
@@ -279,6 +346,8 @@ def approve_lot_request(
             received_expiry_note(lot.expiration_date, req.no_expiration_date),
         ])),
     )
+
+    _learn_barcode(db, req.barcode, ab, target_lab_id)
 
     # 4. Receive vials
     receive_vials(

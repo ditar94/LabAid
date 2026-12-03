@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -36,6 +37,12 @@ DEMO_DURATION_HOURS = 72
 DEMO_MAGIC_LINK_EXPIRY_MINUTES = 15
 DEMO_RESERVATION_TIMEOUT_MINUTES = 20
 DEMO_USER_EMAIL_PATTERN = "demo-{}@demo.labaid.io"
+# The staging smoke suite requests a demo on every release. Its labs are
+# reset after a few minutes and it never joins the waitlist, otherwise test
+# runs hold every slot for the full demo period.
+SMOKE_TEST_SOURCE = "smoke_test"
+SMOKE_TEST_DEMO_MINUTES = 15
+DEMO_CREATE_ATTEMPTS = 3
 
 
 def _run_expire_stale(db: Session) -> dict:
@@ -75,7 +82,16 @@ def _run_expire_stale(db: Session) -> dict:
             released += 1
 
     # Pass 2: Expired demos — full reset (wipe + reseed → available)
-    # Catches both freshly expired (in_use past deadline) and already-expired labs
+    # Catches both freshly expired (in_use past deadline) and already-expired
+    # labs, plus smoke-test labs once the test has had its few minutes.
+    smoke_lab_ids = (
+        db.query(DemoLead.demo_lab_id)
+        .filter(
+            DemoLead.source == SMOKE_TEST_SOURCE,
+            DemoLead.status.in_(["notified", "active"]),
+        )
+    )
+    smoke_cutoff = now - timedelta(minutes=SMOKE_TEST_DEMO_MINUTES)
     expired_labs = (
         db.query(Lab)
         .filter(
@@ -83,6 +99,9 @@ def _run_expire_stale(db: Session) -> dict:
             or_(
                 (Lab.demo_status == "in_use") & (Lab.demo_expires_at < now),
                 Lab.demo_status == "expired",
+                (Lab.demo_status == "in_use")
+                & Lab.id.in_(smoke_lab_ids)
+                & (Lab.demo_assigned_at < smoke_cutoff),
             ),
         )
         .all()
@@ -128,7 +147,10 @@ def _try_assign_waitlisted(db: Session, lab: Lab) -> bool:
 
     lead = (
         db.query(DemoLead)
-        .filter(DemoLead.status == "waitlisted")
+        .filter(
+            DemoLead.status == "waitlisted",
+            or_(DemoLead.source.is_(None), DemoLead.source != SMOKE_TEST_SOURCE),
+        )
         .order_by(DemoLead.created_at)
         .first()
     )
@@ -167,6 +189,51 @@ def _try_assign_waitlisted(db: Session, lab: Lab) -> bool:
             logger.error("Failed to send demo ready email for lead %s", lead.id)
 
     return True
+
+
+def _next_demo_number(db: Session) -> int:
+    """One past the highest demo user number, so a deleted lab's number is never reused."""
+    emails = db.query(User.email).filter(User.email.like(DEMO_USER_EMAIL_PATTERN.format("%"))).all()
+    prefix, suffix = DEMO_USER_EMAIL_PATTERN.split("{}")
+    numbers = [email[len(prefix):-len(suffix)] for (email,) in emails]
+    return max((int(n) for n in numbers if n.isdigit()), default=0) + 1
+
+
+def _create_demo_lab(db: Session) -> Lab:
+    """Create the next numbered demo lab with its inactive demo user and seeded data, ready to assign.
+
+    Two requests can pick the same number at once; the unique user email
+    makes the second one fail, and it retries with the next number.
+    """
+    for attempt in range(DEMO_CREATE_ATTEMPTS):
+        n = _next_demo_number(db)
+        try:
+            with db.begin_nested():
+                lab = Lab(
+                    name=f"Demo Lab {n}",
+                    is_active=True,
+                    is_demo=True,
+                    demo_status="available",
+                    settings={"storage_enabled": True, "qc_doc_required": True, "cocktails_enabled": True, "setup_complete": True},
+                )
+                db.add(lab)
+                db.flush()
+                demo_user = User(
+                    lab_id=lab.id,
+                    email=DEMO_USER_EMAIL_PATTERN.format(n),
+                    hashed_password=hash_password(generate_temp_password()),
+                    full_name="Demo User",
+                    role=UserRole.LAB_ADMIN,
+                    is_active=False,
+                )
+                db.add(demo_user)
+                db.flush()
+        except IntegrityError:
+            if attempt == DEMO_CREATE_ATTEMPTS - 1:
+                raise
+            continue
+        seed_demo_lab(db, lab, demo_user)
+        return lab
 
 
 # ── Public endpoints ──────────────────────────────────────────────────────
@@ -253,6 +320,20 @@ def try_demo(
         .with_for_update(skip_locked=True)
         .first()
     )
+
+    is_smoke_test = body.source == SMOKE_TEST_SOURCE
+    if not lab and not is_smoke_test:
+        # Grow the pool rather than turn a prospect away
+        pool_size = db.query(Lab).filter(Lab.is_demo.is_(True)).count()
+        if pool_size < settings.DEMO_POOL_MAX:
+            lab = _create_demo_lab(db)
+
+    if not lab and is_smoke_test:
+        return TryDemoResponse(
+            status="waitlisted",
+            message="All demo slots are currently in use.",
+            auto_login=False,
+        )
 
     if not lab:
         # Waitlist
@@ -513,34 +594,10 @@ def provision_demo_labs(
     if count < 1 or count > 10:
         raise HTTPException(status_code=400, detail="Count must be between 1 and 10")
 
-    existing_count = db.query(Lab).filter(Lab.is_demo.is_(True)).count()
     created = []
 
-    for i in range(count):
-        n = existing_count + i + 1
-        lab = Lab(
-            name=f"Demo Lab {n}",
-            is_active=True,
-            is_demo=True,
-            demo_status="available",
-            settings={"storage_enabled": True, "qc_doc_required": True, "cocktails_enabled": True, "setup_complete": True},
-        )
-        db.add(lab)
-        db.flush()
-
-        # Create demo user for this lab
-        demo_user = User(
-            lab_id=lab.id,
-            email=DEMO_USER_EMAIL_PATTERN.format(n),
-            hashed_password=hash_password(generate_temp_password()),
-            full_name="Demo User",
-            role=UserRole.LAB_ADMIN,
-            is_active=False,
-        )
-        db.add(demo_user)
-        db.flush()
-
-        seed_demo_lab(db, lab, demo_user)
+    for _ in range(count):
+        lab = _create_demo_lab(db)
         _try_assign_waitlisted(db, lab)
         created.append(lab)
 

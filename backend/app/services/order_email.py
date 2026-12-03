@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from html import escape
 
 from app.core.config import settings
-from app.services.email import _send_invite_or_reset
+from app.services.email import _send_invite_or_reset, email_logo_html
 from app.services.supply_service import pluralize
 
 
@@ -21,10 +21,10 @@ def _layout(heading: str, lines: list[str]) -> str:
     """Wrap already-escaped lines in the shared email layout with an Open Orders button."""
     body = "".join(f"<p>{line}</p>" for line in lines)
     return (
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">'
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<h2>{heading}</h2>{body}"
         f'<p style="text-align:center;margin:32px 0">'
-        f'<a href="{settings.APP_URL}/orders" style="background:#2563eb;color:#fff;padding:12px 28px;'
+        f'<a href="{settings.APP_URL}/orders" style="background:#4338CA;color:#fff;padding:12px 28px;'
         'border-radius:6px;text-decoration:none;font-weight:600">Open Orders</a></p>'
         "</div>"
     )

@@ -144,7 +144,7 @@ export default function StockCountPage() {
               <table>
                 <thead>
                   <tr>
-                    <th>Antibody</th>
+                    <th>Reagent</th>
                     <th>Lot #</th>
                     <th>Expiry</th>
                     <th>Status</th>

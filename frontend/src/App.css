@@ -2141,8 +2141,10 @@ td {
   border-bottom: 1px solid var(--border-light);
   font-size: var(--text-base);
   white-space: normal;
+  /* overflow-wrap alone still breaks a word too long for any column, but
+     unlike word-break: break-word it doesn't let the table squeeze columns
+     down to one letter ("Bioscie/nces", "Supervis/or") on tablets. */
   overflow-wrap: break-word;
-  word-break: break-word;
 }
 
 tr:last-child td {
@@ -4783,6 +4785,8 @@ h2 .temp-badge {
 
 .register-panel h2 {
   margin-bottom: var(--space-xs);
+  /* A GS1 barcode is one long unbroken string that would run off a phone screen. */
+  overflow-wrap: anywhere;
 }
 
 .register-form {

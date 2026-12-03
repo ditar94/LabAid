@@ -726,7 +726,7 @@ class TestNotifications:
         client.post(f"/api/orders/{order['id']}/{action}", json=body, headers=auth_headers)
         assert [e.to for e in sent] == [tech.email]
         assert status in sent[0].subject
-        assert "<img" not in sent[0].html
+        assert "<img src=x" not in sent[0].html
         assert "Reason: &lt;img src=x onerror=alert(1)&gt;" in sent[0].html
 
 

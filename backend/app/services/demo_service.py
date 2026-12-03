@@ -66,12 +66,8 @@ def _make_sample_pdf(title: str) -> bytes:
     return pdf.output()
 
 
-def _upload_demo_doc(lab_id, lot, user_id, db, filename, title, ts, _audit):
-    doc_id = uuid.uuid4()
-    pdf_bytes = _make_sample_pdf(title)
-    checksum = hashlib.sha256(pdf_bytes).hexdigest()
-    file_path = f"{lab_id}/{lot.id}/{doc_id}_{filename}"
-
+def _store_demo_pdf(file_path: str, pdf_bytes: bytes) -> None:
+    """Upload a demo PDF so its download link works; the seed carries on if storage fails."""
     if object_storage.enabled:
         try:
             object_storage.upload(
@@ -83,6 +79,14 @@ def _upload_demo_doc(lab_id, lot, user_id, db, filename, title, ts, _audit):
         except Exception:
             logger.error("Failed to upload demo QC doc: %s", file_path)
 
+
+def _upload_demo_doc(lab_id, lot, user_id, db, filename, title, ts, _audit):
+    """Attach a sample QC PDF to an antibody or kit lot, as a supervisor would before approving it."""
+    doc_id = uuid.uuid4()
+    pdf_bytes = _make_sample_pdf(title)
+    file_path = f"{lab_id}/{lot.id}/{doc_id}_{filename}"
+    _store_demo_pdf(file_path, pdf_bytes)
+
     doc = LotDocument(
         id=doc_id,
         lot_id=lot.id,
@@ -92,7 +96,7 @@ def _upload_demo_doc(lab_id, lot, user_id, db, filename, title, ts, _audit):
         file_name=filename,
         file_size=len(pdf_bytes),
         content_type="application/pdf",
-        checksum_sha256=checksum,
+        checksum_sha256=hashlib.sha256(pdf_bytes).hexdigest(),
         description=f"QC verification for {lot.lot_number}",
         is_qc_document=True,
         created_at=ts,
@@ -109,6 +113,50 @@ def _upload_demo_doc(lab_id, lot, user_id, db, filename, title, ts, _audit):
             "is_qc_document": True,
         }),
         note=f"Uploaded: {filename} — {doc.description}",
+    )
+    return doc
+
+
+def _upload_demo_cocktail_doc(lab_id, cocktail_lot, user_id, db, filename, title, ts, _audit):
+    """Attach a sample QC PDF to a prepared cocktail lot.
+
+    The demo lab requires a QC document before approval, so an approved
+    cocktail lot without one would contradict the lab's own setting. Mirrors
+    the storage key and audit entry of a real cocktail document upload.
+    """
+    doc_id = uuid.uuid4()
+    pdf_bytes = _make_sample_pdf(title)
+    file_path = f"{lab_id}/cocktails/{cocktail_lot.id}/{doc_id}_{filename}"
+    _store_demo_pdf(file_path, pdf_bytes)
+
+    doc = CocktailLotDocument(
+        id=doc_id,
+        cocktail_lot_id=cocktail_lot.id,
+        lab_id=lab_id,
+        user_id=user_id,
+        file_path=file_path,
+        file_name=filename,
+        file_size=len(pdf_bytes),
+        content_type="application/pdf",
+        checksum_sha256=hashlib.sha256(pdf_bytes).hexdigest(),
+        description=f"QC verification for {cocktail_lot.lot_number}",
+        is_qc_document=True,
+        renewal_number=cocktail_lot.renewal_count,
+        created_at=ts,
+    )
+    db.add(doc)
+    db.flush()
+
+    _audit(
+        "cocktail_document.uploaded", "cocktail_lot", cocktail_lot.id, ts,
+        after_state=json.dumps({
+            "document_id": str(doc.id),
+            "file_name": filename,
+            "description": doc.description,
+            "is_qc_document": True,
+            "renewal_number": doc.renewal_number,
+        }),
+        note=f"Uploaded: {filename} — {doc.description} (Initial preparation)",
     )
     return doc
 
@@ -838,9 +886,10 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
         after_state=json.dumps(snapshot_cocktail_recipe(recipe)),
     )
 
-    # Prepared cocktail lot — created 5 days ago, approved
+    # Prepared cocktail lot — created 5 days ago, QC doc uploaded, then approved
     cl_prepared = _work_hour(now - timedelta(days=5))
-    cl_approved = _work_hour(now - timedelta(days=5) + timedelta(hours=2))
+    cl_qc_doc_time = cl_prepared + timedelta(hours=1)
+    cl_approved = cl_prepared + timedelta(hours=2)
     cl_exp = (cl_prepared + timedelta(days=recipe.shelf_life_days)).date()
 
     cocktail_lot = CocktailLot(
@@ -875,6 +924,13 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
         "cocktail_lot.created", "cocktail_lot", cocktail_lot.id,
         cl_prepared,
         after_state=json.dumps(snapshot_cocktail_lot(cocktail_lot)),
+    )
+    _upload_demo_cocktail_doc(
+        lab_id, cocktail_lot, user_id, db,
+        filename=f"QC_{cocktail_lot.lot_number}.pdf",
+        title=f"QC Report - {recipe.name} {cocktail_lot.lot_number}",
+        ts=cl_qc_doc_time,
+        _audit=_audit,
     )
     _audit(
         "cocktail_lot.qc_approved", "cocktail_lot", cocktail_lot.id,

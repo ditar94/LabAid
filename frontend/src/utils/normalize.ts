@@ -47,7 +47,11 @@ export function findMatchingAntibody(
   targetNormalized: string | undefined,
   fluoroNormalized: string | undefined,
 ): Antibody | null {
-  if (!targetNormalized || !fluoroNormalized) {
+  // The Sysmex catalog and FDA paths send display names ("Pacific Orange"),
+  // not normalized ones, so normalize both sides before comparing.
+  const target = normalizeForMatching(targetNormalized);
+  const fluoro = normalizeForMatching(fluoroNormalized);
+  if (!target || !fluoro) {
     return null;
   }
 
@@ -55,7 +59,24 @@ export function findMatchingAntibody(
     antibodies.find((ab) => {
       const abTargetNorm = normalizeForMatching(ab.target);
       const abFluoroNorm = normalizeForMatching(ab.fluorochrome);
-      return abTargetNorm === targetNormalized && abFluoroNorm === fluoroNormalized;
+      return abTargetNorm === target && abFluoroNorm === fluoro;
     }) || null
   );
+}
+
+/**
+ * Find the lab's reagent with this vendor catalog number.
+ *
+ * A new lot of a reagent the lab already stocks carries the same catalog
+ * number, so it should be received onto that reagent rather than offered as
+ * a new one. Returns null when no reagent, or more than one, has the number.
+ */
+export function findAntibodyByCatalog(
+  antibodies: Antibody[],
+  catalogNumber: string | null | undefined,
+): Antibody | null {
+  const wanted = normalizeForMatching(catalogNumber);
+  if (!wanted) return null;
+  const matches = antibodies.filter((ab) => normalizeForMatching(ab.catalog_number) === wanted);
+  return matches.length === 1 ? matches[0] : null;
 }

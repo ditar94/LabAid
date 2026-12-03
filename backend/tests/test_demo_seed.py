@@ -12,9 +12,13 @@ from app.core.security import hash_password
 from app.models.models import (
     Antibody,
     AuditLog,
+    CocktailLot,
+    CocktailLotDocument,
     Designation,
     Lab,
     Lot,
+    LotDocument,
+    QCStatus,
     ReagentOrder,
     ReagentOrderReceipt,
     ReagentOrderStatus,
@@ -134,3 +138,35 @@ def test_every_low_demo_supply_has_one_open_order(db, seeded):
     for o in supply_orders:
         assert o.quantity >= 1
         assert db.query(AuditLog).filter(AuditLog.entity_id == o.id).count() >= 1
+
+
+def test_every_approved_lot_has_a_qc_document(db, seeded):
+    """The demo lab requires a QC document before approval, so every approved lot needs one."""
+    lots = db.query(Lot).filter(Lot.lab_id == seeded.id, Lot.qc_status == QCStatus.APPROVED).all()
+    assert any(lot.antibody.designation == Designation.IVD for lot in lots)
+    lot_ids_with_docs = {
+        d.lot_id for d in db.query(LotDocument).filter(
+            LotDocument.lab_id == seeded.id, LotDocument.is_qc_document.is_(True),
+        )
+    }
+    assert [lot.lot_number for lot in lots if lot.id not in lot_ids_with_docs] == []
+
+
+def test_approved_cocktail_lot_has_a_qc_document_uploaded_before_approval(db, seeded):
+    cocktail_lots = db.query(CocktailLot).filter(CocktailLot.lab_id == seeded.id).all()
+    assert cocktail_lots
+    for cl in cocktail_lots:
+        assert cl.qc_status == QCStatus.APPROVED
+        docs = db.query(CocktailLotDocument).filter(
+            CocktailLotDocument.cocktail_lot_id == cl.id,
+            CocktailLotDocument.lab_id == seeded.id,
+            CocktailLotDocument.is_qc_document.is_(True),
+        ).all()
+        assert len(docs) == 1
+        assert docs[0].created_at <= cl.qc_approved_at
+        uploaded = db.query(AuditLog).filter(
+            AuditLog.lab_id == seeded.id,
+            AuditLog.entity_id == cl.id,
+            AuditLog.action == "cocktail_document.uploaded",
+        ).count()
+        assert uploaded == 1
