@@ -160,9 +160,12 @@ function UsersContent() {
   }
 
   const canManage = currentUser?.role === "super_admin" || currentUser?.role === "lab_admin";
-  // The API refuses edits to a user of equal or higher rank (a lab admin
-  // can't demote or deactivate a fellow admin), so don't offer them.
-  const outranks = (u: User) => (ROLE_RANK[currentUser?.role ?? ""] ?? 0) > (ROLE_RANK[u.role] ?? 0);
+  // Mirrors the API: a lab admin may change the role of, or deactivate, a
+  // fellow admin, but only someone of higher rank may change a user's email
+  // or reset their password.
+  const myRank = ROLE_RANK[currentUser?.role ?? ""] ?? 0;
+  const canManageUser = (u: User) => canManage && u.id !== currentUser?.id && myRank >= (ROLE_RANK[u.role] ?? 0) && u.role !== "super_admin";
+  const canManageLogin = (u: User) => canManageUser(u) && myRank > (ROLE_RANK[u.role] ?? 0);
   const [showInactive, setShowInactive] = useState(false);
 
   const { activeUsers, inactiveUsers } = useMemo(() => {
@@ -338,7 +341,7 @@ function UsersContent() {
           </thead>
           <tbody>
             {activeUsers.map((u) => {
-              const canEdit = canManage && u.id !== currentUser?.id && outranks(u);
+              const canEdit = canManageUser(u);
               return (
               <tr key={u.id}>
                 <td data-label="Name">{u.full_name}</td>
@@ -362,7 +365,7 @@ function UsersContent() {
                   ) : (
                     <span>
                       {u.email}
-                      {canEdit && (
+                      {canManageLogin(u) && (
                         <button
                           className="btn-link btn-edit-email"
                           onClick={() => { setEditingEmail(u.id); setEditEmailValue(u.email); }}
@@ -394,7 +397,7 @@ function UsersContent() {
                 <td className="action-btns" data-label="Actions">
                   {canEdit && (
                     <>
-                      {labSettings.password_enabled !== false && (
+                      {labSettings.password_enabled !== false && canManageLogin(u) && (
                         <button
                           className="btn-sm btn-secondary"
                           onClick={() => handleResetPassword(u.id)}
@@ -441,7 +444,7 @@ function UsersContent() {
                 </thead>
                 <tbody>
                   {inactiveUsers.map((u) => {
-                    const canEdit = canManage && u.id !== currentUser?.id && outranks(u);
+                    const canEdit = canManageUser(u);
                     return (
                     <tr key={u.id} className="row-inactive">
                       <td>{u.full_name}</td>

@@ -22,7 +22,12 @@ from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, User
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
 from app.services.storage import create_temporary_storage
-from app.services.email import send_forgot_password_email, send_invite_email, send_reset_email
+from app.services.email import (
+    send_admin_access_changed_email,
+    send_forgot_password_email,
+    send_invite_email,
+    send_reset_email,
+)
 from app.schemas.schemas import (
     AcceptInviteRequest,
     ChangePasswordRequest,
@@ -55,7 +60,35 @@ _ROLE_RANK = {
     UserRole.SUPER_ADMIN: 4,
 }
 
+_ROLE_LABEL = {
+    UserRole.READ_ONLY: "Read Only",
+    UserRole.TECH: "Tech",
+    UserRole.SUPERVISOR: "Supervisor",
+    UserRole.LAB_ADMIN: "Lab Admin",
+    UserRole.SUPER_ADMIN: "Super Admin",
+}
+
 MIN_PASSWORD_LENGTH = 10
+
+
+def _require_another_active_admin(db: Session, target: User) -> None:
+    """Refuse to demote or deactivate a lab's last active lab admin.
+
+    Lab admins may remove a fellow admin (staff turnover is routine), but a
+    lab with no active admin could no longer manage users or billing.
+    """
+    if target.role != UserRole.LAB_ADMIN or not target.is_active or not target.lab_id:
+        return
+    others = db.query(func.count(User.id)).filter(
+        User.lab_id == target.lab_id,
+        User.id != target.id,
+        User.role == UserRole.LAB_ADMIN,
+        User.is_active.is_(True),
+    ).scalar()
+    if not others:
+        raise HTTPException(status_code=400, detail="A lab needs at least one active lab admin")
+
+
 
 
 def _validate_password(pw: str) -> None:
@@ -563,10 +596,12 @@ def update_user_role(
     if target.id == current_user.id:
         raise HTTPException(status_code=403, detail="Cannot change your own role")
 
-    # Same rule as update_user: otherwise a lab admin could demote a fellow
-    # admin and then deactivate them, which update_user refuses directly.
-    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
-        raise HTTPException(status_code=403, detail="Cannot change the role of a user with equal or higher role")
+    # A lab admin may change a fellow admin's role, but not a super admin's.
+    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+        raise HTTPException(status_code=403, detail="Cannot change the role of a user with a higher role")
+
+    if body.role != UserRole.LAB_ADMIN:
+        _require_another_active_admin(db, target)
 
     # Can't assign a role above your own
     if _ROLE_RANK.get(body.role, 0) > _ROLE_RANK[current_user.role]:
@@ -591,6 +626,12 @@ def update_user_role(
     )
     db.commit()
     db.refresh(target)
+    # An admin who loses admin rights hears about it from LabAid, not by
+    # finding the Users page gone.
+    if before["role"] == UserRole.LAB_ADMIN.value and body.role != UserRole.LAB_ADMIN:
+        send_admin_access_changed_email(
+            target.email, target.full_name, current_user.full_name, f"changed your role to {_ROLE_LABEL[body.role]}"
+        )
     return target
 
 
@@ -615,8 +656,15 @@ def update_user(
     if target.id == current_user.id:
         raise HTTPException(status_code=403, detail="Cannot modify your own account here")
 
-    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
-        raise HTTPException(status_code=403, detail="Cannot modify a user with equal or higher role")
+    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+        raise HTTPException(status_code=403, detail="Cannot modify a user with a higher role")
+    # Deactivating a fellow admin is allowed; taking over their login by
+    # changing its email is not.
+    peer = _ROLE_RANK.get(target.role, 0) == _ROLE_RANK[current_user.role]
+    if peer and body.email is not None and body.email.lower() != target.email:
+        raise HTTPException(status_code=403, detail="Cannot change the email of a user with your own role")
+    if body.is_active is False:
+        _require_another_active_admin(db, target)
 
     before = snapshot_user(target)
     changes: list[str] = []
@@ -652,6 +700,10 @@ def update_user(
     )
     db.commit()
     db.refresh(target)
+    if target.role == UserRole.LAB_ADMIN and "deactivated" in changes:
+        send_admin_access_changed_email(
+            target.email, target.full_name, current_user.full_name, "deactivated your account"
+        )
     return target
 
 

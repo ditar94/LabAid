@@ -2,7 +2,8 @@
 
 test_role_matrix.py pins which roles reach each endpoint. These tests cover
 the checks the handlers make after that: who a lab admin may promote, demote
-or deactivate, that a role change or deactivation takes effect on tokens
+or deactivate (a fellow admin, with a notice email, but never the lab's last
+active admin), that a role change or deactivation takes effect on tokens
 already issued, and the super-admin-only lab endpoints that check the role
 inline.
 """
@@ -57,16 +58,61 @@ def test_lab_admin_can_promote_a_tech(client, db, lab, auth_headers, admin_user)
     assert entry.entity_id == tech.id and entry.user_id == admin_user.id
 
 
-def test_lab_admin_cannot_demote_a_fellow_admin(client, db, lab, auth_headers):
-    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
-    res = client.patch(f"/api/auth/users/{peer.id}/role", json={"role": "read_only"}, headers=auth_headers)
-    assert res.status_code == 403
+@pytest.fixture()
+def sent(monkeypatch):
+    """Admin-access notices, captured instead of sent."""
+    calls = []
+    monkeypatch.setattr(
+        "app.routers.auth.send_admin_access_changed_email",
+        lambda to, name, actor, change: calls.append((to, change)) or True,
+    )
+    return calls
+
+
+def test_lab_admin_can_demote_a_fellow_admin(client, db, lab, auth_headers, admin_user, sent):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN, email="peer@roles.io")
+    res = client.patch(f"/api/auth/users/{peer.id}/role", json={"role": "tech"}, headers=auth_headers)
+    assert res.status_code == 200
     db.refresh(peer)
-    assert peer.role == UserRole.LAB_ADMIN
-    assert db.query(AuditLog).filter(AuditLog.action == "user.role_changed").count() == 0
+    assert peer.role == UserRole.TECH
+    entry = db.query(AuditLog).filter(AuditLog.action == "user.role_changed").one()
+    assert entry.entity_id == peer.id and entry.user_id == admin_user.id
+    assert sent == [("peer@roles.io", "changed your role to Tech")]
 
 
-def test_super_admin_can_demote_a_lab_admin(client, db, lab, super_token):
+def test_promoting_to_admin_sends_no_notice(client, db, lab, auth_headers, sent):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.patch(f"/api/auth/users/{tech.id}/role", json={"role": "lab_admin"}, headers=auth_headers)
+    assert res.status_code == 200
+    assert sent == []
+
+
+def test_last_active_admin_cannot_be_demoted(client, db, lab, admin_user, super_token, sent):
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}/role", json={"role": "supervisor"},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "A lab needs at least one active lab admin"
+    db.refresh(admin_user)
+    assert admin_user.role == UserRole.LAB_ADMIN
+    assert sent == []
+
+
+def test_inactive_admins_do_not_count_as_the_remaining_admin(client, db, lab, admin_user, super_token):
+    former = _user(db, lab.id, UserRole.LAB_ADMIN)
+    former.is_active = False
+    db.commit()
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(admin_user)
+    assert admin_user.is_active
+
+
+def test_super_admin_can_demote_a_lab_admin(client, db, lab, admin_user, super_token):
     peer = _user(db, lab.id, UserRole.LAB_ADMIN)
     res = client.patch(
         f"/api/auth/users/{peer.id}/role", json={"role": "supervisor"},
@@ -103,12 +149,41 @@ def test_lab_admin_cannot_change_role_in_another_lab(client, db, other_lab, auth
 # ── Edits, deactivation and password resets ─────────────────────────────────
 
 
-def test_lab_admin_cannot_deactivate_a_fellow_admin(client, db, lab, auth_headers):
-    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+def test_lab_admin_can_deactivate_a_fellow_admin(client, db, lab, auth_headers, admin_user, sent):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN, email="peer@roles.io")
     res = client.patch(f"/api/auth/users/{peer.id}", json={"is_active": False}, headers=auth_headers)
-    assert res.status_code == 403
+    assert res.status_code == 200
     db.refresh(peer)
-    assert peer.is_active
+    assert not peer.is_active
+    entry = db.query(AuditLog).filter(AuditLog.action == "user.updated").one()
+    assert entry.entity_id == peer.id and entry.user_id == admin_user.id
+    assert sent == [("peer@roles.io", "deactivated your account")]
+
+
+def test_deactivating_a_tech_sends_no_admin_notice(client, db, lab, auth_headers, sent):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.patch(f"/api/auth/users/{tech.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 200
+    assert sent == []
+
+
+def test_last_active_admin_cannot_be_deactivated(client, db, lab, admin_user, super_token, sent):
+    res = client.patch(
+        f"/api/auth/users/{admin_user.id}", json={"is_active": False},
+        headers={"Authorization": f"Bearer {super_token}"},
+    )
+    assert res.status_code == 400
+    db.refresh(admin_user)
+    assert admin_user.is_active
+    assert sent == []
+
+
+def test_lab_admin_cannot_deactivate_themselves(client, db, auth_headers, admin_user):
+    _user(db, admin_user.lab_id, UserRole.LAB_ADMIN)
+    res = client.patch(f"/api/auth/users/{admin_user.id}", json={"is_active": False}, headers=auth_headers)
+    assert res.status_code == 403
+    db.refresh(admin_user)
+    assert admin_user.is_active
 
 
 def test_lab_admin_cannot_change_a_fellow_admins_email(client, db, lab, auth_headers):
@@ -214,3 +289,11 @@ def test_lab_admin_cannot_change_another_labs_settings(client, db, other_lab, au
     assert res.status_code == 403
     db.refresh(other_lab)
     assert not (other_lab.settings or {}).get("storage_enabled")
+
+
+def test_admin_notice_escapes_names():
+    from app.services.email import _admin_access_changed_html
+
+    html = _admin_access_changed_html("<b>Pat</b>", "Sam & Co", "deactivated your account")
+    assert "<b>Pat</b>" not in html and "&lt;b&gt;Pat&lt;/b&gt;" in html
+    assert "Sam &amp; Co" in html
