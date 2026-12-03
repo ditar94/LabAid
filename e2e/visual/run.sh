@@ -69,6 +69,7 @@ serve "$HEAD_SRC" visual_head $HEAD_PORT
 
 cd "$HERE/.."
 export VISUAL_BASELINE_DIR="$WORK/baseline"
+export VISUAL_FONT_CACHE="$WORK/fonts"
 # Reference screenshots from the base build. A failure here only means a
 # state couldn't be reached on base (say, a new button); the PR run reports
 # those as new screenshots.

@@ -5,9 +5,15 @@
  * and dialogs people open most are photographed open, because that is where
  * layout bugs hide (a clipped vial card in Safari reached a customer that
  * way). Supervisor and read-only differ from admin and tech only in which
- * buttons show, so they run on bench desktop and phone only.
+ * buttons show, so they are tagged @desktop-and-phone and the config runs
+ * them on bench desktop and phone only. Tests that only make sense on one
+ * kind of device are left out of the other projects by tag, not skipped, so
+ * the report lists only screens that were really compared.
  */
 import { test, expect, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { ROLES, authFile, type Role } from "./roles";
 
 const SCREENS = [
@@ -19,6 +25,15 @@ const SCREENS = [
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.evaluate(async () => {
+    // Browsers fetch each font weight only when text first uses it, so a
+    // weight could still be arriving when the screenshot is taken and shift
+    // the lines below it. Load every weight the app uses up front.
+    const weights = ["300", "400", "500", "600", "700", "800"];
+    await Promise.all([
+      ...weights.map((w) => document.fonts.load(`${w} 16px "Plus Jakarta Sans"`)),
+      document.fonts.load('italic 400 16px "Plus Jakarta Sans"'),
+      ...["400", "500", "600"].map((w) => document.fonts.load(`${w} 16px "JetBrains Mono"`)),
+    ]);
     await document.fonts.ready;
     // Chromium can keep a <select>'s text where it sat in the fallback font
     // (1px off) when the web font arrives after first paint. Re-laying the
@@ -49,18 +64,40 @@ async function open(page: Page, screen: string): Promise<void> {
   await settle(page);
 }
 
-const isPhone = (projectName: string) => projectName === "iphone-safari";
+// Serve Google Fonts from one cache shared by the base and PR runs, so both
+// render with the same bytes and a slow or failed font request can't make
+// screens differ.
+const fontCache = process.env.VISUAL_FONT_CACHE;
+test.beforeEach(async ({ page }) => {
+  // Turn off CSS transitions and animations from the first paint, so nothing
+  // is measured or photographed mid-move.
+  await page.addInitScript(() => {
+    const style = document.createElement("style");
+    style.textContent =
+      "*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}";
+    document.addEventListener("DOMContentLoaded", () => document.head.appendChild(style));
+  });
+  if (!fontCache) return;
+  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, async (route) => {
+    const file = path.join(fontCache, createHash("sha1").update(route.request().url()).digest("hex"));
+    if (!existsSync(file)) {
+      const res = await route.fetch();
+      mkdirSync(fontCache, { recursive: true });
+      writeFileSync(file, await res.body());
+      writeFileSync(`${file}.type`, res.headers()["content-type"] ?? "");
+    }
+    await route.fulfill({
+      body: readFileSync(file),
+      contentType: readFileSync(`${file}.type`, "utf8"),
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+});
 
 for (const role of ROLES) {
-  test.describe(role, () => {
+  const tag = role === "supervisor" || role === "read_only" ? ["@desktop-and-phone"] : [];
+  test.describe(role, { tag }, () => {
     test.use({ storageState: authFile(role) });
-    test.beforeEach(({}, info) => {
-      test.skip(
-        (role === "supervisor" || role === "read_only") &&
-          !["desktop-chromium", "iphone-safari"].includes(info.project.name),
-        "covered on bench desktop and phone",
-      );
-    });
 
     for (const screen of SCREENS) {
       test(screen, async ({ page }) => {
@@ -78,8 +115,8 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
     test.use({ storageState: authFile(role) });
     const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${role}/open/${name}.png`);
 
-    test("phone menu", async ({ page }, info) => {
-      test.skip(!isPhone(info.project.name), "the menu is a drawer only on phones");
+    // The menu is a drawer only on phones.
+    test("phone menu", { tag: "@phone-only" }, async ({ page }) => {
       await open(page, "dashboard");
       await page.locator(".hamburger-btn").click();
       await expect(page.locator(".sidebar.sidebar-open")).toBeInViewport();
@@ -158,8 +195,8 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "scan-result");
     });
 
-    test("new reagent form", async ({ page }) => {
-      test.skip(role === "tech", "techs request reagents instead");
+    // Techs request reagents instead, so they have no New Reagent button.
+    if (role === "lab_admin") test("new reagent form", async ({ page }) => {
       await open(page, "inventory");
       await page.getByRole("button", { name: /New Antibody|New Reagent/ }).first().click();
       await expect(page.locator(".modal-content").first()).toBeVisible();

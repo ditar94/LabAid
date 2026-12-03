@@ -46,11 +46,12 @@ export default defineConfig({
   },
   use: { baseURL, trace: "off" },
   // Where labs actually use LabAid: bench PCs (Chrome or Edge, both Chromium)
-  // and Macs (Safari), iPads at the bench, and phones.
+  // and Macs (Safari), iPads at the bench, and phones. Tags in screens.spec.ts
+  // keep device-specific tests to the projects they apply to.
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, ...chromiumLaunch } },
-    { name: "desktop-safari", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
-    { name: "ipad-safari", use: { ...devices["iPad (gen 7)"] } },
+    { name: "desktop-chromium", grepInvert: /@phone-only/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, ...chromiumLaunch } },
+    { name: "desktop-safari", grepInvert: /@phone-only|@desktop-and-phone/, use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
+    { name: "ipad-safari", grepInvert: /@phone-only|@desktop-and-phone/, use: { ...devices["iPad (gen 7)"] } },
     { name: "iphone-safari", use: { ...devices["iPhone 13"] } },
   ],
 });
