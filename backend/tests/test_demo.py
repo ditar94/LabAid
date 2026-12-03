@@ -275,3 +275,29 @@ class TestDemoPoolStaysAvailable:
 
         db.refresh(demo_lab)
         assert demo_lab.demo_assigned_email == "waiting@lab.org"
+
+    def test_new_lab_number_follows_the_highest_existing_one(self, client, db, demo_lab):
+        """A deleted demo lab leaves its user behind; counting labs would reuse its email."""
+        db.add(User(id=uuid.uuid4(), email="demo-7@demo.labaid.io", hashed_password="x",
+                    full_name="Demo User", role=UserRole.LAB_ADMIN, is_active=False))
+        db.commit()
+        self._request(client, "first@lab.org")
+
+        body, _ = self._request(client, "second@lab.org")
+
+        assert body["status"] == "assigned"
+        new_lab = db.query(Lab).filter(Lab.demo_assigned_email == "second@lab.org").one()
+        assert new_lab.name == "Demo Lab 8"
+        assert db.query(User).filter(User.lab_id == new_lab.id).one().email == "demo-8@demo.labaid.io"
+
+    def test_number_taken_at_the_same_moment_is_retried(self, client, db, demo_lab):
+        self._request(client, "first@lab.org")
+
+        # The first pick collides with demo lab 1, as a concurrent request would
+        with patch("app.routers.demo._next_demo_number", side_effect=[1, 2]):
+            body, _ = self._request(client, "second@lab.org")
+
+        assert body["status"] == "assigned"
+        new_lab = db.query(Lab).filter(Lab.demo_assigned_email == "second@lab.org").one()
+        assert db.query(User).filter(User.lab_id == new_lab.id).one().email == "demo-2@demo.labaid.io"
+        assert len(self._demo_labs(db)) == 2

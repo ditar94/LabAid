@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -41,6 +42,7 @@ DEMO_USER_EMAIL_PATTERN = "demo-{}@demo.labaid.io"
 # runs hold every slot for the full demo period.
 SMOKE_TEST_SOURCE = "smoke_test"
 SMOKE_TEST_DEMO_MINUTES = 15
+DEMO_CREATE_ATTEMPTS = 3
 
 
 def _run_expire_stale(db: Session) -> dict:
@@ -189,31 +191,49 @@ def _try_assign_waitlisted(db: Session, lab: Lab) -> bool:
     return True
 
 
-def _create_demo_lab(db: Session, n: int) -> Lab:
-    """Create demo lab number ``n`` with its inactive demo user and seeded data, ready to assign."""
-    lab = Lab(
-        name=f"Demo Lab {n}",
-        is_active=True,
-        is_demo=True,
-        demo_status="available",
-        settings={"storage_enabled": True, "qc_doc_required": True, "cocktails_enabled": True, "setup_complete": True},
-    )
-    db.add(lab)
-    db.flush()
+def _next_demo_number(db: Session) -> int:
+    """One past the highest demo user number, so a deleted lab's number is never reused."""
+    emails = db.query(User.email).filter(User.email.like(DEMO_USER_EMAIL_PATTERN.format("%"))).all()
+    prefix, suffix = DEMO_USER_EMAIL_PATTERN.split("{}")
+    numbers = [email[len(prefix):-len(suffix)] for (email,) in emails]
+    return max((int(n) for n in numbers if n.isdigit()), default=0) + 1
 
-    demo_user = User(
-        lab_id=lab.id,
-        email=DEMO_USER_EMAIL_PATTERN.format(n),
-        hashed_password=hash_password(generate_temp_password()),
-        full_name="Demo User",
-        role=UserRole.LAB_ADMIN,
-        is_active=False,
-    )
-    db.add(demo_user)
-    db.flush()
 
-    seed_demo_lab(db, lab, demo_user)
-    return lab
+def _create_demo_lab(db: Session) -> Lab:
+    """Create the next numbered demo lab with its inactive demo user and seeded data, ready to assign.
+
+    Two requests can pick the same number at once; the unique user email
+    makes the second one fail, and it retries with the next number.
+    """
+    for attempt in range(DEMO_CREATE_ATTEMPTS):
+        n = _next_demo_number(db)
+        try:
+            with db.begin_nested():
+                lab = Lab(
+                    name=f"Demo Lab {n}",
+                    is_active=True,
+                    is_demo=True,
+                    demo_status="available",
+                    settings={"storage_enabled": True, "qc_doc_required": True, "cocktails_enabled": True, "setup_complete": True},
+                )
+                db.add(lab)
+                db.flush()
+                demo_user = User(
+                    lab_id=lab.id,
+                    email=DEMO_USER_EMAIL_PATTERN.format(n),
+                    hashed_password=hash_password(generate_temp_password()),
+                    full_name="Demo User",
+                    role=UserRole.LAB_ADMIN,
+                    is_active=False,
+                )
+                db.add(demo_user)
+                db.flush()
+        except IntegrityError:
+            if attempt == DEMO_CREATE_ATTEMPTS - 1:
+                raise
+            continue
+        seed_demo_lab(db, lab, demo_user)
+        return lab
 
 
 # ── Public endpoints ──────────────────────────────────────────────────────
@@ -306,7 +326,7 @@ def try_demo(
         # Grow the pool rather than turn a prospect away
         pool_size = db.query(Lab).filter(Lab.is_demo.is_(True)).count()
         if pool_size < settings.DEMO_POOL_MAX:
-            lab = _create_demo_lab(db, pool_size + 1)
+            lab = _create_demo_lab(db)
 
     if not lab and is_smoke_test:
         return TryDemoResponse(
@@ -574,11 +594,10 @@ def provision_demo_labs(
     if count < 1 or count > 10:
         raise HTTPException(status_code=400, detail="Count must be between 1 and 10")
 
-    existing_count = db.query(Lab).filter(Lab.is_demo.is_(True)).count()
     created = []
 
-    for i in range(count):
-        lab = _create_demo_lab(db, existing_count + i + 1)
+    for _ in range(count):
+        lab = _create_demo_lab(db)
         _try_assign_waitlisted(db, lab)
         created.append(lab)
 
