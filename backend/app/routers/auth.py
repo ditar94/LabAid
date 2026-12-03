@@ -79,12 +79,14 @@ def _require_another_active_admin(db: Session, target: User) -> None:
     """
     if target.role != UserRole.LAB_ADMIN or not target.is_active or not target.lab_id:
         return
-    others = db.query(func.count(User.id)).filter(
+    # Lock the lab's active admins so two admins removing each other at the
+    # same moment can't both see the other as the one who remains.
+    others = db.query(User.id).filter(
         User.lab_id == target.lab_id,
         User.id != target.id,
         User.role == UserRole.LAB_ADMIN,
         User.is_active.is_(True),
-    ).scalar()
+    ).with_for_update().all()
     if not others:
         raise HTTPException(status_code=400, detail="A lab needs at least one active lab admin")
 
@@ -406,11 +408,12 @@ def reset_password(
     if not password_enabled(db, target.lab_id):
         raise HTTPException(status_code=403, detail="Password is disabled for this lab (SSO-only)")
 
-    # Scope check: can't reset password of users above your role
-    if _ROLE_RANK.get(target.role, 0) > _ROLE_RANK[current_user.role]:
+    # A reset scrambles the current password, so a lab admin may not lock a
+    # fellow admin out (same rule as changing their email in update_user).
+    if _ROLE_RANK.get(target.role, 0) >= _ROLE_RANK[current_user.role]:
         raise HTTPException(
             status_code=403,
-            detail="Cannot reset password of a user with a higher role",
+            detail="Cannot reset password of a user with your own or a higher role",
         )
 
     invite_token = generate_invite_token()

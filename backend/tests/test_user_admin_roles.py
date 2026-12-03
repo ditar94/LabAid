@@ -194,6 +194,23 @@ def test_lab_admin_cannot_change_a_fellow_admins_email(client, db, lab, auth_hea
     assert peer.email == "peer@roles.io"
 
 
+def test_lab_admin_cannot_reset_a_fellow_admins_password(client, db, lab, auth_headers):
+    peer = _user(db, lab.id, UserRole.LAB_ADMIN)
+    res = client.post(f"/api/auth/users/{peer.id}/reset-password", headers=auth_headers)
+    assert res.status_code == 403
+    db.refresh(peer)
+    assert peer.invite_token is None
+    assert not peer.must_change_password
+
+
+def test_lab_admin_can_reset_a_techs_password(client, db, lab, auth_headers):
+    tech = _user(db, lab.id, UserRole.TECH)
+    res = client.post(f"/api/auth/users/{tech.id}/reset-password", headers=auth_headers)
+    assert res.status_code == 200
+    db.refresh(tech)
+    assert tech.invite_token is not None
+
+
 def test_lab_admin_cannot_edit_user_in_another_lab(client, db, other_lab, auth_headers):
     outsider = _user(db, other_lab.id, UserRole.TECH)
     res = client.patch(f"/api/auth/users/{outsider.id}", json={"is_active": False}, headers=auth_headers)
