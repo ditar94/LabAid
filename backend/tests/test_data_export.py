@@ -25,6 +25,8 @@ from app.models.models import (
     ReagentOrderStatus,
     StorageCell,
     StorageUnit,
+    SupportTicket,
+    TicketReply,
     User,
     UserRole,
     Vial,
@@ -92,8 +94,10 @@ def _seed_lab(db, tmp_path, lab, user, tag):
             file_path=_stored_file(tmp_path, "slip.pdf", f"SLIP{tag}".encode()), file_name="packing slip.pdf",
         ),
     ]
+    ticket = SupportTicket(id=uuid.uuid4(), lab_id=lab.id, user_id=user.id, subject=f"Help{tag}", message="Hi")
+    reply = TicketReply(id=uuid.uuid4(), ticket_id=ticket.id, user_id=user.id, message=f"REPLY{tag}")
     # No relationships link these objects, so add parents first for the foreign keys.
-    for batch in ([antibody, unit, recipe], [component, lot, cell, cocktail_lot, order], [vial, *docs]):
+    for batch in ([antibody, unit, recipe, ticket], [component, lot, cell, cocktail_lot, order, reply], [vial, *docs]):
         db.add_all(batch)
         db.flush()
     db.commit()
@@ -136,7 +140,7 @@ def test_export_has_every_table_and_document(client, db, auth_headers, seeded):
         "lot_requests.csv", "cocktail_recipes.csv", "cocktail_recipe_components.csv", "cocktail_lots.csv",
         "cocktail_lot_sources.csv", "storage_units.csv", "storage_cells.csv", "fluorochromes.csv",
         "users.csv", "audit_log.csv", "reagent_lot_documents.csv", "cocktail_lot_documents.csv",
-        "order_documents.csv",
+        "order_documents.csv", "support_tickets.csv", "support_ticket_replies.csv",
     ):
         assert expected in names
 
@@ -167,6 +171,8 @@ def test_export_leaves_out_other_labs(client, auth_headers, seeded, other_lab):
     # Child tables are scoped through their parent, so these must hold only this lab's rows.
     assert [r["target"] for r in _rows(zf, "reagent_components.csv")] == ["COMPOWN"]
     assert [r["label"] for r in _rows(zf, "storage_cells.csv")] == ["CELLOWN"]
+    assert [r["subject"] for r in _rows(zf, "support_tickets.csv")] == ["HelpOWN"]
+    assert [r["message"] for r in _rows(zf, "support_ticket_replies.csv")] == ["REPLYOWN"]
 
 
 def test_export_hides_passwords_and_tokens(client, auth_headers, seeded):

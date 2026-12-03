@@ -42,9 +42,11 @@ from app.models.models import (
     ReagentOrderReceipt,
     StorageCell,
     StorageUnit,
+    SupportTicket,
     Supply,
     SupplyBatch,
     SupplyMovement,
+    TicketReply,
     User,
     Vial,
 )
@@ -78,6 +80,9 @@ class _Table:
     parent_fk: str | None = None
 
 
+# Lab-owned models deliberately left out: LabAuthProvider holds SSO client
+# secrets, DemoLead is a sales lead rather than lab data, and VendorCatalog is
+# shared across labs. ExternalIdentity is sign-in plumbing for users.csv rows.
 _TABLES = (
     _Table("reagents.csv", Antibody),
     _Table("reagent_components.csv", ReagentComponent, Antibody, "antibody_id"),
@@ -98,6 +103,8 @@ _TABLES = (
     _Table("fluorochromes.csv", Fluorochrome),
     _Table("users.csv", User),
     _Table("audit_log.csv", AuditLog),
+    _Table("support_tickets.csv", SupportTicket),
+    _Table("support_ticket_replies.csv", TicketReply, SupportTicket, "ticket_id"),
 )
 
 # Every kind of uploaded file LabAid stores (supply spreadsheet imports are
@@ -144,6 +151,8 @@ storage_cells.csv               Positions in each storage unit
 fluorochromes.csv               Fluorochrome colors
 users.csv                       People in your lab
 audit_log.csv                   The full audit trail: who changed what, and when
+support_tickets.csv             Support requests your lab sent to LabAid
+support_ticket_replies.csv      Replies on those support requests
 reagent_lot_documents.csv       Documents uploaded to reagent lots
 cocktail_lot_documents.csv      Documents uploaded to cocktail lots
 order_documents.csv             Packing slips, invoices and other order documents
