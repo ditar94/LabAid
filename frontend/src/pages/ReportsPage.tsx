@@ -71,7 +71,7 @@ const REPORT_CARDS: {
     type: "lot-activity",
     title: "Lot Activity",
     description:
-      "Per-lot milestones: received, QC status and the reason given, opened dates. Select by antibody or view all with optional lot and date range.",
+      "Per-lot milestones: received, QC status and the reason given, opened dates. Select a reagent or view all with optional lot and date range.",
     icon: Activity,
     formats: ["csv", "pdf"],
     needsAntibody: true,

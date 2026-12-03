@@ -5519,7 +5519,9 @@ h2 .temp-badge {
 }
 
 .modal-content {
-  background: #faf9f7;
+  /* Named so sticky bars inside the modal can match it. */
+  --modal-bg: #faf9f7;
+  background: var(--modal-bg);
   border: 1px solid #e7e5e4;
   border-radius: var(--radius-xl);
   padding: var(--space-xl) var(--space-2xl);
@@ -5533,7 +5535,8 @@ h2 .temp-badge {
 }
 
 [data-theme="dark"] .modal-content {
-  background: #292524;
+  --modal-bg: #292524;
+  background: var(--modal-bg);
   color: var(--text);
   border-color: #44403c;
   box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -7945,7 +7948,7 @@ textarea:focus-visible {
     position: sticky;
     bottom: calc(-1 * var(--space-xl));
     z-index: 10;
-    background: var(--card-bg);
+    background: var(--modal-bg);
     padding: var(--space-sm) 0 var(--space-xl);
     margin-top: var(--space-sm);
     border-top: 1px solid var(--border);

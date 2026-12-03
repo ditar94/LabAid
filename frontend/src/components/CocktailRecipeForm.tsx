@@ -130,7 +130,7 @@ function SortableRow({
           onChange={(e) => onFieldChange("antibody_id", e.target.value)}
           className="cf-select"
         >
-          <option value="">Select antibody...</option>
+          <option value="">Select reagent...</option>
           {availableAntibodies.map((ab) => (
             <option key={ab.id} value={ab.id}>
               {antibodyLabel(ab)}

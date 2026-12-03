@@ -890,14 +890,14 @@ export default function ScanSearchPage() {
     <div>
       <h1>Scan / Search</h1>
       <p className="page-desc">
-        Scan a vendor barcode to look up a lot, or type to search antibodies by name, fluorochrome, clone, or catalog number.
+        Scan a vendor barcode to look up a lot, or type to search reagents by name, fluorochrome, clone, or catalog number.
       </p>
 
       <div className="scan-input-container">
         <input
           ref={inputRef}
           className="scan-input"
-          placeholder="Scan barcode or search antibodies..."
+          placeholder="Scan barcode or search reagents..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); inputRef.current?.blur(); handleLookup(); } }}

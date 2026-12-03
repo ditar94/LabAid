@@ -124,8 +124,14 @@ export default function StockCountPage() {
       </div>
 
       <p className="text-muted stock-count-intro">
-        Count the sealed vials in each location and enter the number. Rows left blank aren't changed.
-        You'll review every difference and give a reason before anything is saved.
+        {canSave ? (
+          <>
+            Count the sealed vials in each location and enter the number. Rows left blank aren't changed.
+            You'll review every difference and give a reason before anything is saved.
+          </>
+        ) : (
+          "Read-only users can view and print the count sheet but can't record a count. Ask a tech or supervisor to enter it."
+        )}
       </p>
 
       {isLoading ? null : rows.length === 0 ? (
