@@ -298,12 +298,18 @@ def refuse_deleting_a_paying_lab(db: Session, lab: Lab) -> None:
         )
 
 
-def sync_sites_plan_tier(db: Session, payer: Lab) -> None:
-    """Give the paying lab's sites its plan, so plan checks inside a site match what is paid for."""
+def sync_sites_plan_tier(db: Session, payer: Lab, actor_id: UUID | None) -> None:
+    """Give the paying lab's sites its plan, so plan checks inside a site match what is paid for.
+
+    A site moving to Enterprise gets single sign-on switched on, as the paying lab does.
+    """
+    from app.services.sso_service import include_sso_with_enterprise
+
     sites = db.query(Lab).filter(Lab.billed_with_lab_id == payer.id, Lab.deleted_at.is_(None))
     for site in sites:
         if site.plan_tier != payer.plan_tier:
             site.plan_tier = payer.plan_tier
+            include_sso_with_enterprise(db, site, actor_id)
 
 
 def add_sister_lab(db: Session, current_lab: Lab, name: str, actor: User) -> Lab:
@@ -371,6 +377,9 @@ def add_sister_lab(db: Session, current_lab: Lab, name: str, actor: User) -> Lab
         after_state=snapshot_lab(site),
         is_support_action=is_support(actor),
     )
+    from app.services.sso_service import include_sso_with_enterprise
+
+    include_sso_with_enterprise(db, site, actor.id)
     home = db.get(User, home_user_id(actor))
     add_seat(db, home=home, lab_id=site.id, role=UserRole.LAB_ADMIN, actor=actor)
     return site

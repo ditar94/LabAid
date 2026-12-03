@@ -22,7 +22,7 @@ from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, User
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
 from app.services.storage import create_temporary_storage
-from app.services import lab_seat_service
+from app.services import lab_seat_service, sso_service
 from app.services.email import (
     send_admin_access_changed_email,
     send_forgot_password_email,
@@ -176,6 +176,31 @@ def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(key=COOKIE_NAME, path="/", domain=settings.COOKIE_DOMAIN)
 
 
+def _audit_account_event(
+    db: Session, user: User, action: str, *, lab_id=None, entity_id=None, note: str | None = None
+) -> None:
+    """Audit a sign-in or password event in the lab it happened in.
+
+    ``lab_id`` defaults to the person's own lab. A super admin outside any
+    lab has no lab audit log to write to (``audit_log.lab_id`` must name a
+    lab), so the event goes to the application log instead. The caller
+    commits.
+    """
+    lab_id = lab_id or user.lab_id
+    if lab_id is None:
+        logger.info("Account event %s for platform admin %s", action, user.id)
+        return
+    log_audit(
+        db,
+        lab_id=lab_id,
+        user_id=user.id,
+        action=action,
+        entity_type="user",
+        entity_id=entity_id or user.id,
+        note=note,
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
@@ -200,9 +225,14 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
         # Track failed attempts
         if user:
             user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+            _audit_account_event(db, user, "user.login_failed", note=f"Failed attempt {user.failed_login_attempts}")
             if user.failed_login_attempts >= 5:
                 user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=15)
+                _audit_account_event(db, user, "user.locked_out", note="Locked for 15 minutes after 5 failed attempts")
             db.commit()
+        else:
+            # No lab to file this under; the email itself is not logged.
+            logger.warning("Failed sign-in for an email with no active account")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -229,6 +259,9 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
                 detail="Your demo has expired. Request a new demo at labaid.io",
             )
 
+    _audit_account_event(db, user, "user.login", note="Password sign-in")
+    db.commit()
+
     token = create_access_token(
         {"sub": str(user.id), "lab_id": str(user.lab_id) if user.lab_id else None, "role": user.role.value}
     )
@@ -252,14 +285,7 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
         user.invite_token = invite_token
         user.invite_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
 
-        log_audit(
-            db,
-            lab_id=user.lab_id or user.id,
-            user_id=user.id,
-            action="user.forgot_password_requested",
-            entity_type="user",
-            entity_id=user.id,
-        )
+        _audit_account_event(db, user, "user.forgot_password_requested")
 
         db.commit()
 
@@ -283,7 +309,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/my-labs", response_model=list[LabSeatOut])
 def my_labs(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Labs the signed-in person can switch to. Empty for super admins."""
-    return lab_seat_service.seat_summaries(db, current_user)
+    return sso_service.lab_switcher_entries(db, current_user)
 
 
 @router.post("/switch-lab", response_model=TokenResponse)
@@ -297,7 +323,8 @@ def switch_lab(
 
     The new session belongs to that lab's seat, so its role and every
     lab-scoped query follow from the seat. Labs that require SSO can't be
-    entered this way; the person signs in there through their SSO provider.
+    entered this way: the lab switcher sends the person through that lab's
+    identity provider instead (``/api/auth/sso/{type}/authorize?lab_id=``).
     """
     if getattr(current_user, "_is_impersonating", False) or current_user.role == UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=400, detail="Super admins switch labs through support access")
@@ -308,7 +335,7 @@ def switch_lab(
     if not password_enabled(db, lab.id):
         raise HTTPException(
             status_code=403,
-            detail=f"{lab.name} requires single sign-on. Sign out, then sign in with SSO.",
+            detail=f"{lab.name} requires single sign-on.",
         )
     token = create_access_token({"sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value})
     _set_auth_cookies(response, token)
@@ -570,14 +597,7 @@ def accept_invite(
     user.invite_token_expires_at = None
     user.must_change_password = False
 
-    log_audit(
-        db,
-        lab_id=user.lab_id or user.id,
-        user_id=user.id,
-        action="user.password_set_via_invite",
-        entity_type="user",
-        entity_id=user.id,
-    )
+    _audit_account_event(db, user, "user.password_set_via_invite")
 
     db.commit()
 
@@ -838,14 +858,7 @@ def change_password(
     login_user.hashed_password = hash_password(body.new_password)
     login_user.must_change_password = False
 
-    log_audit(
-        db,
-        lab_id=current_user.lab_id or current_user.id,
-        user_id=current_user.id,
-        action="user.password_changed",
-        entity_type="user",
-        entity_id=login_user.id,
-    )
+    _audit_account_event(db, current_user, "user.password_changed", entity_id=login_user.id)
 
     db.commit()
 

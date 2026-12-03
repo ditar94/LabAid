@@ -20,6 +20,7 @@ from app.core.cache import suspension_cache
 from app.core.config import settings as app_settings
 from app.services.audit import log_audit, snapshot_lab
 from app.services import lab_seat_service, lab_service
+from app.services.sso_service import include_sso_with_enterprise
 from app.services.data_export_service import export_lab_data
 from app.services.object_storage import object_storage
 from app.services.order_service import delete_lab_orders
@@ -180,6 +181,14 @@ def update_lab_settings(
     was_sso_enabled = (lab.settings or {}).get("sso_enabled", False)
     settings = dict(lab.settings or {})
     updates = body.model_dump(exclude_none=True)
+    # SSO comes with Enterprise (switched on by the upgrade), so only a super
+    # admin may change it by hand, e.g. for a lab billed on a custom quote.
+    if (
+        "sso_enabled" in updates
+        and updates["sso_enabled"] != was_sso_enabled
+        and current_user.role != models.UserRole.SUPER_ADMIN
+    ):
+        raise HTTPException(status_code=403, detail="Single sign-on comes with the Enterprise plan")
     settings.update(updates)
     lab.settings = settings
     flag_modified(lab, "settings")
@@ -651,7 +660,8 @@ def billing_invoice(
         lab.cancellation_reason = None
         if body.plan_tier:
             lab.plan_tier = body.plan_tier
-            lab_seat_service.sync_sites_plan_tier(db, lab)
+            include_sso_with_enterprise(db, lab, current_user.id)
+            lab_seat_service.sync_sites_plan_tier(db, lab, current_user.id)
         _, period_end = _get_item_period(sub)
         if period_end:
             lab.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)
@@ -898,6 +908,7 @@ def admin_subscribe_lab(
         lab.billing_updated_at = datetime.now(timezone.utc)
         lab.is_active = True
         lab.plan_tier = body.plan_tier
+        include_sso_with_enterprise(db, lab, current_user.id)
         _, period_end = _get_item_period(sub)
         if period_end:
             lab.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)

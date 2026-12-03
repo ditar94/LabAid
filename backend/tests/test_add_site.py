@@ -294,4 +294,20 @@ def test_sites_follow_the_paying_labs_plan_upgrade(client, db, lab, auth_headers
     stripe_webhook._sync_plan_tier(db, lab, {"price_id": "price_enterprise"})
     db.commit()
     assert lab.plan_tier == "enterprise"
-    assert db.get(Lab, site_id).plan_tier == "enterprise"
+    site = db.get(Lab, site_id)
+    assert site.plan_tier == "enterprise"
+    assert site.settings.get("sso_enabled") is True
+
+
+def test_site_added_under_enterprise_gets_sso_switched_on(client, db, lab, auth_headers, synced):
+    lab.plan_tier = "enterprise"
+    db.commit()
+    site_id = uuid.UUID(_add(client, auth_headers).json()["lab_id"])
+    site = db.get(Lab, site_id)
+    assert site.plan_tier == "enterprise"
+    assert site.settings.get("sso_enabled") is True
+
+
+def test_standard_site_does_not_get_sso(client, db, lab, auth_headers, synced):
+    site_id = uuid.UUID(_add(client, auth_headers).json()["lab_id"])
+    assert not (db.get(Lab, site_id).settings or {}).get("sso_enabled")

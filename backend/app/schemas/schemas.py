@@ -66,6 +66,8 @@ class LabSeatOut(BaseModel):
     lab_name: str
     role: UserRole
     is_current: bool
+    # Set when the lab only accepts SSO: switching goes through this provider.
+    sso_provider: str | None = None
 
 
 class SwitchLabRequest(BaseModel):

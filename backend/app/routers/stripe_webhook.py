@@ -23,6 +23,7 @@ from app.core.cache import suspension_cache
 from app.models.models import BillingStatus, Lab, StripeEvent, User, UserRole
 from app.services import lab_seat_service
 from app.services.audit import log_audit
+from app.services.sso_service import include_sso_with_enterprise
 from app.services.stripe_service import (
     apply_subscription_status, get_stripe_client, invoice_footer,
     _get_item_period, _resolve_plan_tier, _get_subscription_item_and_price,
@@ -393,7 +394,6 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
     if new_tier != lab.plan_tier:
         old_tier = lab.plan_tier
         lab.plan_tier = new_tier
-        lab_seat_service.sync_sites_plan_tier(db, lab)
         lab_admin = db.query(User).filter(
             User.lab_id == lab.id,
             User.role.in_([UserRole.LAB_ADMIN, UserRole.SUPER_ADMIN]),
@@ -404,6 +404,8 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
                 action="lab.plan_tier_changed", entity_type="lab", entity_id=lab.id,
                 note=f"Plan tier: {old_tier} → {new_tier}",
             )
+        include_sso_with_enterprise(db, lab, lab_admin.id if lab_admin else None)
+        lab_seat_service.sync_sites_plan_tier(db, lab, lab_admin.id if lab_admin else None)
 
 
 def _handle_subscription_created(db: Session, subscription: dict) -> None:

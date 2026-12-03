@@ -184,6 +184,9 @@ async def validate_id_token(
 
     # Provider-specific validation
     if provider.provider_type == AuthProviderType.OIDC_GOOGLE:
+        # Any Google account can carry an outside address it never proved it owns.
+        if claims.get("email_verified") is not True:
+            raise ValueError("Google account email is not verified")
         hd = claims.get("hd")
         if provider.email_domain and hd != provider.email_domain:
             raise ValueError(

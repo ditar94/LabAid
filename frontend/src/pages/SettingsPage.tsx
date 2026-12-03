@@ -321,7 +321,7 @@ export default function SettingsPage() {
               <Shield size={16} style={{ verticalAlign: -2, marginRight: 4 }} />
               Single Sign-On (SSO)
             </div>
-            <div className="setting-desc">SSO is available on enterprise plans. Contact your LabAid administrator to enable.</div>
+            <div className="setting-desc">Sign in with Microsoft Entra ID or Google Workspace. Included with the Enterprise plan, which a lab admin can upgrade to from Billing.</div>
           </div>
         </div>
       )}

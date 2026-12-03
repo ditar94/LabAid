@@ -44,6 +44,15 @@ def _is_test_lead():
     return DemoLead.source.in_(TEST_LEAD_SOURCES)
 
 
+def is_real_lead():
+    """SQL condition for leads from prospects, not release checks.
+
+    A lead without a source is real; ``NOT IN`` alone would drop it, since
+    comparing NULL yields NULL.
+    """
+    return or_(DemoLead.source.is_(None), ~_is_test_lead())
+
+
 def _search(query: Query, q: str | None) -> Query:
     term = (q or "").strip()
     if not term:
@@ -77,9 +86,7 @@ def list_leads(
     searched = _search(db.query(DemoLead), q)
 
     test_count = searched.filter(_is_test_lead()).count()
-    visible = searched if include_tests else searched.filter(
-        or_(DemoLead.source.is_(None), ~_is_test_lead())
-    )
+    visible = searched if include_tests else searched.filter(is_real_lead())
 
     status_counts = dict(
         visible.with_entities(DemoLead.status, func.count(DemoLead.id))

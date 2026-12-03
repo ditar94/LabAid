@@ -124,11 +124,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Every cached query belongs to the lab it was fetched in, so drop them all
   // before loading the next lab rather than showing the old lab's data.
+  // A lab that only accepts SSO is entered by signing in through its identity
+  // provider, which lands back on its dashboard, so the promise never settles.
   const switchLab = useCallback(async (labId: string) => {
+    const seat = myLabs.find((l) => l.lab_id === labId);
+    if (seat?.sso_provider && user) {
+      const params = new URLSearchParams({
+        email_domain: user.email.split("@")[1] ?? "",
+        login_hint: user.email,
+        lab_id: labId,
+      });
+      window.location.href = `/api/auth/sso/${seat.sso_provider}/authorize?${params}`;
+      return new Promise<void>(() => {});
+    }
     await api.post("/auth/switch-lab", { lab_id: labId });
     queryClient.clear();
     await refreshUser();
-  }, [queryClient, refreshUser]);
+  }, [myLabs, user, queryClient, refreshUser]);
 
   const value = useMemo(() => ({
     user, labSettings, labName, myLabs, impersonatingLab,
