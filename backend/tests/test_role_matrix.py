@@ -276,6 +276,7 @@ ROLE_POLICY = {
     ("GET", "/api/admin/conversion-funnel"): SUPER_ADMIN_ONLY,
     ("POST", "/api/admin/backfill-trial-subscriptions"): SUPER_ADMIN_ONLY,
     ("POST", "/api/admin/reconcile-subscriptions"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/admin/billing-metrics"): SUPER_ADMIN_ONLY,
     # stripe_webhook
     ("POST", "/api/stripe/webhook"): PUBLIC,
     ("DELETE", "/api/stripe/events/cleanup"): SUPER_ADMIN_ONLY,
