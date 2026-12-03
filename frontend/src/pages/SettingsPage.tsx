@@ -117,7 +117,7 @@ export default function SettingsPage() {
             </form>
           )}
         </div>
-        {nameDraft === null && (
+        {nameDraft === null && !labSettings.is_demo && (
           <button className="btn-chip btn-chip-primary" onClick={() => setNameDraft(labName || "")}>
             <Pencil size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
             Rename

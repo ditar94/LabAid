@@ -212,9 +212,13 @@ def rename_lab(
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id, models.Lab.deleted_at.is_(None)).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    old_name = lab.name
     lab_service.rename_lab(db, lab, body.name, current_user)
     db.commit()
     db.refresh(lab)
+    if lab.name != old_name:
+        from app.services.stripe_service import sync_customer_lab_name
+        sync_customer_lab_name(lab, old_name)
     return lab
 
 

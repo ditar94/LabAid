@@ -105,3 +105,58 @@ def test_demo_lab_cannot_be_renamed(client, db, lab, auth_headers):
     assert res.status_code == 403
     db.refresh(lab)
     assert lab.name == old_name
+
+
+# ── Stripe customer name ─────────────────────────────────────────────────────
+
+
+class _FakeCustomers:
+    def __init__(self, name, fail=False):
+        self.name, self.fail, self.updates = name, fail, []
+
+    def retrieve(self, customer_id):
+        if self.fail:
+            raise RuntimeError("Stripe is down")
+        return type("Customer", (), {"name": self.name})()
+
+    def update(self, customer_id, params):
+        self.updates.append((customer_id, params))
+
+
+@pytest.fixture()
+def stripe_customers(monkeypatch, db, lab):
+    """A lab with a Stripe customer, and a fake client that records updates."""
+    from app.core.config import settings
+    from app.services import stripe_service
+
+    lab.stripe_customer_id = "cus_test"
+    db.commit()
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_dummy")
+
+    def install(name, fail=False):
+        customers = _FakeCustomers(name, fail)
+        monkeypatch.setattr(stripe_service, "get_stripe_client", lambda: type("C", (), {"customers": customers})())
+        return customers
+
+    return install
+
+
+def test_rename_updates_stripe_customer_still_named_after_the_lab(client, lab, auth_headers, stripe_customers):
+    customers = stripe_customers(lab.name)
+    res = client.patch(f"/api/labs/{lab.id}/name", json={"name": "Flow Core West"}, headers=auth_headers)
+    assert res.status_code == 200
+    assert customers.updates == [("cus_test", {"metadata": {"lab_name": "Flow Core West"}, "name": "Flow Core West"})]
+
+
+def test_rename_keeps_a_business_name_the_lab_entered(client, lab, auth_headers, stripe_customers):
+    customers = stripe_customers("Riverside University Purchasing")
+    client.patch(f"/api/labs/{lab.id}/name", json={"name": "Flow Core West"}, headers=auth_headers)
+    assert customers.updates == [("cus_test", {"metadata": {"lab_name": "Flow Core West"}})]
+
+
+def test_rename_succeeds_when_stripe_fails(client, db, lab, auth_headers, stripe_customers):
+    stripe_customers(lab.name, fail=True)
+    res = client.patch(f"/api/labs/{lab.id}/name", json={"name": "Flow Core West"}, headers=auth_headers)
+    assert res.status_code == 200
+    db.refresh(lab)
+    assert lab.name == "Flow Core West"
