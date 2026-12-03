@@ -75,6 +75,7 @@ ROLE_POLICY = {
     ("GET", "/api/labs/my-settings"): SIGNED_IN,
     ("GET", "/api/labs/data-export"): ADMINS,
     ("PATCH", "/api/labs/{lab_id}/settings"): ADMINS,
+    ("PATCH", "/api/labs/{lab_id}/name"): ADMINS,
     ("PATCH", "/api/labs/{lab_id}/suspend"): SUPER_ADMIN_ONLY,
     ("PATCH", "/api/labs/{lab_id}/billing"): SUPER_ADMIN_ONLY,
     ("PATCH", "/api/labs/{lab_id}/trial"): SUPER_ADMIN_ONLY,

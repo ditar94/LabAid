@@ -4,7 +4,7 @@ import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import ToggleSwitch from "../components/ToggleSwitch";
-import { Download, Shield } from "lucide-react";
+import { Download, Pencil, Shield } from "lucide-react";
 import { downloadFile } from "../utils/download";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
@@ -19,6 +19,8 @@ export default function SettingsPage() {
   const [exporting, setExporting] = useState(false);
   const [expiryDays, setExpiryDays] = useState(labSettings.expiry_warn_days ?? DEFAULT_EXPIRY_WARN_DAYS);
   const expiryTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
     setExpiryDays(labSettings.expiry_warn_days ?? DEFAULT_EXPIRY_WARN_DAYS);
@@ -56,6 +58,23 @@ export default function SettingsPage() {
     }, 500);
   };
 
+  const handleRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = nameDraft?.trim();
+    if (!name) return;
+    setSavingName(true);
+    try {
+      await api.patch(`/labs/${user.lab_id}/name`, { name });
+      await refreshUser();
+      setNameDraft(null);
+      addToast("Lab renamed", "success");
+    } catch (err: any) {
+      addToast(err.response?.data?.detail || "Could not rename the lab", "danger");
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const handleExport = async () => {
     setExporting(true);
     try {
@@ -71,6 +90,39 @@ export default function SettingsPage() {
     <div>
       <div className="page-header">
         <h1>Settings</h1>
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-label">
+          <div className="setting-title">Lab name</div>
+          {nameDraft === null ? (
+            <div className="setting-desc">{labName}</div>
+          ) : (
+            <form className="lab-name-form" onSubmit={handleRename}>
+              <input
+                aria-label="Lab name"
+                value={nameDraft}
+                maxLength={200}
+                autoFocus
+                onChange={(e) => setNameDraft(e.target.value)}
+              />
+              <span className="lab-name-actions">
+                <button type="submit" className="btn-chip btn-chip-primary" disabled={savingName || !nameDraft.trim()}>
+                  {savingName ? "Saving…" : "Save"}
+                </button>
+                <button type="button" className="btn-chip btn-chip-secondary" onClick={() => setNameDraft(null)} disabled={savingName}>
+                  Cancel
+                </button>
+              </span>
+            </form>
+          )}
+        </div>
+        {nameDraft === null && (
+          <button className="btn-chip btn-chip-primary" onClick={() => setNameDraft(labName || "")}>
+            <Pencil size={14} style={{ verticalAlign: -2, marginRight: 4 }} />
+            Rename
+          </button>
+        )}
       </div>
 
       <div className="setting-row">

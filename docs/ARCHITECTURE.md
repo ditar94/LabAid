@@ -90,7 +90,7 @@ The log shows each row's entity by name through `batch_resolve_audit_logs`. Anti
 | Role | Can |
 |---|---|
 | `super_admin` | Manage all labs, billing and support. Can impersonate any lab |
-| `lab_admin` | Manage their lab's users, settings and inventory |
+| `lab_admin` | Manage their lab's users, settings, name (`lab_service.rename_lab`) and inventory |
 | `supervisor` | Approve QC, correct vial records, manage inventory |
 | `tech` | Receive, open and deplete vials |
 | `read_only` | View only |

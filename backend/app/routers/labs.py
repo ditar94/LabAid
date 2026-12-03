@@ -19,6 +19,7 @@ from app.middleware.auth import get_current_user, require_role
 from app.core.cache import suspension_cache
 from app.core.config import settings as app_settings
 from app.services.audit import log_audit, snapshot_lab
+from app.services import lab_service
 from app.services.data_export_service import export_lab_data
 from app.services.object_storage import object_storage
 from app.services.order_service import delete_lab_orders
@@ -191,6 +192,27 @@ def update_lab_settings(
         after_state=snapshot_lab(lab),
     )
 
+    db.commit()
+    db.refresh(lab)
+    return lab
+
+
+@router.patch("/{lab_id}/name", response_model=schemas.Lab)
+def rename_lab(
+    lab_id: UUID,
+    body: schemas.LabRename,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_role(
+        models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
+    )),
+):
+    """Rename a lab. Lab admins can rename only the lab they are signed in to."""
+    if current_user.role != models.UserRole.SUPER_ADMIN and current_user.lab_id != lab_id:
+        raise HTTPException(status_code=403, detail="Not your lab")
+    lab = db.query(models.Lab).filter(models.Lab.id == lab_id, models.Lab.deleted_at.is_(None)).first()
+    if not lab:
+        raise HTTPException(status_code=404, detail="Lab not found")
+    lab_service.rename_lab(db, lab, body.name, current_user)
     db.commit()
     db.refresh(lab)
     return lab
