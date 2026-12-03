@@ -81,6 +81,7 @@ ROLE_POLICY = {
     ("GET", "/api/organizations/"): SUPER_ADMIN_ONLY,
     ("POST", "/api/organizations/"): SUPER_ADMIN_ONLY,
     ("PUT", "/api/organizations/labs/{lab_id}"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/organizations/overview"): SIGNED_IN,
     ("POST", "/api/labs/billing/checkout"): ADMINS,
     ("POST", "/api/labs/billing/portal"): ADMINS,
     ("GET", "/api/labs/billing/status"): SIGNED_IN,
