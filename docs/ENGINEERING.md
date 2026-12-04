@@ -34,7 +34,19 @@ This is how code gets written, reviewed and shipped in LabAid. It applies to eve
 
 - No dead code, debug logging or commented-out blocks. Remove code once nothing calls it, but first check open PRs as well as `beta` for callers.
 - Match the naming and structure of the surrounding code.
-- Comments explain *why*, not *what*.
+- Comments explain *why*, not *what*. See [Comments and docstrings](#comments-and-docstrings).
+
+### Comments and docstrings
+
+An engineer new to LabAid should be able to tell what any file, class or function is for, and why it works the way it does, without reading its body or asking anyone.
+
+- **Every file says what it is for.** Python modules open with a docstring. TypeScript files open with a `/** */` comment naming the screen, component or helper set and its job in the lab's workflow.
+- **Every class and every module- or class-level function has a docstring** (Python) or a `/** */` comment (TypeScript, including components and hooks). Say what it is for and what a caller needs to know: the lab or business rule behind it, what it returns in the edge cases, side effects (audit rows, emails, Stripe calls), and who may call it. Router handlers' docstrings also become the API docs at `/docs`.
+- **Why-comments on anything non-obvious inside a function:** a rule that comes from how labs work, a workaround for a browser, Stripe or Render quirk, an ordering that matters, a guard whose reason isn't visible. If a reviewer would ask "why?", the answer goes in a comment.
+- **Don't restate the code.** "Clean product name for parsing." on `_clean_name` tells the reader nothing the name didn't; "Strip trademark symbols and vendor prefixes such as 'CyFlow' so the marker and fluorochrome can be read from what's left" does. Comments such as "# Remove trademark symbols" above an obvious regex add nothing either.
+- Exempt: `test_*` functions (their names describe them; test helpers and test modules still need docstrings), dunder methods, nested `Config` classes, small closures nested inside a function, and handlers inside a component (cover them with why-comments where needed).
+- **CI enforces it** on everything a PR adds or edits: `python3 scripts/check_docs.py` lists each touched file, class or function with no comment of at least three words. Untouched code isn't checked, so the backlog shrinks as code is edited; `python3 scripts/check_docs.py --all <path>` shows it for backfill. The check can't judge quality, so the design reviewer does (see the checklist below).
+- BD and Sysmex barcode parsing may gain comments, but its logic must not change without the owner's OK.
 - Don't commit generated files or local artifacts, such as test uploads in `backend/uploads/`, build output or `.env` files.
 
 ## Testing standards
@@ -58,7 +70,7 @@ Every pull request into `beta` runs `.github/workflows/ci.yml`:
 | Frontend Typecheck | npm audit and `tsc` |
 | Docker Build | the production image (root `Dockerfile`) builds |
 | Smoke Tests Typecheck | `tsc` over the Playwright smoke suite in `e2e/`, so a broken smoke test is caught before it can block a release |
-| Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, and no new ESLint errors in changed frontend files |
+| Lint and Security Scan | Ruff on the backend (`backend/ruff.toml`), Bandit high-severity findings, comments on every file, class and function the PR touches (`scripts/check_docs.py`), and no new ESLint errors in changed frontend files |
 | Secret Scan | gitleaks over the PR's commits |
 | Visual Regression | `.github/workflows/visual.yml` runs `e2e/visual/run.sh`: it starts the base branch and the PR side by side on one seeded lab (copied, so both show the same rows and timestamps) and photographs every screen for every role, plus the most used popups and dialogs open (vial cards at the grid edges, receive, new order, documents, supply detail, scan result typed like a USB scanner, the phone menu). It does this on bench desktop in Chromium (Chrome, Edge) and Safari, on iPad Safari and on iPhone Safari. Any changed pixel fails the check. The design reviewer downloads the `visual-report` artifact, looks at every expected/actual/diff, and only then adds the `visual-change-reviewed` label, which turns the check green. A new push takes the label off again, so every new version of the PR gets its own look. A run that couldn't take the base or PR screenshots can't be approved by label. Before the comparison it runs the role checks (`e2e/visual/roles.spec.ts`) on the PR build; if a role sees a button it shouldn't, the check fails and no label can approve it. It also runs the phone width check (`e2e/visual/fit.spec.ts`) on iPhone for every role and the super admin: if any screen is wider than the phone or has a box that scrolls sideways (a wide table), the check fails and no label can approve it. Wide tables become cards on phones (`.mobile-cards` plus a `data-label` on each cell). Super admin screens (Labs, All labs, Demos, Analytics, Support, Search, Users) are photographed too |
 
@@ -107,6 +119,7 @@ Reviewers work through their own list and report each finding as **blocking** or
 - [ ] The change fits existing patterns (naming, error handling, schemas, React Query keys) rather than adding a parallel way to do the same thing.
 - [ ] The scope matches the PR description, there is no unrelated change, and the PR doesn't collide with other open PRs.
 - [ ] No dead code, debug leftovers or commented-out code. Nothing deleted is still used on `beta` or in open PRs.
+- [ ] Every file, class and function the PR adds or changes says what it is for and why, in words an engineer new to LabAid would understand, and non-obvious logic inside functions has a why-comment. CI checks that the comments exist; the reviewer checks that they explain purpose, the lab rule or quirk behind the code, and edge cases, rather than restating the code. Missing or empty comments are blocking.
 - [ ] Feature gates (lab settings, roles) are applied on the server, and in the UI where relevant.
 - [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
 - [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
