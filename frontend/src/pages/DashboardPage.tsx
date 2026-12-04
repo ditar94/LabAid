@@ -1,3 +1,10 @@
+/**
+ * The screen everyone lands on after signing in. For a lab it shows the
+ * cards that need someone today (lot requests, lots waiting on QC, low
+ * stock, incoming orders, expiring lots, vials in temporary storage) and
+ * opens each card's list in place so it can be acted on without leaving.
+ * Super admins get a separate view of trials, renewals and revenue.
+ */
 import { lazy, Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -67,6 +74,7 @@ const EMPTY_LOT_AGE_MAP = new Map<string, "current" | "new">();
 const DASHBOARD_CARDS = ["requests", "pending", "low", "incoming", "expiring", "temp"] as const;
 type DashboardCard = (typeof DASHBOARD_CARDS)[number];
 
+/** Lab dashboard, or the super admin overview when no lab is being viewed. */
 export default function DashboardPage() {
   const { user, labSettings } = useAuth();
   const { labs, fluorochromes, selectedLab, setSelectedLab } = useSharedData();
