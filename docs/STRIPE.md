@@ -1,6 +1,6 @@
 # Stripe on Render
 
-> Last updated: 2026-12-02
+> Last updated: 2026-12-04
 
 ## Current State
 
@@ -91,6 +91,8 @@ Verified end to end on December 2, 2026 with Stripe test clocks (real Stripe eve
 | Enterprise upgrade | Card is charged the prorated difference at once (refused if the card declines); invoice labs get the invoice by email | Yes |
 | Monthly renewal paid or failed | Same as a card renewal, every month | Yes |
 | Monthly lab switches to yearly | Card is charged the yearly price less the unused month at once (refused if the card declines); the period restarts | Yes |
+| Free days added to a paid subscription (renewal pushed later) | `active`; the period end moves to the new renewal date. Stripe reports these days as a trial, but only signup trials are set to cancel when they end, so LabAid reads a trial that ends by invoicing as paid time (`effective_status`) | Yes |
+| Super admin suspends the lab (Labs page) | Unchanged; `suspended_by_admin` keeps it read-only whatever Stripe says, and lifting it restores only what billing allows (a cancelled lab stays read-only) | No |
 
 Invoice labs pay on Stripe's hosted invoice page by card or ACH bank debit (set per subscription, so card Checkout is unchanged). Invoices only mention paying by check when `STRIPE_CHECK_ADDRESS` is set; the `invoice.created` handler copies the current footer onto each renewal draft, so setting the address later reaches the next renewal without touching existing subscriptions.
 

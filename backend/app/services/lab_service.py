@@ -1,10 +1,10 @@
-"""Changes a lab admin makes to the lab itself, such as its name."""
+"""Changes to the lab itself: its name, and a super admin's suspension."""
 
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.models import Lab, User
+from app.models.models import BillingStatus, Lab, User
 from app.services.audit import log_audit, snapshot_lab
 
 
@@ -38,3 +38,39 @@ def rename_lab(db: Session, lab: Lab, new_name: str, actor: User) -> Lab:
         after_state=snapshot_lab(lab),
     )
     return lab
+
+
+def billing_allows_access(lab: Lab) -> bool:
+    """Whether the lab's billing alone lets it write.
+
+    Stripe keeps a past-due lab writable while it retries the payment
+    (see ``stripe_service._STATUS_MAP``). Labs billed outside Stripe lose
+    write access as soon as an admin marks them past due.
+    """
+    if lab.stripe_subscription_id:
+        return lab.billing_status != BillingStatus.CANCELLED.value
+    return lab.billing_status not in (BillingStatus.PAST_DUE.value, BillingStatus.CANCELLED.value)
+
+
+def set_admin_suspension(db: Session, lab: Lab, suspended: bool, actor: User) -> None:
+    """Suspend a lab, or lift a super admin's suspension, and audit it.
+
+    The suspension is kept apart from billing: a Stripe update can't lift
+    it, and lifting it restores only the access the lab's billing allows,
+    so it never reopens a cancelled lab without payment.
+    """
+    if lab.suspended_by_admin == suspended:
+        return
+    before = snapshot_lab(lab)
+    lab.suspended_by_admin = suspended
+    lab.is_active = not suspended and billing_allows_access(lab)
+    log_audit(
+        db,
+        lab_id=lab.id,
+        user_id=actor.id,
+        action="lab.suspended" if suspended else "lab.reactivated",
+        entity_type="lab",
+        entity_id=lab.id,
+        before_state=before,
+        after_state=snapshot_lab(lab),
+    )

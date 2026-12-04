@@ -100,16 +100,16 @@ export default function LabsPage() {
     }
   };
 
-  const handleToggleSuspend = async (labId: string) => {
+  const handleSetSuspended = async (labId: string, suspended: boolean) => {
     setSuspendLoading(true);
     try {
-      await api.patch(`/labs/${labId}/suspend`);
+      await api.patch(`/labs/${labId}/suspend`, { suspended });
       await queryClient.invalidateQueries({ queryKey: ["labs"] });
       refreshLabs();
       const lab = labs.find((l) => l.id === labId);
       addToast(
-        lab?.is_active ? `"${lab.name}" suspended` : `"${lab?.name}" reactivated`,
-        lab?.is_active ? "warning" : "success"
+        suspended ? `"${lab?.name}" suspended` : `Suspension lifted for "${lab?.name}"`,
+        suspended ? "warning" : "success"
       );
       setSuspendPrompt(null);
     } catch {
@@ -359,12 +359,12 @@ export default function LabsPage() {
           (l.billing_email && l.billing_email.toLowerCase().includes(q))
         ));
         const sections = [
-          { key: "active", title: "Active Subscribers", labs: realLabs.filter(l => l.is_active && l.billing_status === "active") },
-          { key: "invoice_pending", title: "Invoice Pending", labs: realLabs.filter(l => l.is_active && l.billing_status === "invoice_pending") },
-          { key: "trial", title: "Trial", labs: realLabs.filter(l => l.is_active && l.billing_status === "trial") },
-          { key: "past_due", title: "Past Due", labs: realLabs.filter(l => l.is_active && l.billing_status === "past_due") },
-          { key: "cancelled", title: "Cancelled", labs: realLabs.filter(l => l.is_active && l.billing_status === "cancelled") },
-          { key: "suspended", title: "Suspended", labs: realLabs.filter(l => !l.is_active) },
+          { key: "active", title: "Active Subscribers", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "active") },
+          { key: "invoice_pending", title: "Invoice Pending", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "invoice_pending") },
+          { key: "trial", title: "Trial", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "trial") },
+          { key: "past_due", title: "Past Due", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "past_due") },
+          { key: "cancelled", title: "Cancelled", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "cancelled") },
+          { key: "suspended", title: "Suspended", labs: realLabs.filter(l => l.suspended_by_admin) },
         ];
         const shownSections = sections.filter(s =>
           s.labs.length > 0 && (sectionFilter === "all" || s.key === sectionFilter));
@@ -386,15 +386,15 @@ export default function LabsPage() {
                 </td>
                 <td data-label="Status">
                   <ToggleSwitch
-                    checked={l.is_active}
+                    checked={!l.suspended_by_admin}
                     onChange={() => {
-                      if (l.is_active) {
-                        setSuspendPrompt({ id: l.id, name: l.name });
+                      if (l.suspended_by_admin) {
+                        handleSetSuspended(l.id, false);
                       } else {
-                        handleToggleSuspend(l.id);
+                        setSuspendPrompt({ id: l.id, name: l.name });
                       }
                     }}
-                    label={l.is_active ? "Active" : "Suspended"}
+                    label={l.suspended_by_admin ? "Suspended" : l.is_active ? "Active" : "Read-only"}
                   />
                 </td>
                 <td data-label="Billing">
@@ -646,13 +646,14 @@ export default function LabsPage() {
           <div className="modal-content">
             <h2>Suspend {suspendPrompt.name}?</h2>
             <p className="page-desc">
-              Users in this lab will have read-only access. No data will be deleted.
-              You can reactivate the lab at any time.
+              Users in this lab will have read-only access, even if their subscription
+              is paid. No data will be deleted. Lifting the suspension later restores
+              the access their billing allows.
             </p>
             <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
               <button
                 className="btn-danger"
-                onClick={() => handleToggleSuspend(suspendPrompt.id)}
+                onClick={() => handleSetSuspended(suspendPrompt.id, true)}
                 disabled={suspendLoading}
               >
                 {suspendLoading ? "Suspending..." : "Suspend Lab"}

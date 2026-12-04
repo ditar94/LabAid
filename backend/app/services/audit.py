@@ -406,6 +406,7 @@ def snapshot_lab(lab) -> dict:
         "id": str(lab.id),
         "name": lab.name,
         "is_active": lab.is_active,
+        "suspended_by_admin": getattr(lab, "suspended_by_admin", False),
         "billing_status": getattr(lab, "billing_status", None),
         "stripe_subscription_id": getattr(lab, "stripe_subscription_id", None),
         "trial_ends_at": str(lab.trial_ends_at) if getattr(lab, "trial_ends_at", None) else None,

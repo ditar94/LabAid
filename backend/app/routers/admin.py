@@ -547,7 +547,7 @@ def reconcile_subscriptions(
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
     from app.core.config import settings
-    from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period
+    from app.services.stripe_service import apply_subscription_status, effective_status, get_stripe_client, _get_item_period
     if not settings.STRIPE_SECRET_KEY:
         return {"error": "Stripe not configured", "fixed": 0}
 
@@ -561,16 +561,17 @@ def reconcile_subscriptions(
     for lab in labs_with_sub:
         try:
             sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
+            status = effective_status(sub)
             expected_status = {
                 "active": "active", "trialing": "trial", "past_due": "past_due",
                 "canceled": "cancelled", "unpaid": "cancelled",
                 "incomplete": "cancelled", "incomplete_expired": "cancelled",
                 "paused": "cancelled",
-            }.get(sub.status)
+            }.get(status)
 
             needs_fix = False
             # Preserve invoice_pending when Stripe says active (invoice sent, awaiting payment)
-            is_invoice_pending = lab.billing_status == "invoice_pending" and sub.status == "active"
+            is_invoice_pending = lab.billing_status == "invoice_pending" and status == "active"
             if expected_status and lab.billing_status != expected_status and not is_invoice_pending:
                 needs_fix = True
             else:
@@ -595,7 +596,7 @@ def reconcile_subscriptions(
                 if not dry_run:
                     _, reconcile_period_end = _get_item_period(sub)
                     apply_subscription_status(
-                        db, lab, sub.status, subscription_id=sub.id,
+                        db, lab, status, subscription_id=sub.id,
                         current_period_end=reconcile_period_end,
                         trial_end=sub.trial_end,
                         cancel_at_period_end=cap,
@@ -622,18 +623,19 @@ def reconcile_subscriptions(
             active_subs = [s for s in subs.data if s.status in ("active", "trialing", "past_due")]
             if active_subs:
                 sub = active_subs[0]
+                status = effective_status(sub)
                 changes.append({
                     "lab_id": str(lab.id),
                     "lab_name": lab.name,
                     "old_status": lab.billing_status,
-                    "new_status": sub.status,
+                    "new_status": status,
                     "stripe_status": sub.status,
                     "orphaned": True,
                 })
                 if not dry_run:
                     _, orphan_period_end = _get_item_period(sub)
                     apply_subscription_status(
-                        db, lab, sub.status, subscription_id=sub.id,
+                        db, lab, status, subscription_id=sub.id,
                         current_period_end=orphan_period_end,
                         trial_end=sub.trial_end,
                         cancel_at_period_end=getattr(sub, "cancel_at_period_end", False),

@@ -130,7 +130,7 @@ _STRIPE_STATUS_MAP = {
 def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
     _verify_internal_caller(request)
     from app.models.models import Lab
-    from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period
+    from app.services.stripe_service import apply_subscription_status, effective_status, get_stripe_client, _get_item_period
 
     if not settings.STRIPE_SECRET_KEY:
         return {"checked": 0, "fixed": 0, "errors": ["Stripe not configured"]}
@@ -143,7 +143,8 @@ def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
     for lab in labs:
         try:
             sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
-            expected = _STRIPE_STATUS_MAP.get(sub.status)
+            status = effective_status(sub)
+            expected = _STRIPE_STATUS_MAP.get(status)
             if not expected:
                 continue
             latest_inv = sub.latest_invoice if hasattr(sub, "latest_invoice") else None
@@ -154,15 +155,15 @@ def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
                     inv_paid = inv_obj.status == "paid"
                 except Exception:
                     pass
-            is_invoice_pending = lab.billing_status == "invoice_pending" and sub.status == "active" and not inv_paid
+            is_invoice_pending = lab.billing_status == "invoice_pending" and status == "active" and not inv_paid
             if lab.billing_status != expected and not is_invoice_pending:
                 logger.info(
                     "Reconciliation fix: lab %s (%s) local=%s stripe=%s",
-                    lab.id, lab.name, lab.billing_status, sub.status,
+                    lab.id, lab.name, lab.billing_status, status,
                 )
                 _, period_end = _get_item_period(sub)
                 apply_subscription_status(
-                    db, lab, sub.status, subscription_id=sub.id,
+                    db, lab, status, subscription_id=sub.id,
                     current_period_end=period_end,
                     trial_end=sub.trial_end,
                     cancel_at_period_end=getattr(sub, "cancel_at_period_end", False),

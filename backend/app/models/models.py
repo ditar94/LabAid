@@ -128,6 +128,9 @@ class Lab(Base):
     name = Column(String(200), nullable=False, unique=True)
     organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
+    # Set by a super admin. Keeps the lab read-only whatever its billing says,
+    # so Stripe updates can't undo the suspension.
+    suspended_by_admin = Column(Boolean, nullable=False, default=False, server_default="false")
     billing_status = Column(String(20), nullable=False, server_default="trial", default="trial")
     billing_updated_at = Column(DateTime(timezone=True), nullable=True)
     trial_ends_at = Column(DateTime(timezone=True), nullable=True)

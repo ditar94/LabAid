@@ -101,6 +101,8 @@ export interface Lab {
   name: string;
   organization_id?: string | null;
   is_active: boolean;
+  /** Set by a super admin; the lab stays read-only whatever its billing says. */
+  suspended_by_admin: boolean;
   billing_status: BillingStatus;
   billing_updated_at?: string | null;
   trial_ends_at: string | null;

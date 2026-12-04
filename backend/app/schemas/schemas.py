@@ -189,6 +189,7 @@ class Lab(BaseModel):
     name: str
     organization_id: UUID | None = None
     is_active: bool
+    suspended_by_admin: bool = False
     billing_status: str = "trial"
     billing_updated_at: datetime | None = None
     trial_ends_at: datetime | None = None
@@ -212,6 +213,10 @@ class Lab(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class LabSuspensionUpdate(BaseModel):
+    suspended: bool
 
 
 class BillingStatusUpdate(BaseModel):

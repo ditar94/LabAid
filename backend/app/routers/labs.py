@@ -234,26 +234,17 @@ def rename_lab(
 @router.patch("/{lab_id}/suspend", response_model=schemas.Lab)
 def suspend_lab(
     lab_id: UUID,
+    body: schemas.LabSuspensionUpdate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Suspend a lab (read-only whatever its billing says), or lift the suspension."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
 
-    before = snapshot_lab(lab)
-    lab.is_active = not lab.is_active
-
-    log_audit(
-        db,
-        lab_id=lab.id,
-        user_id=current_user.id,
-        action="lab.suspended" if not lab.is_active else "lab.reactivated",
-        entity_type="lab",
-        entity_id=lab.id,
-        before_state=before,
-        after_state=snapshot_lab(lab),
-    )
+    lab_service.set_admin_suspension(db, lab, body.suspended, current_user)
+    suspension_cache.pop(str(lab.id), None)
 
     # Transition all lab documents to archive (suspend) or restore (reactivate)
     if object_storage.enabled:
@@ -310,8 +301,7 @@ def update_billing_status(
         if body.billing_status == BillingStatus.CANCELLED.value:
             lab.cancellation_reason = "admin_manual"
     elif body.billing_status in (BillingStatus.ACTIVE.value, BillingStatus.TRIAL.value):
-        if not lab.is_active:
-            lab.is_active = True
+        lab.is_active = not lab.suspended_by_admin
         lab.cancellation_reason = None
 
     log_audit(
@@ -626,7 +616,7 @@ def billing_invoice(
         lab.stripe_subscription_id = subscription_id
         lab.billing_status = BillingStatus.INVOICE_PENDING.value
         lab.billing_updated_at = datetime.now(timezone.utc)
-        lab.is_active = True
+        lab.is_active = not lab.suspended_by_admin
         lab.trial_ends_at = None
         lab.cancellation_reason = None
         if body.plan_tier:
@@ -872,7 +862,7 @@ def admin_subscribe_lab(
         lab.stripe_subscription_id = subscription_id
         lab.billing_status = BillingStatus.INVOICE_PENDING.value
         lab.billing_updated_at = datetime.now(timezone.utc)
-        lab.is_active = True
+        lab.is_active = not lab.suspended_by_admin
         lab.plan_tier = body.plan_tier
         include_sso_with_enterprise(db, lab, current_user.id)
         _, period_end = _get_item_period(sub)

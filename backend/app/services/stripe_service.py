@@ -62,6 +62,34 @@ _STATUS_MAP = {
 }
 
 
+def is_paid_free_period(sub) -> bool:
+    """True when a paid subscription is in free days, rather than a signup trial.
+
+    Stripe can only move a renewal later by giving free days, which it
+    reports as a trial. LabAid's signup trials are set to cancel when they
+    end without a card; free days on a paid plan end by invoicing instead.
+    Accepts SDK objects and webhook dicts alike.
+    """
+    def field(obj, name):
+        return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+    if field(sub, "status") != "trialing":
+        return False
+    end_behavior = field(field(field(sub, "trial_settings") or {}, "end_behavior") or {}, "missing_payment_method")
+    return end_behavior == "create_invoice"
+
+
+def effective_status(sub) -> str | None:
+    """Stripe's subscription status as LabAid should read it.
+
+    Free days on a paid plan count as ``active``, so a paying lab whose
+    renewal was pushed back isn't shown, or limited, as a trial.
+    """
+    if is_paid_free_period(sub):
+        return "active"
+    return sub.get("status") if isinstance(sub, dict) else getattr(sub, "status", None)
+
+
 def _resolve_plan_tier(price_id: str | None) -> str:
     if price_id and settings.STRIPE_ENTERPRISE_PRICE_ID and price_id == settings.STRIPE_ENTERPRISE_PRICE_ID:
         return "enterprise"
@@ -361,7 +389,7 @@ def get_subscription_details(lab: Lab) -> dict | None:
         period_start, period_end = _get_item_period(sub)
         _, price_id = _get_subscription_item_and_price(sub)
         return {
-            "status": sub.status,
+            "status": effective_status(sub),
             "current_period_start": period_start,
             "current_period_end": period_end,
             "created": sub.created,
@@ -564,7 +592,7 @@ def apply_subscription_status(
 
     lab.billing_status = new_billing
     lab.billing_updated_at = datetime.now(timezone.utc)
-    lab.is_active = new_active
+    lab.is_active = new_active and not lab.suspended_by_admin
     if current_period_end:
         lab.current_period_end = datetime.fromtimestamp(current_period_end, tz=timezone.utc)
     if subscription_id:

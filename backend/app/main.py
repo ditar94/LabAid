@@ -326,6 +326,10 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
                 billing_status = lab.billing_status if lab else None
                 trial_ends_at = lab.trial_ends_at if lab else None
                 stripe_subscription_id = lab.stripe_subscription_id if lab else None
+                if lab and lab.suspended_by_admin:
+                    # The Stripe check below only covers a missed webhook; it
+                    # must never lift a super admin's suspension.
+                    stripe_subscription_id = None
             finally:
                 db.close()
             _suspension_cache[lab_id_str] = (is_active, billing_status, trial_ends_at, now, stripe_subscription_id)
