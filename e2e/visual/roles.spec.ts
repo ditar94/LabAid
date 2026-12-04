@@ -68,6 +68,10 @@ const NOTICES: [string, string, MinRole][] = [
   ["settings", "Settings are only available to lab admins.", "lab_admin"],
 ];
 
+/**
+ * Go to a screen and wait until its heading shows, so the role check runs on the finished
+ * page, not a loading one.
+ */
 async function open(page: Page, screen: string): Promise<void> {
   await page.goto(`/${screen}`);
   await page.waitForLoadState("networkidle");

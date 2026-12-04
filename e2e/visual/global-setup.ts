@@ -9,6 +9,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { ACCOUNTS, PASSWORD, authFile } from "./roles";
 
+/** Sign in as each role and save its session file before any screen is photographed. */
 export default async function globalSetup(config: FullConfig): Promise<void> {
   const baseURL = config.projects[0].use.baseURL as string;
   mkdirSync(path.dirname(authFile(ACCOUNTS[0])), { recursive: true });
