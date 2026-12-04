@@ -19,6 +19,20 @@ import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile, type Ro
 /** Waits until the page and its web fonts have settled. */
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
+  // index.html loads the Google Fonts stylesheet as media="print" and swaps it
+  // in on load. Until then no @font-face exists, so document.fonts.load()
+  // below resolves at once with nothing loaded and the shot can come out in
+  // the fallback font. Wait for the swap and for the font to actually load.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll<HTMLLinkElement>('link[href*="fonts.googleapis.com/css"]')].every(
+      (l) => l.media === "all",
+    ),
+  );
+  await page.waitForFunction(() =>
+    [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Plus Jakarta Sans" && f.status === "loaded"),
+  );
+  // Loading placeholders (dashboard counts, table skeletons) mean data is still on its way.
+  await expect(page.locator(".shimmer")).toHaveCount(0);
   await page.evaluate(async () => {
     // Browsers fetch each font weight only when text first uses it, so a
     // weight could still be arriving when the screenshot is taken and shift
