@@ -1,3 +1,8 @@
+/**
+ * Subscribe dialog: pick Standard or Enterprise, yearly or monthly, then pay by card through
+ * Stripe or ask for an invoice.
+ */
+
 import { useEffect, useState } from "react";
 import { CreditCard, FileText, ArrowLeft, Check } from "lucide-react";
 import { Modal } from "./Modal";
@@ -36,6 +41,13 @@ const PLAN_INFO: Record<PlanTier, { name: string; yearly: number; features: stri
   },
 };
 
+/**
+ * Walk an admin through choosing a plan and how to pay.
+ *
+ * Card sends them to Stripe Checkout. Invoice collects the billing address Stripe puts on the
+ * invoice. Invoice is offered only for yearly billing, and not to a lab whose last invoice
+ * went unpaid.
+ */
 export default function PaymentChoiceModal({ onClose, onSuccess, skipTierSelection }: PaymentChoiceModalProps) {
   const { user, labSettings, labName } = useAuth();
   const isTrial = labSettings?.billing_status === "trial";

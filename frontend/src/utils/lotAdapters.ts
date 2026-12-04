@@ -1,3 +1,5 @@
+/** Adapters that let search results reuse the inventory lot table and cards. */
+
 import type { Lot, LotSummary } from "../api/types";
 
 /**

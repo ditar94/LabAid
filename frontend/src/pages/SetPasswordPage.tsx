@@ -1,9 +1,15 @@
+/** Page opened from an invite or password reset email, where the user chooses a password. */
+
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { ShieldCheck, KeyRound } from "lucide-react";
 
+/**
+ * Set the password using the one-time token from the email link and sign the user in. The
+ * wording changes for a reset (`mode=reset`) versus a new invite.
+ */
 export default function SetPasswordPage() {
   const { refreshUser } = useAuth();
   const navigate = useNavigate();

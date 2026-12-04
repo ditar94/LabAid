@@ -1,3 +1,5 @@
+/** Pull-down-to-refresh on touch screens, as in native phone apps. */
+
 import { useRef, useEffect, useCallback, useState } from "react";
 
 const THRESHOLD = 80; // px of pull distance required to trigger refresh
@@ -8,6 +10,10 @@ interface UsePullToRefreshOptions {
   disabled?: boolean;
 }
 
+/**
+ * Track a downward pull from the top of the container and call `onRefresh` once it passes the
+ * threshold, exposing the pull distance so the indicator can follow the finger.
+ */
 export function usePullToRefresh({ onRefresh, disabled = false }: UsePullToRefreshOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pulling, setPulling] = useState(false);

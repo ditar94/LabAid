@@ -1,3 +1,5 @@
+/** Where a supervisor reviews a lot a tech asked to add for a reagent the lab doesn't have yet. */
+
 import { useState, useEffect } from "react";
 import api from "../api/client";
 import type { LotRequest, StorageUnit, Fluorochrome, Designation } from "../api/types";
@@ -10,6 +12,11 @@ interface Props {
   onSuccess: () => void;
 }
 
+/**
+ * Show the tech's proposed reagent and lot, prefilled and editable so the reviewer can fix a
+ * typo before approving, and approve (creating the reagent and lot) or reject with a note for
+ * the tech.
+ */
 export default function LotRequestReviewModal({ request, onClose, onSuccess }: Props) {
   const [storageUnits, setStorageUnits] = useState<StorageUnit[]>([]);
   const [fluorochromes, setFluorochromes] = useState<Fluorochrome[]>([]);

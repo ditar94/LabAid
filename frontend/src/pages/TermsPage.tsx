@@ -1,8 +1,11 @@
+/** Public Terms of Use page, reachable without signing in. */
+
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import TermsContent from "../components/TermsContent";
 
+/** Show the Terms of Use with a link back to the app or to sign-in. */
 export default function TermsPage() {
   const { user } = useAuth();
 

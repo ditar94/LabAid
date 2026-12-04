@@ -1,5 +1,8 @@
+/** Opens uploaded documents (QC certificates, order paperwork) in a new browser tab. */
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
+/** The API's base URL without a trailing slash, whether it's configured as a full URL or a path. */
 function resolveApiBase(): string {
   if (API_BASE_URL.startsWith("http://") || API_BASE_URL.startsWith("https://")) {
     return API_BASE_URL.replace(/\/$/, "");
@@ -21,10 +24,12 @@ function openInNewTab(path: string): void {
   }
 }
 
+/** Open a lot's uploaded document (such as a QC certificate) in a new tab. */
 export async function openDocumentInNewTab(documentId: string): Promise<void> {
   openInNewTab(`/documents/${encodeURIComponent(documentId)}`);
 }
 
+/** Open a document attached to an order (quote, packing slip) in a new tab. */
 export function openOrderDocumentInNewTab(documentId: string): void {
   openInNewTab(`/orders/documents/${encodeURIComponent(documentId)}`);
 }

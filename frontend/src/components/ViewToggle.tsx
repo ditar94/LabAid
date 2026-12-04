@@ -1,3 +1,8 @@
+/**
+ * Card / list switch on the Inventory and Scan / Search pages. The choice is remembered in
+ * this browser by useViewPreference.
+ */
+
 import type { ViewMode } from "../hooks/useViewPreference";
 
 interface ViewToggleProps {

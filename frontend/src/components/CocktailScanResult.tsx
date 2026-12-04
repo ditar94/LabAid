@@ -1,3 +1,8 @@
+/**
+ * What Scan / Search shows when a scanned barcode is a cocktail: the recipe, its lots and the
+ * scanned lot's status.
+ */
+
 import { useState } from "react";
 import api from "../api/client";
 import type { ScanLookupResult } from "../api/types";
@@ -13,6 +18,10 @@ interface Props {
   onError: (msg: string) => void;
 }
 
+/**
+ * Show a scanned cocktail lot (or a recipe with no lot yet) with its components and other
+ * lots, and let users who can receive mark the lot used up from here.
+ */
 export default function CocktailScanResult({ result, canReceive, loading, onLookup, onError }: Props) {
   const { addToast } = useToast();
   const [depleting, setDepleting] = useState(false);

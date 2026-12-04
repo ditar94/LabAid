@@ -51,6 +51,10 @@ export interface LotListProps {
   hideReceived?: boolean;
 }
 
+/**
+ * Show a reagent's lots as a table on desktop, active lots first, with QC, deplete, documents,
+ * archive and edit actions when the page passes their callbacks.
+ */
 export default function LotTable({
   lots,
   sealedOnly,

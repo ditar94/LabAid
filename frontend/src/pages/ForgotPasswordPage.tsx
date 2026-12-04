@@ -1,8 +1,14 @@
+/** Forgot Password page: asks for an email and sends a reset link. */
+
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import api from "../api/client";
 import { KeyRound } from "lucide-react";
 
+/**
+ * Send a password reset email. A lab that signs in only through SSO has no LabAid password, so
+ * the user is told to sign in through their identity provider instead.
+ */
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);

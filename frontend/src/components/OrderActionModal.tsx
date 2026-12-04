@@ -27,11 +27,16 @@ const ACTION_DONE: Record<OrderActionKind, string> = {
   cancel: "Order cancelled",
 };
 
+/** The server's explanation of why the change was refused, or the fallback when it sent none. */
 const errorDetail = (err: unknown, fallback: string) => {
   const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
   return typeof detail === "string" ? detail : fallback;
 };
 
+/**
+ * Confirm one status change, with an optional note (a reason for a rejection, for example)
+ * that is kept on the order's history.
+ */
 export default function OrderActionModal({ order, kind, onClose }: { order: ReagentOrder; kind: OrderActionKind; onClose: () => void }) {
   const queryClient = useQueryClient();
   const { addToast } = useToast();

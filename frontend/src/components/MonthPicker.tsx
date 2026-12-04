@@ -1,3 +1,8 @@
+/**
+ * Month and month-range picker for the Reports page, plus helpers that turn a picked range
+ * into API dates and labels.
+ */
+
 import { useEffect, useRef, useState } from "react";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -9,6 +14,10 @@ export interface DateRange {
   toMonth: number;   // 0-indexed, inclusive
 }
 
+/**
+ * Short label for a picked range: "2026" for a whole year, "Mar 2026" for one month, otherwise
+ * "Jan–Mar 2026" or "Nov 2025 – Feb 2026".
+ */
 export function dateRangeLabel(r: DateRange): string {
   if (r.fromYear === r.toYear && r.fromMonth === 0 && r.toMonth === 11) {
     return `${r.fromYear}`;
@@ -22,6 +31,10 @@ export function dateRangeLabel(r: DateRange): string {
   return `${MONTH_NAMES[r.fromMonth]} ${r.fromYear} \u2013 ${MONTH_NAMES[r.toMonth]} ${r.toYear}`;
 }
 
+/**
+ * API dates for a range: the first day of the start month, and the first day after the end
+ * month because the server treats `date_to` as exclusive.
+ */
 export function dateRangeToParams(r: DateRange): { date_from: string; date_to: string } {
   const df = `${r.fromYear}-${String(r.fromMonth + 1).padStart(2, "0")}-01`;
   // date_to is exclusive: first day of the month AFTER toMonth
@@ -31,14 +44,17 @@ export function dateRangeToParams(r: DateRange): { date_from: string; date_to: s
   return { date_from: df, date_to: dt };
 }
 
+/** Count months from year 0, so two months compare and subtract as plain numbers. */
 export function monthIndex(year: number, month: number) {
   return year * 12 + month;
 }
 
+/** Month index of a date in UTC, matching how the server dates report rows. */
 export function monthIndexFromDate(d: Date) {
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
 
+/** Turn two month indexes back into a range. */
 export function monthRangeFromIndex(fromIdx: number, toIdx: number): DateRange {
   return {
     fromYear: Math.floor(fromIdx / 12),
@@ -48,12 +64,17 @@ export function monthRangeFromIndex(fromIdx: number, toIdx: number): DateRange {
   };
 }
 
+/** "Mar 2026" for a month index. */
 export function monthLabelFromIndex(idx: number) {
   const year = Math.floor(idx / 12);
   const month = idx % 12;
   return `${MONTH_NAMES[month]} ${year}`;
 }
 
+/**
+ * Dropdown for choosing report months. Click a month for one month; shift-click another for a
+ * range; click the year for the whole year so far.
+ */
 export default function MonthPicker({
   value,
   onChange,

@@ -1,3 +1,5 @@
+/** Short pop-up messages ("Saved", "Couldn't save") shown in the corner after an action. */
+
 import { createContext, useCallback, useContext, useState } from "react";
 import { CheckCircle2, AlertTriangle, Info, XCircle, X } from "lucide-react";
 
@@ -18,6 +20,7 @@ const ToastContext = createContext<ToastContextType>({
   addToast: () => {},
 });
 
+/** `addToast(message, variant)` for showing a pop-up message from any component. */
 export function useToast() {
   return useContext(ToastContext);
 }
@@ -31,6 +34,10 @@ const ICONS: Record<ToastVariant, typeof CheckCircle2> = {
   warning: AlertTriangle,
 };
 
+/**
+ * Holds the messages on screen and removes each one after a few seconds, with a short exit
+ * animation first.
+ */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 

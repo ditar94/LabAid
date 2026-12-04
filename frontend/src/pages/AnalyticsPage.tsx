@@ -1,3 +1,8 @@
+/**
+ * Super admin Analytics page: the demo-to-customer funnel, sign-ups and conversions over time,
+ * the lead list, and revenue figures from Stripe.
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Users, UserCheck, CreditCard, TrendingUp, Calendar, ArrowRight } from "lucide-react";
@@ -36,11 +41,13 @@ interface ConversionFunnel {
   rows: FunnelRow[];
 }
 
+/** A date in the viewer's locale, or a dash when there is none. */
 function formatDate(d: string | null): string {
   if (!d) return "-";
   return new Date(d).toLocaleDateString();
 }
 
+/** Label a period key from the server: "Week 12, 2026" for weekly keys, "Mar 2026" for monthly ones. */
 function formatPeriodLabel(period: string): string {
   if (period.includes("-W")) {
     const [year, week] = period.split("-W");
@@ -51,6 +58,7 @@ function formatPeriodLabel(period: string): string {
   return date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
 }
 
+/** Badge for where a lead ended up: demo only, trial, paid, invoice pending, past due or cancelled. */
 function statusBadge(status: string | null) {
   if (!status) return <span className="badge badge-info">Demo Only</span>;
   if (status === "active") return <span className="badge badge-success">Paid</span>;
@@ -61,10 +69,18 @@ function statusBadge(status: string | null) {
   return <span className="badge">{status}</span>;
 }
 
+/**
+ * Whether a YYYY-MM period falls in the picked months; plain string comparison works because
+ * the keys sort by date.
+ */
 function monthKeyInRange(period: string, fromKey: string, toKey: string): boolean {
   return period >= fromKey && period <= toKey;
 }
 
+/**
+ * Whether a YYYY-Www period falls in the picked months, placing the week in its approximate
+ * month (about 4.35 weeks each), which is close enough for a trend chart.
+ */
 function weekKeyInRange(period: string, fromKey: string, toKey: string): boolean {
   const [yearStr, weekPart] = period.split("-W");
   const year = parseInt(yearStr);
@@ -74,6 +90,10 @@ function weekKeyInRange(period: string, fromKey: string, toKey: string): boolean
   return monthKey >= fromKey && monthKey <= toKey;
 }
 
+/**
+ * Table cell with the number and a bar sized against the column's largest value, so trends
+ * read at a glance.
+ */
 function barCell(label: string, value: number, max: number, color: string) {
   const pct = max > 0 ? (value / max) * 100 : 0;
   return (
@@ -101,6 +121,7 @@ const LEAD_STAGES = [
   { key: "cancelled", label: "Cancelled" },
 ];
 
+/** The Analytics page. Super admin only. */
 export default function AnalyticsPage() {
   const { user } = useAuth();
   const [periodView, setPeriodView] = useState<"monthly" | "weekly">("monthly");

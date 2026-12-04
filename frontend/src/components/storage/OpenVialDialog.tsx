@@ -1,3 +1,5 @@
+/** Dialog shown when a user taps a vial in a storage grid, to open it or mark it used up. */
+
 import { useState } from "react";
 import type { StorageCell } from "../../api/types";
 import type { OpenConfirm } from "../../hooks/useVialActions";
@@ -15,6 +17,14 @@ interface Props {
   confirm?: OpenConfirm | null;
 }
 
+/**
+ * Confirm opening a vial, with the checks a lab needs before a vial is used.
+ *
+ * A vial from a lot that failed QC can't be opened. A lot still awaiting QC or past expiry
+ * needs a confirmation, and opening before QC also needs a reason, since that bypasses QC and
+ * is kept in the audit log. An older lot still in stock is called out so the lab uses it
+ * first.
+ */
 export default function OpenVialDialog({
   cell,
   loading,

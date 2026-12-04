@@ -1,8 +1,11 @@
+/** Grey placeholder table shown while a list loads, so the page doesn't jump when the rows arrive. */
+
 interface Props {
   rows?: number;
   cols?: number;
 }
 
+/** Draw shimmering header and body cells in the shape of the table that is loading. */
 export default function TableSkeleton({ rows = 5, cols = 4 }: Props) {
   return (
     <div className="table-scroll">

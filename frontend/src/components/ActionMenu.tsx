@@ -1,3 +1,8 @@
+/**
+ * The "more actions" button on a row or card, opening a short menu of actions such as edit,
+ * archive or delete.
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 
@@ -12,6 +17,10 @@ interface ActionMenuProps {
   items: ActionMenuItem[];
 }
 
+/**
+ * Show the menu next to its button, flipped left or up when it would run off the screen, so it
+ * stays fully visible on phones and near the bottom of long tables.
+ */
 export default function ActionMenu({ items }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
