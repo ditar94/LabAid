@@ -1,3 +1,11 @@
+"""The Audit page's API: the lab's change history, filterable by reagent, lot, cocktail,
+record, action and date.
+
+Filters for a reagent or lot also pull in changes to its vials and documents, so one view
+tells the whole story of a lot. Sign-in events are left out unless asked for, so they don't
+bury the changes people look for.
+"""
+
 from datetime import date
 from uuid import UUID
 
@@ -125,6 +133,9 @@ def list_audit_logs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One page of the lab's audit history, newest first, with the person and the record
+    each entry refers to named.
+    """
     q = _apply_audit_filters(
         db.query(AuditLog), db, current_user,
         lab_id=lab_id, antibody_id=antibody_id, lot_id=lot_id,
@@ -173,6 +184,7 @@ def get_audit_log_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Earliest and latest entries matching the filters, to bound the Audit page's date picker."""
     q = _apply_audit_filters(
         db.query(AuditLog), db, current_user,
         lab_id=lab_id, antibody_id=antibody_id, lot_id=lot_id,

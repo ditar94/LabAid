@@ -38,6 +38,7 @@ def get_count_sheet(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_VIEW_ROLES)),
 ):
+    """The reagent count sheet as data: every lot with sealed vials on hand, for counting on screen."""
     return count_sheet(db, _lab_id(current_user))
 
 
@@ -47,6 +48,7 @@ def get_count_sheet_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_VIEW_ROLES)),
 ):
+    """The reagent count sheet as a printable PDF, for counting at the fridge with a pen."""
     lab = db.query(Lab).filter(Lab.id == _lab_id(current_user)).first()
     pdf = render_antibody_count_sheet_pdf(
         count_sheet(db, lab.id), lab.name,

@@ -1,4 +1,4 @@
-"""Super admin platform endpoints: dashboard stats, integrity checks, billing metrics and Stripe repair jobs."""
+"""Super admin tools: the platform dashboard, the demo-to-customer funnel, and one-off Stripe repair jobs."""
 
 import logging
 import os
@@ -201,6 +201,9 @@ def get_admin_dashboard(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Platform-wide numbers for the super admin home page: demo pool use, trials (active, ending
+    within a week, lapsed), subscriptions, suspended labs, renewals due and leads asking again.
+    """
     now = datetime.now(timezone.utc)
     soon_48h = now + timedelta(hours=48)
     soon_7d = now + timedelta(days=7)
@@ -380,6 +383,9 @@ def backfill_period_end(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Fill in the renewal date for paying labs saved before LabAid stored it, by reading
+    each subscription from Stripe.
+    """
     labs = db.query(Lab).filter(
         Lab.stripe_subscription_id.isnot(None),
         Lab.current_period_end.is_(None),
@@ -402,6 +408,9 @@ def get_conversion_funnel(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Each real demo lead and whether it went on to sign up and pay, matched by email.
+    Release-check leads are left out.
+    """
     results = (
         db.query(DemoLead, User, Lab)
         .outerjoin(User, func.lower(User.email) == func.lower(DemoLead.email))
@@ -479,6 +488,10 @@ def backfill_trial_subscriptions(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Give labs still on a trial without a Stripe subscription a trial subscription that
+    ends when their trial does and cancels if no card is added, so every lab is billed the
+    same way.
+    """
     from app.core.config import settings
     from app.services.stripe_service import get_stripe_client
 
@@ -548,7 +561,12 @@ def reconcile_subscriptions(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
-    """Re-sync every lab's billing status from Stripe on demand; ``dry_run`` only lists the changes."""
+    """Bring each lab's billing status back in line with Stripe, for when webhooks were
+    missed. With ``dry_run`` it only reports what would change.
+
+    Checks labs that have a subscription, then labs with a Stripe customer but no
+    subscription on file, adopting the customer's subscription if Stripe has one.
+    """
     from app.core.config import settings
     from app.services.stripe_service import apply_subscription_status, effective_status, get_stripe_client, _get_item_period
     if not settings.STRIPE_SECRET_KEY:

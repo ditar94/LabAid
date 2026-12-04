@@ -1,3 +1,12 @@
+"""Single sign-on flow: send the user to Microsoft or Google, then sign them in when the
+provider sends them back.
+
+The signed ``state`` token ties the callback to the attempt that started it, and the
+``nonce`` inside it ties the id_token to that attempt, so a captured callback URL can't be
+replayed. The provider's verified identity is matched to an existing LabAid user; SSO never
+creates accounts.
+"""
+
 import logging
 from uuid import UUID
 
@@ -34,6 +43,9 @@ _OIDC_TYPES = {AuthProviderType.OIDC_MICROSOFT, AuthProviderType.OIDC_GOOGLE}
 
 
 def _build_redirect_uri() -> str:
+    """The callback URL registered with the identity provider; it must match the app
+    registration exactly or the provider refuses the sign-in.
+    """
     return f"{settings.APP_URL.rstrip('/')}/api/auth/sso/callback"
 
 
@@ -63,6 +75,9 @@ def sso_authorize(
     lab_id: UUID | None = Query(None, description="Sign in to this lab, used by the lab switcher"),
     db: Session = Depends(get_db),
 ):
+    """Start an SSO sign-in: find the lab's provider for the email domain (or the lab chosen
+    in the lab switcher) and redirect to the provider's sign-in page. Rate-limited.
+    """
     try:
         ptype = AuthProviderType(provider_type)
     except ValueError:
@@ -123,6 +138,14 @@ async def sso_callback(
     db: Session = Depends(get_db),
 ):
     # 1. Validate state
+    """Finish an SSO sign-in and set the session cookie.
+
+    Checks the state, trades the code for tokens, verifies the id_token, then matches the
+    person: first by a linked external identity, then by email (or Microsoft's UPN, since
+    Entra may put a personal address in the email claim) within a lab that uses this
+    provider, linking the identity on first use. The user and lab must both be active. The
+    sign-in is audited like a password login. Rate-limited.
+    """
     state_payload = _verify_state(state)
     provider_id = state_payload.get("provider_id")
     nonce = state_payload.get("nonce")

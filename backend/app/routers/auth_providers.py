@@ -1,3 +1,12 @@
+"""Sign-in methods for each lab: passwords, Microsoft Entra ID and Google Workspace single
+sign-on.
+
+Lab admins configure their own lab's providers; the super admin can configure any lab's.
+Client secrets are encrypted before they are stored and are never sent back to the browser.
+The discover endpoint tells the sign-in page which methods to offer once someone types their
+email.
+"""
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -37,6 +46,9 @@ _PROVIDER_REQUIRED_CONFIG = {
 
 
 def password_enabled(db: Session, lab_id) -> bool:
+    """Whether people in this lab may sign in with a password. On unless the lab added a
+    password provider row and switched it off; users without a lab always can.
+    """
     if not lab_id:
         return True
     pw = db.query(LabAuthProvider).filter(
@@ -49,6 +61,9 @@ def password_enabled(db: Session, lab_id) -> bool:
 
 
 def _check_password_disable_safe(db: Session, lab_id: UUID) -> None:
+    """Refuse to turn passwords off unless SSO is set up and at least one lab admin has
+    already signed in with it, so the lab can't lock every admin out.
+    """
     admins = db.query(User).filter(
         User.lab_id == lab_id,
         User.role == UserRole.LAB_ADMIN,
@@ -85,6 +100,11 @@ def _check_password_disable_safe(db: Session, lab_id: UUID) -> None:
 
 
 def _validate_provider_config(provider_type: AuthProviderType, config: dict, email_domain: str | None) -> None:
+    """Refuse a provider config that can't work: missing required fields, a Microsoft tenant
+    that isn't the directory's GUID (Entra issues tokens with the GUID, and "common" would
+    admit any tenant), or Google without the email domain that limits sign-in to the lab's
+    Workspace.
+    """
     required = _PROVIDER_REQUIRED_CONFIG.get(provider_type, set())
     missing = required - set(config.keys())
     if missing:
@@ -109,6 +129,9 @@ def _validate_provider_config(provider_type: AuthProviderType, config: dict, ema
 
 
 def _store_raw_secret_if_present(config: dict, lab_id: UUID, provider_type: AuthProviderType) -> dict:
+    """Encrypt a newly entered client secret and keep only the encrypted reference in the
+    config. The masked placeholder the form sends back means "unchanged" and is ignored.
+    """
     raw = config.pop("client_secret", None)
     if raw and raw != "••••••••":
         try:
@@ -123,6 +146,7 @@ def _store_raw_secret_if_present(config: dict, lab_id: UUID, provider_type: Auth
 
 
 def _sanitize_config_for_response(config: dict) -> dict:
+    """Mask the client secret (and its encrypted form) before a provider config is returned to the browser."""
     sanitized = dict(config)
     for key in ("client_secret", "client_secret_ref"):
         if key in sanitized:
@@ -138,6 +162,7 @@ def list_providers(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
     ),
 ):
+    """The lab's sign-in providers with secrets masked. Lab admins see only their own lab."""
     if current_user.role != UserRole.SUPER_ADMIN and current_user.lab_id != lab_id:
         raise HTTPException(status_code=403, detail="Not your lab")
 
@@ -153,6 +178,9 @@ def create_provider(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)),
 ):
+    """Add a sign-in provider to a lab after checking its config; the client secret is
+    encrypted before saving.
+    """
     if current_user.role != UserRole.SUPER_ADMIN:
         if current_user.lab_id != body.lab_id:
             raise HTTPException(status_code=403, detail="Not your lab")
@@ -210,6 +238,9 @@ def update_provider(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)),
 ):
+    """Enable, disable or reconfigure a provider. Turning passwords off is only allowed when
+    an admin can already sign in with SSO.
+    """
     provider = db.query(LabAuthProvider).filter(LabAuthProvider.id == provider_id).first()
     if not provider:
         raise HTTPException(status_code=404, detail="Provider not found")
@@ -273,6 +304,13 @@ def discover_providers(
     body: DiscoverRequest,
     db: Session = Depends(get_db),
 ):
+    """Which sign-in methods to offer for an email, for the second step of sign-in.
+
+    Finds the person's lab (or, for someone without an account yet, a lab whose SSO is set
+    up for their email domain) and returns its enabled methods. SSO methods are only offered
+    when the lab has SSO switched on. Unknown emails get "password" so the response doesn't
+    reveal who has an account. Rate-limited.
+    """
     email = body.email.lower()
     domain = email.split("@")[1] if "@" in email else None
     if not domain:

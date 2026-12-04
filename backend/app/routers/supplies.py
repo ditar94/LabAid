@@ -45,6 +45,7 @@ def _lab(db: Session, user: User) -> Lab:
 
 
 def _respond(db: Session, supply) -> SupplyOut:
+    """Commit the change and return the supply with fresh stock totals."""
     db.commit()
     db.refresh(supply)
     return supply_service.to_out(db, [supply])[0]
@@ -66,6 +67,9 @@ def list_supplies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's supplies with stock on hand, low and over flags, lots on the shelf and any
+    open order; archived ones on request.
+    """
     lab = _lab(db, current_user)
     return supply_service.to_out(db, supply_service.list_supplies(db, lab.id, include_inactive))
 
@@ -76,6 +80,9 @@ def count_sheet(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Download a printable count sheet (PDF) listing every supply and location, for walking
+    the shelves during a stock count.
+    """
     lab = _lab(db, current_user)
     pdf = render_supply_count_sheet_pdf(
         supply_service.count_sheet_rows(db, lab.id), lab.name,
@@ -125,6 +132,9 @@ def record_count(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
+    """Save a stock count for several supplies at once, setting each to what was found on
+    the shelf. Requests restock orders afterwards for any that are now low.
+    """
     lab = _lab(db, current_user)
     supplies = supply_service.record_counts(db, current_user, lab.id, body.entries, body.note)
     db.commit()
@@ -140,6 +150,7 @@ def create_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_CATALOG_ROLES)),
 ):
+    """Add a supply to the lab's catalog. Supervisors and up."""
     _lab(db, current_user)
     return _respond(db, supply_service.create_supply(db, current_user, body))
 
@@ -150,6 +161,7 @@ def get_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One supply with its stock details."""
     lab = _lab(db, current_user)
     return supply_service.to_out(db, [supply_service.get_supply(db, lab.id, supply_id)])[0]
 
@@ -161,6 +173,9 @@ def list_movements(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """A supply's recent stock changes (received, used, counted, discarded), newest first,
+    for its history panel.
+    """
     lab = _lab(db, current_user)
     return supply_service.list_movements(db, supply_service.get_supply(db, lab.id, supply_id), limit)
 
@@ -172,6 +187,7 @@ def update_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_CATALOG_ROLES)),
 ):
+    """Edit a supply's details. The row is locked first so a stock change at the same moment can't be lost."""
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.update_supply(db, current_user, supply, body))
@@ -183,6 +199,7 @@ def archive_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_CATALOG_ROLES)),
 ):
+    """Archive a supply so it leaves the list but keeps its history."""
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id)
     return _respond(db, supply_service.set_active(db, current_user, supply, False))
@@ -194,6 +211,7 @@ def restore_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_CATALOG_ROLES)),
 ):
+    """Bring an archived supply back."""
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id)
     return _respond(db, supply_service.set_active(db, current_user, supply, True))
@@ -206,6 +224,7 @@ def receive_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
+    """Add stock, in boxes or in cases converted to boxes, into a lot when the supply tracks expiry."""
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     return _respond(db, supply_service.receive(db, current_user, supply, body))
@@ -219,6 +238,9 @@ def use_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
+    """Take stock off the shelf (soonest-expiring lot first), then request a restock order
+    if it fell below its reorder level.
+    """
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     supply_service.use(db, current_user, supply, body)
@@ -235,6 +257,9 @@ def discard_supply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_STOCK_ROLES)),
 ):
+    """Remove stock that was thrown out (expired or damaged), kept apart from use in the
+    history, then request a restock order if it is now low.
+    """
     lab = _lab(db, current_user)
     supply = supply_service.get_supply(db, lab.id, supply_id, for_update=True)
     supply_service.discard(db, current_user, supply, body)
