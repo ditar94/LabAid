@@ -208,8 +208,8 @@ class TestAdminSuspension:
         stripe_client = MagicMock()
         stripe_client.subscriptions.retrieve.return_value = {"items": {"data": []}}
         with patch("app.routers.labs.app_settings.STRIPE_SECRET_KEY", "sk_test"), \
-                patch("app.services.stripe_service.create_invoice_subscription", return_value="sub_new"), \
-                patch("app.services.stripe_service.get_stripe_client", return_value=stripe_client):
+                patch("app.services.billing_support_service.create_invoice_subscription", return_value="sub_new"), \
+                patch("app.services.billing_support_service.get_stripe_client", return_value=stripe_client):
             res = client.post(f"/api/labs/{lab.id}/admin-subscribe", json={"plan_tier": "standard"},
                               headers=_super(super_token))
         assert res.status_code == 200
@@ -236,3 +236,339 @@ class TestAdminSuspension:
         db.refresh(lab)
         assert lab.billing_status == "invoice_pending"
         assert lab.is_active is False
+
+
+# ── Billing panel actions ─────────────────────────────────────────────────
+
+class _Obj(dict):
+    """A Stripe-like object: attribute and item access over the same data."""
+    __getattr__ = dict.get
+
+
+def _panel_lab(db, lab, status="active"):
+    lab.stripe_customer_id = "cus_lab"
+    lab.stripe_subscription_id = "sub_lab"
+    lab.billing_status = status
+    lab.is_active = status != "cancelled"
+    db.commit()
+
+
+def _stripe_sub(status="active", cancel_at_period_end=False, period_end=None):
+    period_end = period_end or int((datetime.now(timezone.utc) + timedelta(days=100)).timestamp())
+    return _Obj(
+        id="sub_lab", status=status, cancel_at_period_end=cancel_at_period_end, collection_method="send_invoice",
+        trial_end=None, latest_invoice="in_first",
+        trial_settings=_Obj(end_behavior=_Obj(missing_payment_method="create_invoice")),
+        items=_Obj(data=[_Obj(id="si_1", price=_Obj(id="price_year"), current_period_start=1, current_period_end=period_end)]),
+    )
+
+
+def _panel_stripe(sub=None):
+    client = MagicMock()
+    client.subscriptions.retrieve.return_value = sub or _stripe_sub()
+    client.customers.retrieve.return_value = _Obj(balance=-5000)
+    client.invoices.list.return_value = _Obj(data=[])
+    client.charges.list.return_value = _Obj(data=[])
+    return client
+
+
+def _call(client, stripe_client, method, path, super_token, body=None, details=None):
+    from app.core.config import settings
+    details = details or {"status": "active", "latest_invoice_status": "paid", "current_period_end": None}
+    with patch.object(settings, "STRIPE_SECRET_KEY", "sk_test_x"), \
+            patch("app.services.billing_support_service.get_stripe_client", return_value=stripe_client), \
+            patch("app.services.billing_support_service.get_subscription_details", return_value=details):
+        return client.request(method, path, json=body, headers=_super(super_token))
+
+
+def _audit(db, lab, action):
+    return db.query(AuditLog).filter(AuditLog.lab_id == lab.id, AuditLog.action == action).all()
+
+
+class TestMarkInvoicePaid:
+    def _invoice(self, customer="cus_lab", status="open"):
+        return _Obj(id="in_1", customer=customer, status=status, number="LAB-0001", amount_remaining=240000)
+
+    def test_records_check_and_activates_lab(self, client, db, lab, admin_user, super_admin, super_token):
+        _panel_lab(db, lab, "past_due")
+        stripe_client = _panel_stripe()
+        stripe_client.invoices.retrieve.return_value = self._invoice()
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/mark-paid", super_token,
+                    {"invoice_id": "in_1", "method": "check", "reference": "Check 1042"})
+        assert res.status_code == 200, res.text
+        stripe_client.invoices.pay.assert_called_once()
+        assert stripe_client.invoices.pay.call_args.kwargs["params"] == {"paid_out_of_band": True}
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        [entry] = _audit(db, lab, "lab.invoice_marked_paid")
+        assert entry.user_id == super_admin.id
+        assert "Check 1042" in entry.note and "$2,400.00" in entry.note
+
+    def test_refuses_another_customers_invoice(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "past_due")
+        stripe_client = _panel_stripe()
+        stripe_client.invoices.retrieve.return_value = self._invoice(customer="cus_other")
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/mark-paid", super_token,
+                    {"invoice_id": "in_1", "method": "check", "reference": "1042"})
+        assert res.status_code == 409
+        stripe_client.invoices.pay.assert_not_called()
+        assert not _audit(db, lab, "lab.invoice_marked_paid")
+
+    def test_refuses_invoice_that_is_not_open(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.invoices.retrieve.return_value = self._invoice(status="paid")
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/mark-paid", super_token,
+                    {"invoice_id": "in_1", "method": "wire", "reference": "FED123"})
+        assert res.status_code == 409
+        stripe_client.invoices.pay.assert_not_called()
+
+    def test_lab_admin_is_refused(self, client, db, lab, admin_user, auth_headers):
+        res = client.post(f"/api/labs/{lab.id}/billing-support/mark-paid", headers=auth_headers,
+                          json={"invoice_id": "in_1", "method": "check", "reference": "1"})
+        assert res.status_code == 403
+
+
+class TestMoveRenewal:
+    def _path(self, lab):
+        return f"/api/labs/{lab.id}/billing-support/move-renewal"
+
+    def test_pushes_renewal_with_free_days(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        current = datetime.now(timezone.utc) + timedelta(days=100)
+        stripe_client = _panel_stripe(_stripe_sub(period_end=int(current.timestamp())))
+        new_date = current + timedelta(days=45)
+        res = _call(client, stripe_client, "POST", self._path(lab), super_token, {"renews_at": new_date.isoformat()})
+        assert res.status_code == 200, res.text
+        params = stripe_client.subscriptions.update.call_args.kwargs["params"]
+        assert params["trial_end"] == int(new_date.timestamp())
+        assert params["proration_behavior"] == "none"
+        assert params["trial_settings"] == {"end_behavior": {"missing_payment_method": "create_invoice"}}
+        [entry] = _audit(db, lab, "lab.renewal_moved")
+        assert new_date.date().isoformat() in entry.note
+
+    def test_refuses_earlier_date(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        current = datetime.now(timezone.utc) + timedelta(days=100)
+        stripe_client = _panel_stripe(_stripe_sub(period_end=int(current.timestamp())))
+        res = _call(client, stripe_client, "POST", self._path(lab), super_token,
+                    {"renews_at": (current - timedelta(days=5)).isoformat()})
+        assert res.status_code == 409
+        assert "only move a renewal later" in res.json()["detail"]
+        stripe_client.subscriptions.update.assert_not_called()
+
+    def test_refuses_more_than_a_year(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        current = datetime.now(timezone.utc) + timedelta(days=100)
+        stripe_client = _panel_stripe(_stripe_sub(period_end=int(current.timestamp())))
+        res = _call(client, stripe_client, "POST", self._path(lab), super_token,
+                    {"renews_at": (current + timedelta(days=400)).isoformat()})
+        assert res.status_code == 409
+        stripe_client.subscriptions.update.assert_not_called()
+
+    def test_refuses_unpaid_or_cancelling_labs(self, client, db, lab, admin_user, super_token):
+        later = (datetime.now(timezone.utc) + timedelta(days=200)).isoformat()
+        _panel_lab(db, lab, "past_due")
+        res = _call(client, _panel_stripe(_stripe_sub("past_due")), "POST", self._path(lab), super_token, {"renews_at": later})
+        assert res.status_code == 409
+        _panel_lab(db, lab, "active")
+        stripe_client = _panel_stripe(_stripe_sub(cancel_at_period_end=True))
+        res = _call(client, stripe_client, "POST", self._path(lab), super_token, {"renews_at": later})
+        assert res.status_code == 409
+        stripe_client.subscriptions.update.assert_not_called()
+
+
+class TestResumeAndCancel:
+    def test_undo_scheduled_cancellation(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe(_stripe_sub(cancel_at_period_end=True))
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/resume", super_token)
+        assert res.status_code == 200, res.text
+        assert stripe_client.subscriptions.update.call_args.kwargs["params"] == {"cancel_at_period_end": False}
+        assert len(_audit(db, lab, "lab.subscription_resumed")) == 1
+
+    def test_resume_refused_when_not_cancelling(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/resume", super_token)
+        assert res.status_code == 409
+        stripe_client.subscriptions.update.assert_not_called()
+
+    def test_cancel_at_period_end_or_now(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        path = f"/api/labs/{lab.id}/billing-support/cancel"
+        res = _call(client, stripe_client, "POST", path, super_token, {"at_period_end": True, "note": "Lab closing"})
+        assert res.status_code == 200, res.text
+        assert stripe_client.subscriptions.update.call_args.kwargs["params"]["cancel_at_period_end"] is True
+        stripe_client.subscriptions.cancel.assert_not_called()
+        res = _call(client, stripe_client, "POST", path, super_token, {"at_period_end": False, "note": "Chargeback"},
+                    details={"status": "canceled", "current_period_end": None})
+        assert res.status_code == 200
+        stripe_client.subscriptions.cancel.assert_called_once()
+        db.refresh(lab)
+        assert lab.billing_status == "cancelled"
+        assert lab.is_active is False
+        assert len(_audit(db, lab, "lab.subscription_cancelled_by_admin")) == 2
+
+    def test_cancel_refused_when_already_cancelled(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "cancelled")
+        stripe_client = _panel_stripe(_stripe_sub("canceled"))
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/cancel", super_token,
+                    {"at_period_end": False, "note": "x"})
+        assert res.status_code == 409
+
+
+class TestCreditAndRefund:
+    def test_credit_goes_to_customer_balance(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
+                    {"amount_cents": 20000, "note": "Outage in March"})
+        assert res.status_code == 200, res.text
+        args = stripe_client.customers.balance_transactions.create.call_args
+        assert args.args[0] == "cus_lab"
+        assert args.kwargs["params"]["amount"] == -20000
+        assert res.json()["credit_cents"] == 5000
+        assert "$200.00" in _audit(db, lab, "lab.credit_added")[0].note
+
+    def test_credit_over_limit_refused(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
+                    {"amount_cents": 1_000_001, "note": "typo"})
+        assert res.status_code == 409
+        stripe_client.customers.balance_transactions.create.assert_not_called()
+
+    def _charge(self, customer="cus_lab", refunded=0):
+        return _Obj(id="ch_1", customer=customer, amount=240000, amount_refunded=refunded, status="succeeded")
+
+    def test_partial_refund(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.charges.retrieve.return_value = self._charge(refunded=100000)
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
+                    {"charge_id": "ch_1", "amount_cents": 140000, "note": "Prorated refund"})
+        assert res.status_code == 200, res.text
+        assert stripe_client.refunds.create.call_args.kwargs["params"]["amount"] == 140000
+        assert len(_audit(db, lab, "lab.payment_refunded")) == 1
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+
+    def test_refund_more_than_left_refused(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.charges.retrieve.return_value = self._charge(refunded=100000)
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
+                    {"charge_id": "ch_1", "amount_cents": 140001, "note": "x"})
+        assert res.status_code == 409
+        stripe_client.refunds.create.assert_not_called()
+
+    def test_refund_of_another_customers_payment_refused(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.charges.retrieve.return_value = self._charge(customer="cus_other")
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
+                    {"charge_id": "ch_1", "amount_cents": 100, "note": "x"})
+        assert res.status_code == 409
+        stripe_client.refunds.create.assert_not_called()
+        assert not _audit(db, lab, "lab.payment_refunded")
+
+
+class TestRestartBilling:
+    def _restart(self, client, db, lab, super_token, stripe_client, body, details=None):
+        from app.core.config import settings
+        details = details or {"status": "active", "latest_invoice_status": "paid", "current_period_end": None}
+        with patch("app.routers.labs.app_settings.STRIPE_SECRET_KEY", "sk_test"), \
+                patch.object(settings, "STRIPE_SECRET_KEY", "sk_test_x"), \
+                patch.object(settings, "STRIPE_ENTERPRISE_PRICE_ID", "price_ent"), \
+                patch("app.services.billing_support_service.create_invoice_subscription", return_value="sub_new") as create, \
+                patch("app.services.billing_support_service.get_stripe_client", return_value=stripe_client), \
+                patch("app.services.billing_support_service.get_subscription_details", return_value=details):
+            res = client.post(f"/api/labs/{lab.id}/admin-subscribe", json=body, headers=_super(super_token))
+        return res, create
+
+    def test_paid_restart_records_check_without_emailing_invoice(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "cancelled")
+        stripe_client = _panel_stripe()
+        res, create = self._restart(client, db, lab, super_token, stripe_client,
+                                    {"plan_tier": "standard", "paid_method": "check", "paid_reference": "Check 77"})
+        assert res.status_code == 200, res.text
+        assert create.call_args.kwargs["send"] is False
+        assert stripe_client.invoices.pay.call_args.args[0] == "in_first"
+        db.refresh(lab)
+        assert lab.billing_status == "active"
+        assert lab.is_active is True
+        assert "Check 77" in _audit(db, lab, "lab.admin_subscribed")[0].note
+
+    def test_unpaid_restart_emails_invoice(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "cancelled")
+        stripe_client = _panel_stripe()
+        res, create = self._restart(client, db, lab, super_token, stripe_client, {"plan_tier": "enterprise"})
+        assert res.status_code == 200, res.text
+        assert create.call_args.kwargs["send"] is True
+        stripe_client.invoices.pay.assert_not_called()
+        db.refresh(lab)
+        assert lab.billing_status == "invoice_pending"
+        assert lab.plan_tier == "enterprise"
+
+    def test_paid_restart_needs_reference(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "cancelled")
+        res, create = self._restart(client, db, lab, super_token, _panel_stripe(),
+                                    {"plan_tier": "standard", "paid_method": "check", "paid_reference": " "})
+        assert res.status_code == 409
+        create.assert_not_called()
+
+    def test_restart_refused_for_running_lab(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "active")
+        res, create = self._restart(client, db, lab, super_token, _panel_stripe(), {"plan_tier": "standard"})
+        assert res.status_code == 409
+        create.assert_not_called()
+
+
+class TestExtendStripeTrial:
+    def _patch(self, client, lab, super_token, when):
+        with patch("app.services.stripe_service.extend_trial") as extend:
+            res = client.patch(f"/api/labs/{lab.id}/trial", json={"trial_ends_at": when.isoformat()},
+                               headers=_super(super_token))
+        return res, extend
+
+    def test_extends_running_trial_in_stripe(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "trial")
+        when = datetime.now(timezone.utc) + timedelta(days=20)
+        res, extend = self._patch(client, lab, super_token, when)
+        assert res.status_code == 200, res.text
+        assert extend.call_args.args[2] == when
+        assert len(_audit(db, lab, "lab.trial_updated")) == 1
+
+    def test_refuses_paid_lab_and_out_of_range_dates(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "active")
+        res, extend = self._patch(client, lab, super_token, datetime.now(timezone.utc) + timedelta(days=20))
+        assert res.status_code == 409
+        _panel_lab(db, lab, "trial")
+        for when in (datetime.now(timezone.utc) - timedelta(days=1), datetime.now(timezone.utc) + timedelta(days=91)):
+            res, extend = self._patch(client, lab, super_token, when)
+            assert res.status_code == 400
+            extend.assert_not_called()
+
+
+class TestOverview:
+    def test_shows_live_billing(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.invoices.list.return_value = _Obj(data=[_Obj(
+            id="in_1", number="LAB-1", status="open", created=1, due_date=2, total=240000,
+            amount_remaining=240000, hosted_invoice_url="https://invoice.stripe.com/i/x", billing_reason="subscription_cycle",
+        )])
+        res = _call(client, stripe_client, "GET", f"/api/labs/{lab.id}/billing-support", super_token)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["credit_cents"] == 5000
+        assert body["subscription"]["status"] == "active"
+        assert body["subscription"]["free_days"] is False
+        assert body["invoices"][0]["number"] == "LAB-1"
+        assert body["customer_dashboard_url"] == "https://dashboard.stripe.com/test/customers/cus_lab"
+
+    def test_lab_without_stripe_customer(self, client, db, lab, admin_user, super_token):
+        res = _call(client, _panel_stripe(), "GET", f"/api/labs/{lab.id}/billing-support", super_token)
+        assert res.status_code == 409

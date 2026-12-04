@@ -125,6 +125,46 @@ export interface Lab {
   demo_cycle_count?: number;
 }
 
+/** A lab's live Stripe billing, as the super admin billing panel shows it. Amounts are in cents, dates in Unix seconds. */
+export interface BillingSupportOverview {
+  subscription: {
+    id: string;
+    status: string | null;
+    stripe_status: string | null;
+    /** Free days given to a paid plan to push its renewal later (Stripe calls them a trial). */
+    free_days: boolean;
+    collection_method: string | null;
+    plan_tier: string;
+    billing_interval: string;
+    current_period_start: number | null;
+    current_period_end: number | null;
+    trial_end: number | null;
+    cancel_at_period_end: boolean;
+    dashboard_url: string;
+  } | null;
+  credit_cents: number;
+  customer_dashboard_url: string;
+  invoices: {
+    id: string;
+    number: string | null;
+    status: string | null;
+    created: number;
+    due_date: number | null;
+    total: number;
+    amount_remaining: number;
+    hosted_invoice_url: string | null;
+    billing_reason: string | null;
+  }[];
+  payments: {
+    id: string;
+    created: number;
+    amount: number;
+    amount_refunded: number;
+    status: string;
+    description: string | null;
+  }[];
+}
+
 // ── Demo Environment ─────────────────────────────────────────────────────
 
 export interface TryDemoResponse {

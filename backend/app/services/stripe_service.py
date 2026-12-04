@@ -205,13 +205,15 @@ def invoice_footer() -> str:
     return footer
 
 
-def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> None:
+def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id, send: bool = True) -> None:
     """Add the payment footer to a draft invoice, then finalize and email it.
 
     Stripe leaves invoice-billed subscription invoices as drafts for about an
     hour. Finalizing right away means the customer gets the invoice
     immediately. Each step is best-effort, because the subscription already
-    exists and an admin can resend from the Stripe dashboard.
+    exists and an admin can resend from the Stripe dashboard. ``send=False``
+    finalizes without emailing, for an invoice a super admin is about to
+    record as already paid.
     """
     if not latest_invoice:
         return
@@ -229,6 +231,8 @@ def _finalize_latest_invoice(client: StripeClient, latest_invoice, lab_id) -> No
         client.invoices.finalize_invoice(invoice_id)
     except Exception:
         logger.warning("Could not auto-finalize invoice %s for lab %s", invoice_id, lab_id)
+        return
+    if not send:
         return
     try:
         client.invoices.send_invoice(invoice_id)
@@ -327,8 +331,11 @@ def create_portal_session(lab: Lab, return_url: str) -> str:
     return session.url
 
 
-def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = None) -> str:
-    """Start an invoice-billed subscription (30 days to pay) and send the first invoice."""
+def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = None, send: bool = True) -> str:
+    """Start an invoice-billed subscription (30 days to pay) and send the first invoice.
+
+    ``send=False`` finalizes the first invoice without emailing it.
+    """
     client = get_stripe_client()
     customer_id = get_or_create_customer(db, lab)
     if lab.stripe_subscription_id and lab.billing_status not in (BillingStatus.CANCELLED.value,):
@@ -351,7 +358,7 @@ def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = No
         options={"idempotency_key": f"invsub_{lab.id}_{int(time.time() // 300)}"},
     )
 
-    _finalize_latest_invoice(client, subscription.latest_invoice, lab.id)
+    _finalize_latest_invoice(client, subscription.latest_invoice, lab.id, send=send)
 
     return subscription.id
 

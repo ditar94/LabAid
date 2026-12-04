@@ -1301,17 +1301,81 @@ class SwitchPaymentMethodRequest(BaseModel):
 
 
 class AdminSubscribeRequest(BaseModel):
-    plan_tier: str = "standard"
+    plan_tier: Literal["standard", "enterprise"] = "standard"
+    # Set when the lab already paid by check or wire: the first invoice is
+    # recorded as paid instead of emailed.
+    paid_method: Literal["check", "wire", "other"] | None = None
+    paid_reference: str | None = Field(None, max_length=100)
 
 
-class SubscriptionDetails(BaseModel):
-    status: str
+class SupportMarkPaid(BaseModel):
+    invoice_id: str = Field(..., pattern=r"^in_[A-Za-z0-9]+$")
+    method: Literal["check", "wire", "other"]
+    reference: str = Field(..., min_length=1, max_length=100)
+
+
+class SupportMoveRenewal(BaseModel):
+    renews_at: datetime
+
+
+class SupportCancel(BaseModel):
+    at_period_end: bool
+    note: str = Field(..., min_length=1, max_length=300)
+
+
+class SupportCredit(BaseModel):
+    amount_cents: int = Field(..., gt=0)
+    note: str = Field(..., min_length=1, max_length=300)
+
+
+class SupportRefund(BaseModel):
+    charge_id: str = Field(..., pattern=r"^(ch|py)_[A-Za-z0-9]+$")
+    amount_cents: int = Field(..., gt=0)
+    note: str = Field(..., min_length=1, max_length=300)
+
+
+class SupportSubscription(BaseModel):
+    id: str
+    status: str | None = None
+    stripe_status: str | None = None
+    free_days: bool = False
+    collection_method: str | None = None
+    plan_tier: str
+    billing_interval: str
     current_period_start: int | None = None
     current_period_end: int | None = None
-    created: int | None = None
-    collection_method: str | None = None
+    trial_end: int | None = None
     cancel_at_period_end: bool = False
-    latest_invoice_status: str | None = None
+    dashboard_url: str
+
+
+class SupportInvoice(BaseModel):
+    id: str
+    number: str | None = None
+    status: str | None = None
+    created: int
+    due_date: int | None = None
+    total: int
+    amount_remaining: int
+    hosted_invoice_url: str | None = None
+    billing_reason: str | None = None
+
+
+class SupportPayment(BaseModel):
+    id: str
+    created: int
+    amount: int
+    amount_refunded: int
+    status: str
+    description: str | None = None
+
+
+class BillingSupportOverview(BaseModel):
+    subscription: SupportSubscription | None = None
+    credit_cents: int
+    customer_dashboard_url: str
+    invoices: list[SupportInvoice]
+    payments: list[SupportPayment]
 
 
 # ── Demo Environment ──────────────────────────────────────────────────────
