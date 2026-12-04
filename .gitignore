@@ -15,3 +15,4 @@ visual-results/
 visual-report/
 visual-baseline/
 .visual-auth/
+.DS_Store

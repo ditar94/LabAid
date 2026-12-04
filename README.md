@@ -169,7 +169,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 
 ### AUTH Overhaul — Pluggable Enterprise Authentication
 
-> Full plan in [docs/AUTH_OVERHAUL.md](docs/AUTH_OVERHAUL.md). Adds per-lab SSO (Microsoft Entra ID, Google Workspace, future SAML) while keeping all authorization internal.
+> Full plan in [docs/archive/AUTH_OVERHAUL.md](docs/archive/AUTH_OVERHAUL.md). Adds per-lab SSO (Microsoft Entra ID, Google Workspace, future SAML) while keeping all authorization internal.
 
 - [x] Phase 1 — Auth Provider Infrastructure (DB tables, provider management API, admin UI, self-service config)
 - [x] Phase 2 — OIDC Integration (Microsoft + Google SSO login flow, id_token validation, identity matching)
