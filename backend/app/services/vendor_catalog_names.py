@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Canonical Vendor Name Catalog
 
@@ -11,6 +9,8 @@ Usage:
     canonical = normalize_vendor("Becton Dickinson & Company")  # Returns "BD"
     suggestion = get_vendor_suggestion("Becton Dickenson")  # Returns "BD" (fuzzy match)
 """
+
+from __future__ import annotations
 
 import re
 from difflib import get_close_matches

@@ -240,6 +240,9 @@ def _columns(model) -> list[tuple[str, str | None]]:
 
 
 def _header(columns: list[tuple[str, str | None]], names: _Names) -> list[str]:
+    """CSV header for a table: each column, plus a readable "(name)" column after every id
+    that points at a named row, so the export makes sense without joining tables by hand.
+    """
     header = []
     for name, target in columns:
         header.append(name)
@@ -249,6 +252,9 @@ def _header(columns: list[tuple[str, str | None]], names: _Names) -> list[str]:
 
 
 def _row(obj, columns: list[tuple[str, str | None]], names: _Names, extra: list | None = None) -> list:
+    """One CSV row for a database row, with the readable name after each id column and every
+    cell made safe against spreadsheet formulas.
+    """
     row = []
     for name, target in columns:
         value = getattr(obj, name)
@@ -260,6 +266,7 @@ def _row(obj, columns: list[tuple[str, str | None]], names: _Names, extra: list 
 
 
 def _write_csv(zf: zipfile.ZipFile, filename: str, header: list[str], rows) -> int:
+    """Write one table into the export zip and return how many rows it held, for the export's summary."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(header)
@@ -273,6 +280,10 @@ def _write_csv(zf: zipfile.ZipFile, filename: str, header: list[str], rows) -> i
 
 
 def _query(db: Session, lab_id: UUID, table: _Table):
+    """All of a table's rows for this lab, oldest first. Tables without their own lab_id
+    (such as vials of a lot) are reached through their parent, so nothing from another lab
+    can leak in.
+    """
     if table.parent is None:
         q = db.query(table.model).filter(table.model.lab_id == lab_id)
     else:

@@ -32,6 +32,9 @@ _ALLOWED_ORIGINS: set[str] | None = None
 
 
 def _get_allowed_origins() -> set[str]:
+    """Our own site origins from CORS_ORIGINS, read once; Checkout and portal return URLs
+    must use one of them.
+    """
     global _ALLOWED_ORIGINS
     if _ALLOWED_ORIGINS is None:
         _ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in (settings.CORS_ORIGINS or "").split(",") if o.strip()}
@@ -63,6 +66,7 @@ _STATUS_MAP = {
 
 
 def _resolve_plan_tier(price_id: str | None) -> str:
+    """Which LabAid plan a Stripe price is: "enterprise" for the Enterprise price, otherwise "standard"."""
     if price_id and settings.STRIPE_ENTERPRISE_PRICE_ID and price_id == settings.STRIPE_ENTERPRISE_PRICE_ID:
         return "enterprise"
     return "standard"
@@ -119,6 +123,9 @@ def _get_subscription_item_and_price(sub) -> tuple[str | None, str | None]:
 
 
 def get_stripe_client() -> StripeClient:
+    """The shared Stripe client, pinned to the API version the code is written against
+    (2026-02-25.clover), so an account-level upgrade can't change response shapes under us.
+    """
     global _client
     if not settings.STRIPE_SECRET_KEY:
         raise RuntimeError("STRIPE_SECRET_KEY is not configured")
