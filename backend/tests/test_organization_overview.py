@@ -26,10 +26,12 @@ from app.models.models import (
 
 
 def _bearer(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     return {"Authorization": f"Bearer {create_access_token({'sub': str(user.id), 'lab_id': str(user.lab_id), 'role': user.role.value})}"}
 
 
 def _lab(db, name, org=None, **settings):
+    """Add a lab, in an organization if given, with the given settings."""
     lab = Lab(id=uuid.uuid4(), name=name, is_active=True, settings=settings,
               organization_id=org.id if org else None)
     db.add(lab)
@@ -37,6 +39,7 @@ def _lab(db, name, org=None, **settings):
 
 
 def _seat(db, home, lab, role):
+    """Give a person a seat in another lab with the given role, linked to their home account."""
     seat = User(id=uuid.uuid4(), lab_id=lab.id, primary_user_id=home.id, email=home.email,
                 full_name=home.full_name, hashed_password=hash_password("x"), role=role,
                 is_active=True, must_change_password=False)
@@ -90,6 +93,7 @@ def network(db, lab, admin_user):
 
 
 def _rows(client, headers):
+    """The overview rows for the caller, keyed by lab name."""
     res = client.get("/api/organizations/overview", headers=headers)
     assert res.status_code == 200, res.text
     return {row["lab_name"]: row for row in res.json()}

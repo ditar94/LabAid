@@ -89,6 +89,7 @@ def _normalize_content_type(file_name: str | None, raw_content_type: str | None)
 
 
 def _snapshot_document(doc: LotDocument) -> dict:
+    """The document fields kept in audit rows."""
     return {
         "id": str(doc.id),
         "lot_id": str(doc.lot_id),
@@ -212,6 +213,7 @@ def get_lot_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """List a lot's documents that haven't been deleted, for anyone in the lab."""
     q = db.query(LotDocument).filter(
         LotDocument.lot_id == lot_id,
         LotDocument.is_deleted == False,  # noqa: E712
@@ -279,6 +281,9 @@ def update_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Change a document's description or whether it is the lot's QC document (supervisors
+    and admins). Audited with a note saying what changed.
+    """
     q = db.query(LotDocument).filter(
         LotDocument.id == document_id,
         LotDocument.is_deleted == False,  # noqa: E712

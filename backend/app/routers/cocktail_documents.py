@@ -1,3 +1,11 @@
+"""Cocktail lot documents: upload, list, download, edit, soft delete and restore, mirroring
+lot documents.
+
+Each document records the lot's renewal number when it was uploaded. When a lab requires a
+QC document before approval, only one from the current renewal period counts, so a renewed
+cocktail needs fresh QC evidence.
+"""
+
 import hashlib
 import io
 import logging
@@ -32,6 +40,7 @@ router = APIRouter(prefix="/api/cocktail-documents", tags=["cocktail-documents"]
 
 
 def _snapshot_document(doc: CocktailLotDocument) -> dict:
+    """The document fields kept in audit rows."""
     return {
         "id": str(doc.id),
         "cocktail_lot_id": str(doc.cocktail_lot_id),
@@ -53,6 +62,10 @@ def upload_cocktail_lot_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Upload a document to a cocktail lot in the caller's lab (supervisors and admins). The
+    file type and size are checked, a SHA-256 checksum is stored for the integrity check,
+    and the upload is audited.
+    """
     ext = os.path.splitext(file.filename or "")[1].lower()
     mime_ok = not file.content_type or file.content_type in ALLOWED_MIME_TYPES
     ext_ok = ext in ALLOWED_EXTENSIONS
@@ -151,6 +164,7 @@ def get_cocktail_lot_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """List a cocktail lot's documents that haven't been deleted, for anyone in the lab."""
     q = db.query(CocktailLotDocument).filter(
         CocktailLotDocument.cocktail_lot_id == cocktail_lot_id,
         CocktailLotDocument.is_deleted == False,  # noqa: E712
@@ -166,6 +180,9 @@ def get_cocktail_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Download a document. From object storage the caller is redirected to a five-minute
+    signed link; local files are served directly.
+    """
     q = db.query(CocktailLotDocument).filter(
         CocktailLotDocument.id == document_id,
         CocktailLotDocument.is_deleted == False,  # noqa: E712
@@ -205,6 +222,9 @@ def update_cocktail_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Change a document's description or whether it is the QC document (supervisors and
+    admins). Audited with a note saying what changed.
+    """
     q = db.query(CocktailLotDocument).filter(
         CocktailLotDocument.id == document_id,
         CocktailLotDocument.is_deleted == False,  # noqa: E712
@@ -263,6 +283,9 @@ def delete_cocktail_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Flag a document as deleted (supervisors and admins). The file is kept so it can be
+    restored, and the deletion is audited.
+    """
     q = db.query(CocktailLotDocument).filter(
         CocktailLotDocument.id == document_id,
         CocktailLotDocument.is_deleted == False,  # noqa: E712
@@ -300,6 +323,7 @@ def restore_cocktail_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)),
 ):
+    """Bring back a deleted document (lab admins and super admin only)."""
     q = db.query(CocktailLotDocument).filter(
         CocktailLotDocument.id == document_id,
         CocktailLotDocument.is_deleted == True,  # noqa: E712
