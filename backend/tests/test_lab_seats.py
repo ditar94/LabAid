@@ -25,6 +25,7 @@ from tests.test_tenant_isolation import CROSS_LAB_REQUESTS, _fill, other_lab  # 
 
 
 def _bearer(user):
+    """Bearer headers for a user or seat, minted directly so tests skip the rate-limited login."""
     return {"Authorization": f"Bearer {create_access_token({'sub': str(user.id), 'lab_id': str(user.lab_id), 'role': user.role.value})}"}
 
 
@@ -58,10 +59,12 @@ def seat(client, db, org, admin_user):
 
 
 def _login(client, email, password):
+    """Sign in through the API."""
     return client.post("/api/auth/login", json={"email": email, "password": password})
 
 
 def _switch(client, headers, lab_id):
+    """Switch the session to another lab through the API."""
     return client.post("/api/auth/switch-lab", headers=headers, json={"lab_id": str(lab_id)})
 
 
@@ -272,6 +275,7 @@ def test_login_skips_seats_that_share_the_email(client, db, lab, admin_user, sea
 
 @pytest.fixture()
 def home_records(db, lab):
+    """A reagent in the person's home lab, which their seat in a sister lab must not see."""
     antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD19", fluorochrome="APC")
     db.add(antibody)
     db.commit()

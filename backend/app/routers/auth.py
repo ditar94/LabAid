@@ -1,3 +1,12 @@
+"""Sign-in and accounts: password sign-in, the signed-in user, switching labs, self-service
+sign-up, first-run setup, invites and password resets, user management, and super admin
+support access.
+
+Sessions are JWTs in an httpOnly cookie. Setting a user's `sessions_revoked_at` ends every
+session issued before it, which is how a password change or reset signs the person out
+elsewhere.
+"""
+
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -205,6 +214,13 @@ def _audit_account_event(
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
+    """Sign in with email and password (5 tries a minute per IP).
+
+    Five wrong passwords lock the account for 15 minutes, and every failure and lockout is
+    audited. Unknown emails get the same answer as a wrong password, so the form can't be
+    used to find accounts. A lab that has turned password sign-in off refuses it here, and
+    an expired demo lab's user is deactivated instead of signed in.
+    """
     user = lab_seat_service.find_login_user(db, body.email)
     if user and not user.is_active:
         user = None
@@ -314,6 +330,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)):
+    """The signed-in user, as the app loads it on start."""
     return current_user
 
 
@@ -395,6 +412,13 @@ def create_user(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
     ),
 ):
+    """Add a person to a lab (lab admins for their own lab, the super admin for any lab).
+
+    Nobody can create a role above their own. If the email already has an account in a lab
+    of the same organization, the person gets a seat in this lab instead of a second
+    account. Otherwise they are emailed a 24-hour invite to set a password, except in
+    SSO-only labs, where they just sign in through the lab's identity provider.
+    """
     _check_demo(db, current_user.lab_id)
 
     # Scope check: can't create users above your own role level
@@ -506,6 +530,7 @@ def list_users(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """The users of the caller's lab (supervisors and admins). The super admin must name a lab."""
     if current_user.role == UserRole.SUPER_ADMIN:
         if not lab_id:
             raise HTTPException(status_code=400, detail="Super admin must specify lab_id")
@@ -521,6 +546,13 @@ def reset_password(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
     ),
 ):
+    """Send a user a password reset link (lab admins and super admin), only for someone
+    below the caller's role.
+
+    The old password stops working at once and their sessions end. People with a seat from a
+    sister lab are reset by their home lab, and SSO-only labs have no passwords to reset.
+    The emailed link is never returned in the response.
+    """
     _check_demo(db, current_user.lab_id)
 
     q = db.query(User).filter(User.id == user_id)
@@ -584,6 +616,9 @@ def accept_invite(
     body: AcceptInviteRequest,
     db: Session = Depends(get_db),
 ):
+    """Set a password from an invite or reset link (5 tries a minute per IP), then sign the
+    person in. The token works once and for 24 hours, and older sessions end.
+    """
     _validate_password(body.password)
 
     user = db.query(User).filter(
@@ -633,6 +668,13 @@ def signup(
     body: SignupRequest,
     db: Session = Depends(get_db),
 ):
+    """Create a new lab on a 7-day trial with the person as its lab admin, then sign them in
+    (3 a minute per IP).
+
+    Email and lab name must be unused. The lab gets its temporary storage box and password
+    sign-in. The Stripe trial subscription and the welcome email are attempted after the lab
+    is saved, and a failure in either doesn't undo sign-up.
+    """
     _validate_password(body.password)
 
     full_name = body.full_name.strip()
@@ -714,6 +756,10 @@ def update_user_role(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
     ),
 ):
+    """Change a user's role (lab admins and super admin). Nobody can change their own role,
+    touch someone above them, or assign a role above their own, and a lab always keeps at
+    least one active lab admin. A lab admin who loses that role is emailed.
+    """
     _check_demo(db, current_user.lab_id)
 
     q = db.query(User).filter(User.id == user_id)
@@ -775,6 +821,13 @@ def update_user(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN)
     ),
 ):
+    """Change a user's email or deactivate or reactivate them (lab admins and super admin).
+
+    The same rank rules as role changes apply, and an admin can't change a peer admin's
+    email. A lab always keeps an active lab admin. Email changes on a home account carry
+    over to its sister-lab seats; a seat's email is managed in its home lab. A deactivated
+    lab admin is emailed.
+    """
     _check_demo(db, current_user.lab_id)
 
     q = db.query(User).filter(User.id == user_id)
@@ -856,6 +909,10 @@ def change_password(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Change the signed-in person's password and end their other sessions. The current
+    password is needed unless they must replace a temporary one. A sister-lab seat changes
+    the password of the home account it signs in with.
+    """
     _check_demo(db, current_user.lab_id)
 
     # The password lives on the home row, even when signed in to another lab.
