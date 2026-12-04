@@ -1,3 +1,8 @@
+/**
+ * The app's dialog shell. Every popup uses it so they all lock page scrolling, keep keyboard
+ * focus inside, close on Escape and return focus to where the user was.
+ */
+
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useCallback, type ReactNode } from "react";
 

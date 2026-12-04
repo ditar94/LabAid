@@ -1,3 +1,5 @@
+/** Shared stock display for reagent and supply cards, so stock and its status read the same everywhere. */
+
 import { STOCK_STATUS_BADGE, STOCK_STATUS_LABEL, pluralize, stockLevelsText, stockStatus } from "../utils/stock";
 
 interface StockSummaryProps {

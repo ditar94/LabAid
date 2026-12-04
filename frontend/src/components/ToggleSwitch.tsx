@@ -1,3 +1,5 @@
+/** On/off switch for settings, announced to screen readers as a switch. */
+
 interface ToggleSwitchProps {
   checked: boolean;
   onChange: () => void;
@@ -5,6 +7,7 @@ interface ToggleSwitchProps {
   label?: string;
 }
 
+/** Show the switch with an optional label beside it. The parent owns the value and flips it in `onChange`. */
 export default function ToggleSwitch({ checked, onChange, disabled, label }: ToggleSwitchProps) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>

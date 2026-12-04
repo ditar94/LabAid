@@ -1,8 +1,14 @@
+/**
+ * One-time setup for a new LabAid installation: creates the platform super admin. The server
+ * refuses it once a super admin exists.
+ */
+
 import { useState, type FormEvent } from "react";
 import api from "../api/client";
 import { useNavigate } from "react-router-dom";
 import { FlaskConical, ArrowRight, CheckCircle2 } from "lucide-react";
 
+/** Collect the super admin's name, email and password, create the account, then go to sign-in. */
 export default function SetupPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState<1 | 2>(1);

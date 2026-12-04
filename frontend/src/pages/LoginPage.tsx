@@ -1,9 +1,14 @@
+/**
+ * Two-step sign-in: the email comes first so the server can say which
+ * methods that person's lab allows (password, Microsoft or Google SSO),
+ * then the matching second step is shown.
+ */
 import { useState, lazy, Suspense, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Navigate, useNavigate, Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { version } from "../../package.json";
-import { preloadAppChunks } from "../App";
+import { preloadAppChunks } from "../utils/preload";
 import api from "../api/client";
 
 const TermsModal = lazy(() => import("../components/TermsModal"));
@@ -14,6 +19,10 @@ const SSO_LABELS: Record<string, string> = {
   oidc_google: "Sign in with Google",
 };
 
+/**
+ * Ask for the email, look up how that person's lab signs in, then show a password field, SSO
+ * buttons or both.
+ */
 export default function LoginPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();

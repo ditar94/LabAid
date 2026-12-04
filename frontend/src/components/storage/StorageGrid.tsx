@@ -1,3 +1,8 @@
+/**
+ * The grid of cells for one storage unit, each showing its vial colored by fluorochrome, with
+ * highlighting, selection and per-cell actions.
+ */
+
 import { Fragment, useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
@@ -42,6 +47,10 @@ interface Props {
   collapsible?: boolean;
 }
 
+/**
+ * A fluorochrome's hex color at the given opacity, for tinting a cell; empty when the color
+ * can't be read.
+ */
 function hexToRgba(hex: string, opacity: number): string {
   const h = hex.replace("#", "");
   const r = parseInt(h.substring(0, 2), 16);
@@ -83,6 +92,11 @@ function placePopout(
   return { left: clamp(cell.left, VIEWPORT_MARGIN, maxLeft), top: clamp(top, VIEWPORT_MARGIN, maxTop) };
 }
 
+/**
+ * Draw a storage unit's grid. Highlights the vials a scan found and the suggested next cell,
+ * supports single and multi-select (for moving), and opens a popout with actions for the
+ * clicked vial.
+ */
 export default function StorageGrid({
   rows,
   cols,

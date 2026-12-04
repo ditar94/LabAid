@@ -15,6 +15,7 @@ import EmptyState from "../components/EmptyState";
 import TableSkeleton from "../components/TableSkeleton";
 import { errorDetail } from "../utils/supplies";
 
+/** Show an amount as US dollars with cents. */
 const money = (amount: string | number) =>
   Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -28,6 +29,10 @@ const COUNT_COLUMNS: { key: keyof LabOverviewRow; label: string; warn: boolean; 
   { key: "open_orders", label: "Open orders", warn: false, target: "/orders" },
 ];
 
+/**
+ * Show one row per lab with its counts and spend. Clicking a count switches to that lab and
+ * opens the list behind the number.
+ */
 export default function OrganizationPage() {
   const { switchLab } = useAuth();
   const { addToast } = useToast();

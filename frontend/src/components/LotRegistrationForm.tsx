@@ -84,6 +84,10 @@ interface LotRegistrationFormProps {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Lot fields (lot number, expiry, quantity, storage, vendor barcode), warning at the bench
+ * when a lot arrives expired or close to expiry.
+ */
 export default function LotRegistrationForm({
   values,
   onChange,

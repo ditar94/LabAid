@@ -1,7 +1,10 @@
+/** Page shown for an address that matches no screen. */
+
 import { Link } from "react-router-dom";
 import { FileQuestion } from "lucide-react";
 import EmptyState from "../components/EmptyState";
 
+/** Say the page doesn't exist and offer a way back to the dashboard. */
 export default function NotFoundPage() {
   return (
     <div className="login-container" style={{ minHeight: "100dvh" }}>

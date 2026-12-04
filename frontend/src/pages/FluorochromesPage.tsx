@@ -1,3 +1,5 @@
+/** Fluorochromes page: the lab's list of fluorochromes and the colour each one shows as across the app. */
+
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -10,6 +12,7 @@ import { useToast } from "../context/ToastContext";
 
 const DEFAULT_FLUORO_COLOR = "#9ca3af";
 
+/** List the lab's fluorochromes and let supervisors and admins add one or change its colour. */
 export default function FluorochromesPage() {
   const { user } = useAuth();
   const { labs, selectedLab, setSelectedLab, refreshFluorochromes } = useSharedData();
