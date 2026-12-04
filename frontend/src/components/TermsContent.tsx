@@ -1,3 +1,9 @@
+/**
+ * Text of LabAid's Terms of Use, shared by the public Terms page and the sign-up dialog so
+ * both always show the same wording.
+ */
+
+/** The terms' sections, without a page or dialog around them. */
 export default function TermsContent() {
   return (
     <>

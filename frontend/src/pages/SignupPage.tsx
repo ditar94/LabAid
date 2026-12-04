@@ -1,3 +1,5 @@
+/** Public sign-up page where a new lab starts its free trial. */
+
 import { useState, type FormEvent } from "react";
 import { useNavigate, Navigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -5,6 +7,10 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import api from "../api/client";
 import { preloadAppChunks } from "../App";
 
+/**
+ * Two steps: the person's name, email and lab name, then a password. Creates the lab and its
+ * admin account and signs them in.
+ */
 export default function SignupPage() {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();

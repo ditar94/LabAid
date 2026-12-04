@@ -1,3 +1,8 @@
+/**
+ * Audit Log page: the lab's change history, filterable by reagent or cocktail, lot, action and
+ * date, with CSV export. Labs use it during inspections and to answer "who changed this?"
+ */
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import api from "../api/client";
@@ -83,10 +88,13 @@ interface RangeNotice {
   latestLabel: string;
 }
 
-// Spreadsheet apps run a cell as a formula when its first non-blank character
-// is = + - @, or when it starts with a tab or CR. Prefix a quote so
-// user-entered text is shown as-is. Same rule as safe_csv_cell in
-// backend/app/services/csv_renderer.py; keep the two in sync.
+/**
+ * Stop user text from running as a spreadsheet formula when the CSV is opened.
+ *
+ * Spreadsheet apps run a cell as a formula when its first non-blank character is = + - @, or
+ * when it starts with a tab or CR. Prefix a quote so user-entered text is shown as-is. Same
+ * rule as safe_csv_cell in backend/app/services/csv_renderer.py; keep the two in sync.
+ */
 function neutralizeFormula(value: string): string {
   const risky = /^[\t\r]/.test(value) || /^[=+\-@]/.test(value.trimStart());
   if (risky && Number.isNaN(Number(value))) {
@@ -95,6 +103,10 @@ function neutralizeFormula(value: string): string {
   return value;
 }
 
+/**
+ * Make a value safe for one CSV cell: neutralize formulas, then quote it if it holds commas,
+ * quotes or line breaks.
+ */
 function csvEscape(raw: string): string {
   const value = neutralizeFormula(raw);
   if (/[,"\n\r]/.test(value)) {
@@ -103,6 +115,7 @@ function csvEscape(raw: string): string {
   return value;
 }
 
+/** Download the entries currently shown as a CSV file. */
 function exportAuditCsv(logs: AuditLogEntry[]) {
   const headers = ["Timestamp", "User", "Action", "Entity Type", "Entity", "Note", "Support Action"];
   const rows = logs.map((log) => [
@@ -126,6 +139,7 @@ function exportAuditCsv(logs: AuditLogEntry[]) {
 
 const PAGE_SIZE = 100;
 
+/** The Audit Log page. */
 export default function AuditPage() {
   const { user } = useAuth();
   const { labs } = useSharedData();

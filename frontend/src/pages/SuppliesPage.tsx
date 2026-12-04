@@ -1,3 +1,5 @@
+/** Supplies page: general lab supplies (gloves, tips, tubes) with stock levels, as opposed to reagents. */
+
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +30,10 @@ function distinctSorted(values: (string | null)[]): string[] {
   return [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * List supplies with search and filters (category, low, overstocked, archived), record using
+ * one, add stock, reorder, and import or export the list as a spreadsheet.
+ */
 export default function SuppliesPage() {
   const { user, labSettings } = useAuth();
   const { selectedLab } = useSharedData();

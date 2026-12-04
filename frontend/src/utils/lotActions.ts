@@ -1,3 +1,8 @@
+/**
+ * Shared rules for lots on inventory screens: which count as usable stock, which are inactive,
+ * and which actions each role sees in a lot's menu.
+ */
+
 import type { Lot } from "../api/types";
 import type { ActionMenuItem } from "../components/ActionMenu";
 
@@ -10,6 +15,10 @@ export function isUsableStockLot(lot: Lot, today: string): boolean {
   return !lot.is_archived && lot.qc_status !== "failed" && !(lot.expiration_date && lot.expiration_date < today);
 }
 
+/**
+ * Whether a lot belongs in the collapsed "inactive" group: archived, or with no sealed or
+ * opened vials left.
+ */
 export function isLotInactive(lot: Lot): boolean {
   return lot.is_archived || ((lot.vial_counts?.sealed ?? 0) + (lot.vial_counts?.opened ?? 0) === 0);
 }

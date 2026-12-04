@@ -1,3 +1,8 @@
+/**
+ * Help page: the user guide, and support tickets between the lab and LabAid support. Lab
+ * admins can also turn support access to their lab's data on or off here.
+ */
+
 import { Fragment, useMemo, useState, type FormEvent } from "react";
 import { Search, ChevronDown, BookOpen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -169,6 +174,10 @@ function renderInline(text: string): React.ReactNode {
   );
 }
 
+/**
+ * Show the user guide to everyone, and to supervisors and admins the lab's support tickets:
+ * open one, reply, and change its status.
+ */
 export default function TicketsPage() {
   const { user, labSettings, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState<"guide" | "tickets">("guide");

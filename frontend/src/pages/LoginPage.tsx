@@ -1,3 +1,5 @@
+/** Sign-in page. Sign-in takes two steps: email first, then password or the lab's single sign-on button. */
+
 import { useState, lazy, Suspense, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Navigate, useNavigate, Link } from "react-router-dom";
@@ -14,6 +16,10 @@ const SSO_LABELS: Record<string, string> = {
   oidc_google: "Sign in with Google",
 };
 
+/**
+ * Ask for the email, look up how that person's lab signs in, then show a password field, SSO
+ * buttons or both.
+ */
 export default function LoginPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();

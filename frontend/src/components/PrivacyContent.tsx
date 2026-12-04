@@ -1,3 +1,9 @@
+/**
+ * Text of LabAid's Privacy Policy, shared by the public Privacy page and the sign-up dialog so
+ * both always show the same wording.
+ */
+
+/** The policy's sections, without a page or dialog around them. */
 export default function PrivacyContent() {
   return (
     <>

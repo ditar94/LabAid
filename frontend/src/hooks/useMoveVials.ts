@@ -1,3 +1,5 @@
+/** State and actions for moving selected vials to another storage unit. */
+
 import { useState, useMemo, useCallback, useRef } from "react";
 import api from "../api/client";
 import type {
@@ -31,6 +33,11 @@ export interface UseMoveVialsReturn {
   clearMode: () => void;
 }
 
+/**
+ * Choose a destination unit and where the vials go (next free cells, from a starting cell, or
+ * hand-picked cells), preview the target cells, warn when there aren't enough free cells, and
+ * run the move.
+ */
 export function useMoveVials({
   selectedVialCount,
   onSuccess,

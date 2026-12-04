@@ -1,9 +1,20 @@
+/**
+ * Where a lab admin confirms that their lab's data should be deleted, after the super admin
+ * requested it for a cancelled lab. The admin's confirmation is the second key, so support can
+ * never delete a lab alone.
+ */
+
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { AlertTriangle } from "lucide-react";
 
+/**
+ * Ask the lab admin to type the lab's name, then delete the lab, cancel its Stripe
+ * subscription and sign them out. Shows a notice instead when no deletion is pending or the
+ * user is not the lab admin.
+ */
 export default function ConfirmDeletionPage() {
   const { user, labSettings, labName, logout } = useAuth();
   const navigate = useNavigate();

@@ -1,3 +1,8 @@
+/**
+ * Form for recording a newly prepared cocktail batch: lot number, preparation and expiry
+ * dates, test count, and the reagent lot used for each component.
+ */
+
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import api from "../api/client";
 import type { CocktailRecipe, Lot } from "../api/types";
@@ -25,6 +30,10 @@ interface Props {
 }
 
 
+/**
+ * Add days to a YYYY-MM-DD date in local time, for the default expiry (preparation date plus
+ * the recipe's shelf life).
+ */
 function addDays(dateStr: string, days: number): string {
   const d = new Date(dateStr + "T00:00:00");
   d.setDate(d.getDate() + days);
@@ -34,6 +43,11 @@ function addDays(dateStr: string, days: number): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * The batch form. Expiry defaults to the shelf life from preparation and can be changed by
+ * hand; the server refuses one later than the earliest-expiring source lot, since a mix
+ * can't outlast its ingredients.
+ */
 export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading = false }: Props) {
   const [lotNumber, setLotNumber] = useState("");
   const [testCount, setTestCount] = useState("");

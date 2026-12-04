@@ -1,3 +1,8 @@
+/**
+ * First-run setup for a new lab: a few questions that set how LabAid tracks inventory, one
+ * step at a time.
+ */
+
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FlaskConical, ArrowRight, ArrowLeft, Check } from "lucide-react";
@@ -46,6 +51,10 @@ const STEPS: StepConfig[] = [
   },
 ];
 
+/**
+ * Step through the lab's main settings with an explanation of each, and save them when the
+ * admin finishes. It can be run again later from Settings, starting from the current values.
+ */
 export default function LabSetupWizardPage() {
   const { user, labSettings, refreshUser } = useAuth();
   const navigate = useNavigate();

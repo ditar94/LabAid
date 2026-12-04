@@ -15,6 +15,10 @@ interface Props {
   emptyText?: string;
 }
 
+/**
+ * List the orders still to arrive with what, how many, when and from whom, plus a Receive
+ * button when `onReceive` is given.
+ */
 export default function IncomingOrders({ orders, onReceive, emptyText = "No orders on the way." }: Props) {
   const incoming = incomingOrders(orders);
   const today = todayISO();

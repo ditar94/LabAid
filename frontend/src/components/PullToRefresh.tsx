@@ -1,3 +1,8 @@
+/**
+ * The spinner shown while a user pulls down to refresh a page on a phone. The gesture itself
+ * is handled by the usePullToRefresh hook.
+ */
+
 import { RefreshCw } from "lucide-react";
 
 interface Props {
@@ -8,6 +13,10 @@ interface Props {
   isPastThreshold: boolean;
 }
 
+/**
+ * Grow and turn the refresh icon as the user pulls, and say "Release to refresh" once they
+ * have pulled far enough.
+ */
 export default function PullToRefresh({
   pulling,
   refreshing,

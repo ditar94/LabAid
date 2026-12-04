@@ -1,7 +1,10 @@
+/** Privacy Policy in a dialog, so someone signing up can read it without leaving the form. */
+
 import { X } from "lucide-react";
 import { Modal } from "./Modal";
 import PrivacyContent from "./PrivacyContent";
 
+/** Show the Privacy Policy with its effective date and a close button. */
 export default function PrivacyModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal onClose={onClose} ariaLabel="Privacy Policy">

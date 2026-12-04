@@ -1,3 +1,8 @@
+/**
+ * Orders page: open orders and history, with request, approve, place, receive and cancel
+ * actions depending on the user's role.
+ */
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
@@ -43,11 +48,13 @@ function receiptsByLot(receipts: ReagentOrderReceipt[]): string {
   return [...totals.values()].map((t) => `${t.label} (${t.quantity})`).join(", ");
 }
 
+/** The server's error message when it sent a readable one, otherwise the fallback. */
 const errorDetail = (err: unknown, fallback: string) => {
   const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
   return typeof detail === "string" ? detail : fallback;
 };
 
+/** The Orders page. */
 export default function OrdersPage() {
   const { user, labSettings } = useAuth();
   const { selectedLab } = useSharedData();

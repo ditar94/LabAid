@@ -1,3 +1,5 @@
+/** Super admin search across every lab, for finding a customer's lab, reagent or lot when they ask for help. */
+
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
@@ -8,6 +10,10 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { qcBadgeClass } from "../components/QcBadge";
 
+/**
+ * Search as the user types (debounced, cancelling the previous request) and let the super
+ * admin open the matching lab in support mode.
+ */
 export default function GlobalSearchPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GlobalSearchResult | null>(null);

@@ -1,9 +1,12 @@
+/** Remembers whether each user prefers cards or a table for reagent lists. */
+
 import { useState, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 
 /** The two supported display modes for antibody lists. */
 export type ViewMode = "card" | "list";
 
+/** Phone-width screens, where tables are replaced by cards. */
 const isMobile = () => window.matchMedia("(max-width: 768px)").matches;
 
 /**

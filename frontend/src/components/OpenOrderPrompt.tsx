@@ -1,3 +1,8 @@
+/**
+ * After vials are received from a scan, ties them to the order they came from, so the order
+ * shows as received without anyone updating it by hand.
+ */
+
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
@@ -8,8 +13,10 @@ import { countToward, type Counted, type OrderMatch } from "../utils/orderMatch"
 import { formatDate } from "../utils/format";
 import { formatDay, orderItemLabel } from "../utils/orders";
 
+/** "1 vial" or "3 vials". */
 const vials = (n: number) => `${n} vial${n === 1 ? "" : "s"}`;
 
+/** One line describing an order to choose from: how much arrived, the PO and the expected date. */
 function orderDetails(order: ReagentOrder): string {
   return [
     `${order.quantity_received} of ${order.quantity} received`,
