@@ -197,6 +197,18 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "supply-detail");
     });
 
+    // The stock rows of this form ran together on phones (no gap between rows).
+    if (role === "lab_admin") test("supply edit form", async ({ page }) => {
+      await open(page, "supplies");
+      await page.getByText("10 mL serological pipettes").first().click();
+      await page.getByRole("button", { name: /^Edit/ }).first().click();
+      const stock = page.locator("fieldset.supply-form-section");
+      await stock.scrollIntoViewIfNeeded();
+      await expect(stock).toBeInViewport();
+      await animationsDone(page);
+      await shot(page, "supply-edit");
+    });
+
     test("cocktail info", async ({ page }) => {
       await open(page, "cocktails");
       await page.locator(".cocktail-info-btn").first().click();
