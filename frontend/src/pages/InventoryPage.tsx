@@ -27,7 +27,9 @@ import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrati
 import { StorageView } from "../components/storage";
 import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
+import LotArchiveDialogs from "../components/LotArchiveDialogs";
 import LotQcDialogs from "../components/LotQcDialogs";
+import { useLotArchiveFlow } from "../hooks/useLotArchiveFlow";
 import { useLotQcFlow } from "../hooks/useLotQcFlow";
 import { todayISO } from "../utils/format";
 import { downloadCountSheet } from "../utils/download";
@@ -97,14 +99,6 @@ export default function InventoryPage() {
     totalCount: number;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const [archivePrompt, setArchivePrompt] = useState<{ lotId: string; lotNumber: string } | null>(null);
-  const [archiveWarning, setArchiveWarning] = useState<{
-    lotId: string;
-    lotNumber: string;
-    sealedCount: number;
-  } | null>(null);
-  const [archiveNote, setArchiveNote] = useState("");
-  const [archiveLoading, setArchiveLoading] = useState(false);
   const [autoExpandedId, setAutoExpandedId] = useState<string | null>(null);
   const [archiveAbPrompt, setArchiveAbPrompt] = useState<{ id: string; label: string } | null>(null);
   const [archiveAbNote, setArchiveAbNote] = useState("");
@@ -223,12 +217,14 @@ export default function InventoryPage() {
     },
   });
 
+  const archiveFlow = useLotArchiveFlow({ onArchived: invalidateInventory });
+
   // ESC closes topmost modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (archivePrompt) { setArchivePrompt(null); return; }
-      if (archiveWarning) { setArchiveWarning(null); return; }
+      if (archiveFlow.prompt) { archiveFlow.setPrompt(null); return; }
+      if (archiveFlow.warning) { archiveFlow.setWarning(null); return; }
       if (qcFlow.blockedLot) { qcFlow.setBlockedLot(null); return; }
       if (editLot) { setEditLot(null); return; }
       if (editAbId) { setEditAbId(null); return; }
@@ -238,7 +234,7 @@ export default function InventoryPage() {
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [archivePrompt, archiveWarning, qcFlow, editLot, editAbId, confirmAction, archiveAbPrompt]);
+  }, [archiveFlow, qcFlow, editLot, editAbId, confirmAction, archiveAbPrompt]);
 
   useEffect(() => {
     if (!requestedAntibodyId) return;
@@ -774,49 +770,6 @@ export default function InventoryPage() {
     }
   };
 
-  const handleArchive = async (lotId: string, note?: string) => {
-    setArchiveLoading(true);
-    try {
-      const body = note ? { note } : undefined;
-      await api.patch(`/lots/${lotId}/archive`, body);
-      invalidateInventory();
-      setArchivePrompt(null);
-      setArchiveWarning(null);
-      setArchiveNote("");
-    } catch {
-      // keep UI stable on failure
-    } finally {
-      setArchiveLoading(false);
-    }
-  };
-
-  const initiateArchive = (lot: Lot) => {
-    // If unarchiving, just do it directly
-    if (lot.is_archived) {
-      handleArchive(lot.id);
-      return;
-    }
-
-    const sealedCount = lot.vial_counts?.sealed ?? 0;
-    const isExpired = lot.expiration_date
-      ? new Date(lot.expiration_date) < new Date()
-      : false;
-
-    // Show warning if there are sealed vials and lot isn't expired
-    if (sealedCount > 0 && !isExpired) {
-      setArchiveWarning({
-        lotId: lot.id,
-        lotNumber: lot.lot_number,
-        sealedCount,
-      });
-    } else {
-      // Go directly to archive note prompt. Expired stock is the usual reason
-      // to archive, so the note starts filled in (still editable).
-      setArchiveNote(isExpired ? "Expired" : "");
-      setArchivePrompt({ lotId: lot.id, lotNumber: lot.lot_number });
-    }
-  };
-
   const handleArchiveAntibody = async (antibodyId: string, note?: string) => {
     setArchiveAbLoading(true);
     try {
@@ -990,7 +943,7 @@ export default function InventoryPage() {
                 })
               }
               onOpenDocs={qcFlow.openDocs}
-              onArchive={initiateArchive}
+              onArchive={archiveFlow.start}
               onFailQC={qcFlow.requestFail}
               onEditLot={openEditLot}
               onConsolidate={storageEnabled ? (lot) => {
@@ -1019,7 +972,7 @@ export default function InventoryPage() {
                 })
               }
               onOpenDocs={qcFlow.openDocs}
-              onArchive={initiateArchive}
+              onArchive={archiveFlow.start}
               onFailQC={qcFlow.requestFail}
               onEditLot={openEditLot}
               onConsolidate={storageEnabled ? (lot) => {
@@ -1564,74 +1517,7 @@ export default function InventoryPage() {
         qcDocRequired={labSettings.qc_doc_required ?? false}
         onChanged={invalidateInventory}
       />
-      {archiveWarning && (
-        <Modal onClose={() => setArchiveWarning(null)} ariaLabel="Archive lot warning">
-          <div className="modal-content">
-            <h2>Archive Lot {archiveWarning.lotNumber}?</h2>
-            <p className="page-desc" style={{ color: "var(--warning-500)" }}>
-              This lot still has <strong>{archiveWarning.sealedCount}</strong> sealed vial{archiveWarning.sealedCount === 1 ? "" : "s"} available and is not expired.
-            </p>
-            <p className="page-desc">
-              Are you sure you want to archive this lot? Archived lots will no longer appear in storage grids.
-            </p>
-            <div className="action-btns" style={{ marginTop: "1rem" }}>
-              <button
-                className="btn-danger"
-                onClick={() => {
-                  const { lotId, lotNumber } = archiveWarning;
-                  setArchiveWarning(null);
-                  setArchiveNote("");
-                  setArchivePrompt({ lotId, lotNumber });
-                }}
-              >
-                Yes, Continue to Archive
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setArchiveWarning(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {archivePrompt && (
-        <Modal onClose={() => setArchivePrompt(null)} ariaLabel="Archive lot">
-          <div className="modal-content">
-            <h2>Archive Lot {archivePrompt.lotNumber}</h2>
-            <p className="page-desc">
-              Add an optional note about why this lot is being archived.
-            </p>
-            <div className="form-group">
-              <label>Archive Note (optional)</label>
-              <textarea
-                value={archiveNote}
-                onChange={(e) => setArchiveNote(e.target.value)}
-                rows={3}
-                placeholder='e.g., "QC Failed"'
-              />
-            </div>
-            <div className="action-btns" style={{ marginTop: "1rem" }}>
-              <button
-                className="btn-danger"
-                onClick={() =>
-                  handleArchive(archivePrompt.lotId, archiveNote.trim() || undefined)
-                }
-                disabled={archiveLoading}
-              >
-                {archiveLoading ? "Archiving..." : "Archive Lot"}
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setArchivePrompt(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <LotArchiveDialogs flow={archiveFlow} />
     </div>
   );
 }
