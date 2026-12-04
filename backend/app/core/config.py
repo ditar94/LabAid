@@ -1,7 +1,10 @@
+"""App settings read from environment variables (database, auth, Stripe, email, storage)."""
+
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    """Every setting can be overridden by an environment variable of the same name."""
     DATABASE_URL: str = "postgresql://labaid:labaid@localhost:5432/labaid"
     DATABASE_URL_MIGRATE: str | None = None  # Alembic uses this if set, falls back to DATABASE_URL
     SECRET_KEY: str = "change-me-in-production-use-a-real-secret"

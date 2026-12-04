@@ -1,3 +1,5 @@
+/** Shapes of the data the backend API sends and receives, shared by every page. */
+
 export type UserRole = "super_admin" | "lab_admin" | "supervisor" | "tech" | "read_only";
 export type QCStatus = "pending" | "approved" | "failed";
 export type VialStatus = "sealed" | "opened" | "depleted" | "archived";

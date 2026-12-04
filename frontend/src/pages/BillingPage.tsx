@@ -1,3 +1,5 @@
+/** Billing page: plan, payment method, extra sites, checkout and upgrades for the lab admin. */
+
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -88,6 +90,7 @@ export default function BillingPage() {
   return <BillingContent />;
 }
 
+/** The billing screen itself. Inside a site it only says which lab pays, with a button to switch there. */
 function BillingContent() {
   const { addToast } = useToast();
   const { refreshUser, myLabs, switchLab } = useAuth();

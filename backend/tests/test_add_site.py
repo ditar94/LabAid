@@ -9,11 +9,13 @@ from app.models.models import AuditLog, Lab, Organization, StorageUnit, User, Us
 
 
 def _headers(user):
+    """Bearer header for this user in their own lab."""
     token = create_access_token({"sub": str(user.id), "lab_id": str(user.lab_id), "role": user.role.value})
     return {"Authorization": f"Bearer {token}"}
 
 
 def _add(client, headers, name="Riverside North"):
+    """Call the add-a-site endpoint as this user."""
     return client.post("/api/organizations/sites", json={"name": name}, headers=headers)
 
 

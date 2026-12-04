@@ -1,3 +1,5 @@
+/** Lab settings page: lab name, sites, QC and ordering rules, alerts, storage, supplies and data export. */
+
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +25,7 @@ interface SiteBilling {
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 
+/** Lab-wide settings. Admin-only rows (rename, sites) are hidden for other roles and in demo labs. */
 export default function SettingsPage() {
   const { user, labSettings, labName, refreshUser, switchLab } = useAuth();
   const { addToast } = useToast();

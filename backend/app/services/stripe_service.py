@@ -122,6 +122,7 @@ def _subscription_items(sub) -> list:
 
 
 def _item_price_id(item) -> str | None:
+    """Price id of a subscription item, whether Stripe gave an object or a dict."""
     price = _field(item, "price")
     return _field(price, "id") if price else None
 

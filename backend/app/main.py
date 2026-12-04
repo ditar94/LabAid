@@ -1,3 +1,5 @@
+"""FastAPI app: middleware (security headers, lab suspension), routers and the built frontend."""
+
 import logging
 import os
 import time
@@ -100,6 +102,7 @@ class SlidingWindowMiddleware(BaseHTTPMiddleware):
     """Extend session by reissuing JWT cookie when past 50% of lifetime."""
 
     async def dispatch(self, request: Request, call_next):
+        """Reissue the session cookie with a fresh expiry once it is past half its lifetime."""
         response = await call_next(request)
 
         if not _is_cookie_auth(request):
@@ -292,6 +295,7 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
     """Block write operations for suspended labs. Read-only access is preserved."""
 
     async def dispatch(self, request: Request, call_next):
+        """Refuse writes when the lab, or the lab paying for it, is suspended, cancelled or past its trial."""
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return await call_next(request)
 

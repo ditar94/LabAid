@@ -387,6 +387,7 @@ def _latest_invoice_paid(subscription_id: str | None) -> bool:
 
 
 def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
+    """Match the lab's plan tier to its Stripe price, then carry the change (and Enterprise SSO) to its sites."""
     price_id = subscription.get("price_id")
     if not price_id:
         return

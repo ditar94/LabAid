@@ -1,3 +1,5 @@
+/** Add a site popup: names a new sister lab and says what it adds to the paying lab's bill. */
+
 import { useState } from "react";
 import { Building2 } from "lucide-react";
 import { Modal } from "./Modal";

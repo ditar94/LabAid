@@ -1,3 +1,5 @@
+"""Lab settings, billing (Stripe checkout, invoices, upgrades) and lab deletion endpoints."""
+
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -125,6 +127,7 @@ def get_my_lab_settings(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """The signed-in lab's settings. A site reports its paying lab's billing status."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
@@ -395,6 +398,7 @@ def billing_checkout(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Start a Stripe Checkout for a card subscription, including any extra sites. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -439,6 +443,7 @@ def billing_portal(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Open the Stripe customer portal for the paying lab. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -467,6 +472,7 @@ def billing_status(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Plan, period and payment method for the Billing page. A site shows its paying lab's plan."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
@@ -588,6 +594,7 @@ def billing_invoice(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Start a subscription paid by invoice (purchase order labs), including any extra sites."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -691,6 +698,7 @@ def switch_payment_method(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Move an active subscription between card and invoice billing. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -785,6 +793,7 @@ def upgrade_preview(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Show the prorated cost of moving an active subscription to Enterprise, before charging."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     if not current_user.lab_id:
@@ -820,6 +829,7 @@ def upgrade_confirm(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Move an active subscription to Enterprise and charge the prorated difference."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     if not current_user.lab_id:
@@ -1141,6 +1151,7 @@ def request_deletion(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Super admin starts deleting a cancelled lab; its admins are emailed and must confirm."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -1199,6 +1210,7 @@ def confirm_deletion(
         models.UserRole.LAB_ADMIN,
     )),
 ):
+    """Delete the lab's data after a pending deletion request. A lab still paying for sites is refused; a site stops being billed."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
@@ -1238,6 +1250,7 @@ def force_delete_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Super admin deletes a cancelled lab right away. A lab still paying for sites is refused."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")

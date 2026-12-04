@@ -1,7 +1,7 @@
 """add labs.billed_with_lab_id for sister sites billed on another lab's subscription
 
 Revision ID: f6a8b0c2d4e6
-Revises: e5f7a9b1c3d4
+Revises: a7c3e9f1b2d4
 Create Date: 2026-12-03 21:00:00.000000
 """
 from typing import Sequence, Union
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'f6a8b0c2d4e6'
-down_revision: Union[str, None] = 'e5f7a9b1c3d4'
+down_revision: Union[str, None] = 'a7c3e9f1b2d4'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

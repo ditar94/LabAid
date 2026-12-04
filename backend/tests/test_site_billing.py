@@ -13,6 +13,7 @@ SITE_YEARLY, SITE_MONTHLY = "price_site_year", "price_site_month"
 
 
 def _sub(items, status="active", collection="charge_automatically"):
+    """A fake Stripe subscription with a plan item and an optional site item."""
     return {
         "id": "sub_1", "status": status, "collection_method": collection,
         "items": {"data": [
@@ -22,18 +23,22 @@ def _sub(items, status="active", collection="charge_automatically"):
 
 
 class FakeSubscriptions:
+    """Records subscription updates instead of calling Stripe."""
     def __init__(self, sub):
         self.sub, self.updates = sub, []
 
     def retrieve(self, sub_id, params=None):
+        """Return the stored fake subscription."""
         return self.sub
 
     def update(self, sub_id, params=None, options=None):
+        """Record the update so tests can check site quantities and proration."""
         self.updates.append(params)
 
 
 @pytest.fixture()
 def stripe(monkeypatch):
+    """Point the Stripe client at a fake and configure the site prices."""
     for key, value in {
         "STRIPE_SECRET_KEY": "sk_test_dummy", "STRIPE_PRICE_ID": YEARLY, "STRIPE_MONTHLY_PRICE_ID": MONTHLY,
         "STRIPE_SITE_PRICE_ID": SITE_YEARLY, "STRIPE_SITE_MONTHLY_PRICE_ID": SITE_MONTHLY,
@@ -51,6 +56,7 @@ def stripe(monkeypatch):
 
 @pytest.fixture()
 def payer():
+    """A paying lab with a Stripe subscription, not saved to the database."""
     return Lab(id=uuid.uuid4(), name="Main Lab", stripe_subscription_id="sub_1")
 
 

@@ -1,3 +1,5 @@
+"""One call the frontend makes after sign-in to load the user, lab settings and lab switcher."""
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
