@@ -34,6 +34,7 @@ From `docs/ENGINEERING.md`. Tick each item, or write why it doesn't apply.
 - [ ] The change fits existing patterns (naming, error handling, schemas, React Query keys) rather than adding a parallel way to do the same thing.
 - [ ] The scope matches the PR description, there is no unrelated change, and the PR doesn't collide with other open PRs.
 - [ ] No dead code, debug leftovers or commented-out code. Nothing deleted is still used on `beta` or in open PRs.
+- [ ] Every file, class and function the PR adds or changes says what it is for and why, in words an engineer new to LabAid would understand, and non-obvious logic inside functions has a why-comment. CI checks that the comments exist; the reviewer checks that they explain purpose, the lab rule or quirk behind the code, and edge cases, rather than restating the code. Missing or empty comments are blocking.
 - [ ] Feature gates (lab settings, roles) are applied on the server, and in the UI where relevant.
 - [ ] Behavior on the current production hosting is unchanged unless the PR says otherwise.
 - [ ] Docs (`ARCHITECTURE.md`, this guide, `CLAUDE.md`) are updated when the change alters how things work.
