@@ -23,6 +23,7 @@ TODAY = date.today()
 
 @pytest.fixture()
 def viewer(db, lab):
+    """A read-only user in the test lab, who can run reports."""
     return _make_user(db, lab, UserRole.READ_ONLY, "viewer@test.com")
 
 
@@ -36,11 +37,15 @@ class _Shelf:
         self.next_cell = 0
 
     def antibody(self, target="CD3"):
+        """Add a reagent to the shelf's lab."""
         ab = Antibody(id=uuid.uuid4(), lab_id=self.lab.id, target=target, fluorochrome="PE")
         self.db.add(ab)
         return ab
 
     def lot(self, ab, number, *, expires=None, qc=QCStatus.APPROVED, sealed=0, opened=0, depleted=0, archived=False):
+        """Add a lot with the given expiry, QC status and vial counts by status; sealed
+        vials go into the fridge.
+        """
         lot = Lot(
             id=uuid.uuid4(), lab_id=self.lab.id, antibody_id=ab.id, lot_number=number,
             expiration_date=expires, qc_status=qc, is_archived=archived,
@@ -59,6 +64,7 @@ class _Shelf:
 
 
 def _preview(client, user, **params):
+    """The On Hand report's preview rows for the given filters."""
     res = client.get("/api/reports/on-hand/preview", headers=_headers(user), params=params)
     assert res.status_code == 200, res.text
     return res.json()["rows"]

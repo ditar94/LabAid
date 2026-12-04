@@ -39,6 +39,7 @@ SISTER = "SISTERONLY"
 
 
 def _bearer(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     return {"Authorization": f"Bearer {create_access_token({'sub': str(user.id), 'lab_id': str(user.lab_id), 'role': user.role.value})}"}
 
 

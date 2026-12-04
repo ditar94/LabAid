@@ -23,6 +23,7 @@ from tests.test_orders import _headers, _make_user
 
 @pytest.fixture(autouse=True)
 def sent(monkeypatch):
+    """Capture low-stock emails the count triggers instead of sending them."""
     captured = []
     monkeypatch.setattr("app.routers.stock_count.send_order_emails", lambda emails: captured.extend(emails))
     return captured
@@ -30,10 +31,12 @@ def sent(monkeypatch):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who does the count."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 def _fridge(db, lab, name="Fridge", cells=6):
+    """Add a one-row storage unit with `cells` empty cells."""
     unit = StorageUnit(id=uuid.uuid4(), lab_id=lab.id, name=name, rows=1, cols=cells)
     db.add(unit)
     db.add_all(StorageCell(id=uuid.uuid4(), storage_unit_id=unit.id, row=0, col=c, label=f"A{c + 1}") for c in range(cells))
@@ -42,6 +45,9 @@ def _fridge(db, lab, name="Fridge", cells=6):
 
 
 def _lot(db, lab, unit=None, *, sealed=0, unplaced=0, threshold=None, number="L-1"):
+    """Add a reagent and approved lot with `sealed` vials placed in the unit and `unplaced`
+    vials with no cell.
+    """
     ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE", low_stock_threshold=threshold)
     lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=ab.id, lot_number=number, qc_status=QCStatus.APPROVED)
     db.add_all([ab, lot])
@@ -59,18 +65,22 @@ def _lot(db, lab, unit=None, *, sealed=0, unplaced=0, threshold=None, number="L-
 
 
 def _sealed(db, lot):
+    """A lot's sealed vials."""
     return db.query(Vial).filter(Vial.lot_id == lot.id, Vial.status == VialStatus.SEALED).all()
 
 
 def _save(client, user, entries, note="Monthly count", headers=None):
+    """Save a count through the API."""
     return client.post("/api/stock-count/", headers=headers or _headers(user), json={"entries": entries, "note": note})
 
 
 def _entry(lot, unit, counted):
+    """One counted row: a lot in a storage unit (or unplaced) and the number found."""
     return {"lot_id": str(lot.id), "storage_unit_id": str(unit.id) if unit else None, "counted": counted}
 
 
 class TestSheet:
+    """The count sheet: one row per lot per storage unit, this lab only, and as a PDF."""
     def test_rows_per_lot_and_unit(self, client, db, lab, tech):
         fridge = _fridge(db, lab)
         lot = _lot(db, lab, fridge, sealed=2, unplaced=1)
@@ -100,6 +110,10 @@ class TestSheet:
 
 
 class TestSaveCounts:
+    """Saving a count: shortfalls deplete vials from the last cells, surpluses are received
+    (to temporary storage if the unit is full), differences need a reason, everything is
+    audited, and other labs' lots and units are refused.
+    """
     def test_matching_count_changes_nothing_but_is_audited(self, client, db, lab, tech):
         fridge = _fridge(db, lab)
         lot = _lot(db, lab, fridge, sealed=2)

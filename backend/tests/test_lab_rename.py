@@ -9,11 +9,13 @@ from app.models.models import AuditLog, Lab, User, UserRole
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({"sub": str(user.id), "lab_id": str(user.lab_id), "role": user.role.value})
     return {"Authorization": f"Bearer {token}"}
 
 
 def _user(db, lab_id, role):
+    """Add an active user with the given role to a lab."""
     user = User(
         id=uuid.uuid4(), lab_id=lab_id, email=f"{uuid.uuid4().hex[:8]}@test.com",
         hashed_password=hash_password("password123"), full_name="Someone",
@@ -26,6 +28,7 @@ def _user(db, lab_id, role):
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, whose name must not change and that can't rename this one."""
     lab = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(lab)
     db.commit()
@@ -111,15 +114,20 @@ def test_demo_lab_cannot_be_renamed(client, db, lab, auth_headers):
 
 
 class _FakeCustomers:
+    """Stands in for Stripe's customers API: reports a customer name and records updates, or
+    fails like an outage.
+    """
     def __init__(self, name, fail=False):
         self.name, self.fail, self.updates = name, fail, []
 
     def retrieve(self, customer_id):
+        """The customer with the configured name, or an error when Stripe is set to be down."""
         if self.fail:
             raise RuntimeError("Stripe is down")
         return type("Customer", (), {"name": self.name})()
 
     def update(self, customer_id, params):
+        """Record the update instead of sending it."""
         self.updates.append((customer_id, params))
 
 

@@ -10,6 +10,7 @@ from tests.test_supply_import import HEADER, _upload
 
 
 def _location(db, supply):
+    """A supply's saved location, read fresh from the database."""
     db.expire_all()
     return db.get(Supply, uuid.UUID(supply["id"])).location
 
@@ -59,6 +60,9 @@ def test_import_matches_saved_location_without_reporting_a_change(client, db, la
 
 
 def _migration():
+    """Load the migration that merged duplicate locations, since alembic versions aren't
+    importable by name.
+    """
     path = next(pathlib.Path(__file__).parents[1].glob("alembic/versions/d4e6f8a0b2c3_*.py"))
     spec = importlib.util.spec_from_file_location("merge_locations", path)
     module = importlib.util.module_from_spec(spec)

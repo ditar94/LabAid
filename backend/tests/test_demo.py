@@ -28,10 +28,12 @@ def demo_lab(db):
 
 
 def _demo_user(db, lab):
+    """The demo lab's one user."""
     return db.query(User).filter(User.lab_id == lab.id).one()
 
 
 def _try_demo(client, email, send_email):
+    """Request a demo for `email` with demo emails on or off; return the response body and the email mock."""
     with patch("app.routers.demo.settings.DEMO_SEND_EMAIL", send_email), \
             patch("app.routers.demo.send_demo_ready_email") as send:
         res = client.post("/api/demo/try", json={"email": email})
@@ -40,6 +42,9 @@ def _try_demo(client, email, send_email):
 
 
 class TestTryDemo:
+    """Requesting a demo never returns an emailed sign-in link in the response; only when
+    demo emails are off is the link returned instead.
+    """
     def test_emailed_link_is_not_returned(self, client, db, demo_lab):
         """When the link is emailed, the response must not hand it to whoever typed the address."""
         body, send = _try_demo(client, "visitor@lab.org", send_email=True)
@@ -68,7 +73,11 @@ class TestTryDemo:
 
 
 class TestDemoSession:
+    """Demo sign-in links work once, can't be used to set a password, and the session ends
+    when the demo lab is reset or expires.
+    """
     def _log_in(self, client, db, demo_lab):
+        """Request a demo and follow its sign-in link; return the token used."""
         _try_demo(client, "visitor@lab.org", send_email=False)
         token = _demo_user(db, demo_lab).invite_token
         res = client.get(f"/api/demo/login?token={token}", follow_redirects=False)
@@ -128,6 +137,9 @@ class TestScheduledDemoExpiry:
     """The hourly Render cron calls /api/internal/demo-expire."""
 
     def _call(self, client, token):
+        """Call the demo-expiry cron endpoint with the given secret, with lab reseeding and
+        emails mocked; return the response and the email mock.
+        """
         with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
                 patch("app.routers.demo.wipe_demo_lab"), patch("app.routers.demo.seed_demo_lab"), \
                 patch("app.routers.demo.send_demo_ready_email") as send, \
@@ -157,6 +169,7 @@ class TestScheduledDemoExpiry:
         assert send.call_args.args[0] == "waiting@lab.org"
 
     def _start_demo(self, db, lab, minutes_ago, clicked):
+        """Hand the demo lab to a visitor `minutes_ago`, who has or hasn't clicked the sign-in link yet."""
         lab.demo_status = "in_use"
         lab.demo_assigned_email = "visitor@lab.org"
         lab.demo_assigned_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
@@ -191,6 +204,7 @@ class TestDemoPoolStaysAvailable:
     """Prospects get a demo lab instead of the waitlist, and smoke tests don't hold slots."""
 
     def _request(self, client, email, source="landing_page"):
+        """Request a demo with lab seeding mocked, from the given source (landing page or smoke test); return the response body and the seeding mock."""
         with patch("app.routers.demo.settings.DEMO_SEND_EMAIL", False), \
                 patch("app.routers.demo.seed_demo_lab") as seed, \
                 patch("app.routers.demo.wipe_demo_lab"):
@@ -199,6 +213,7 @@ class TestDemoPoolStaysAvailable:
         return res.json(), seed
 
     def _demo_labs(self, db):
+        """Every demo lab in the pool."""
         return db.query(Lab).filter(Lab.is_demo.is_(True)).all()
 
     def test_prospect_gets_a_new_lab_when_all_are_in_use(self, client, db, demo_lab):
@@ -236,6 +251,7 @@ class TestDemoPoolStaysAvailable:
         assert db.query(DemoLead).filter(DemoLead.email == "smoke+demo@example.com").count() == 0
 
     def _assign_to_smoke_test(self, client, db, demo_lab, minutes_ago):
+        """Give the demo lab to a smoke test run `minutes_ago` that has signed in."""
         self._request(client, "smoke+demo@example.com", source="smoke_test")
         demo_lab.demo_assigned_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
         _demo_user(db, demo_lab).is_active = True  # the test logged in

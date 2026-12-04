@@ -27,6 +27,7 @@ TODAY = date.today()
 
 @pytest.fixture()
 def headers(admin_token):
+    """The lab admin's auth headers."""
     return {"Authorization": f"Bearer {admin_token}"}
 
 
@@ -57,6 +58,9 @@ def _source_lots(db, lab, recipe, expirations, qc=QCStatus.APPROVED):
 
 
 def _prepare(client, headers, recipe, lots, expiration_date=None):
+    """Prepare a cocktail lot from `lots` (component and source lot pairs) through the API,
+    with an optional typed expiry.
+    """
     body = {
         "recipe_id": str(recipe.id),
         "lot_number": f"CK-{uuid.uuid4().hex[:6]}",
@@ -69,6 +73,9 @@ def _prepare(client, headers, recipe, lots, expiration_date=None):
 
 
 class TestPreparing:
+    """A cocktail's expiry can't be later than its earliest-expiring source lot, and expired
+    or failed source lots are refused.
+    """
     def test_expiry_capped_at_earliest_source(self, client, db, lab, recipe, headers):
         lots = _source_lots(db, lab, recipe, [TODAY + timedelta(days=200), TODAY + timedelta(days=10)])
 
@@ -121,7 +128,11 @@ class TestPreparing:
 
 
 class TestRenewing:
+    """Renewing a cocktail lot follows the same limits: capped at the earliest source
+    expiry, refused once a source has expired or failed QC.
+    """
     def _cocktail(self, db, lab, admin_user, recipe, lots):
+        """A cocktail lot prepared 30 days ago from `lots`, expiring today."""
         cocktail = CocktailLot(
             id=uuid.uuid4(), lab_id=lab.id, recipe_id=recipe.id, lot_number="CK-1",
             preparation_date=TODAY - timedelta(days=30), expiration_date=TODAY, created_by=admin_user.id,
@@ -135,6 +146,7 @@ class TestRenewing:
         return cocktail
 
     def _renew(self, client, headers, cocktail):
+        """Renew a cocktail lot through the API."""
         return client.post(f"/api/cocktails/lots/{cocktail.id}/renew", headers=headers)
 
     def test_renewal_capped_at_earliest_source(self, client, db, lab, admin_user, recipe, headers):

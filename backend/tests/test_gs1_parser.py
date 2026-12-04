@@ -12,6 +12,9 @@ from app.services.gs1_parser import (
 
 
 class TestNormalizeBarcode:
+    """Cleaning raw scanner output before parsing: whitespace, line endings, symbology
+    prefixes and group separator placeholders.
+    """
     def test_strips_whitespace(self):
         assert normalize_barcode("  01012345  ") == "01012345"
 
@@ -43,6 +46,9 @@ class TestNormalizeBarcode:
 
 
 class TestParseGS1:
+    """Splitting a GS1 barcode into its application identifiers, fixed and variable length,
+    and refusing text that isn't GS1.
+    """
     def test_gtin_only(self):
         barcode = "0100888888888888"
         result = parse_gs1(barcode)
@@ -136,6 +142,7 @@ class TestParseGS1:
 
 
 class TestExtractFields:
+    """Turning parsed identifiers into GTIN, lot and expiry, including day 00 meaning the end of the month."""
     def test_full_extraction(self):
         parsed = {
             "01": "00888888888888",

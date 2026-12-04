@@ -16,6 +16,7 @@ from app.models.models import (
 
 
 def _unit_with_cell(db, lab_id, name):
+    """Add a one-cell storage unit to a lab and return the cell."""
     unit = StorageUnit(id=uuid.uuid4(), lab_id=lab_id, name=name, rows=1, cols=1)
     cell = StorageCell(id=uuid.uuid4(), storage_unit_id=unit.id, row=0, col=0, label="A1")
     db.add_all([unit, cell])
@@ -24,6 +25,7 @@ def _unit_with_cell(db, lab_id, name):
 
 @pytest.fixture()
 def cocktail_lot(db, lab, admin_user):
+    """A prepared cocktail lot in the test lab to store."""
     recipe = CocktailRecipe(id=uuid.uuid4(), lab_id=lab.id, name="Panel 1", shelf_life_days=7)
     lot = CocktailLot(
         id=uuid.uuid4(),
@@ -41,6 +43,7 @@ def cocktail_lot(db, lab, admin_user):
 
 @pytest.fixture()
 def headers(admin_token):
+    """The lab admin's auth headers."""
     return {"Authorization": f"Bearer {admin_token}"}
 
 

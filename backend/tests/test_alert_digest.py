@@ -16,11 +16,13 @@ TODAY = date(2026, 12, 2)
 
 @pytest.fixture()
 def supervisor(db, lab):
+    """A supervisor in the test lab, who receives the alert email."""
     return _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
 
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who never receives the alert email."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
@@ -41,16 +43,21 @@ def _lot(db, lab, *, expires_in=10, qc=QCStatus.APPROVED, vials=2, vial_status=V
 
 
 def _digest(db):
+    """Build today's alert emails and save the stamps that stop an item being reported twice."""
     emails = build_alert_digests(db, today=TODAY)
     db.commit()
     return emails
 
 
 def _by_recipient(emails):
+    """The built emails keyed by recipient address."""
     return {e.to: e for e in emails}
 
 
 class TestExpiring:
+    """Lots expiring within the lab's window are emailed once, skipping expired lots and
+    lots nobody can use, and reported again if their expiry changes.
+    """
     def test_lot_in_window_emailed_once_to_supervisors_and_admins(self, db, lab, admin_user, supervisor, tech):
         lot = _lot(db, lab, expires_in=10)
 
@@ -108,6 +115,9 @@ class TestExpiring:
 
 
 class TestWaitingForQC:
+    """Lots waiting for QC are emailed once, share one email with expiring lots, and are
+    reported again if they go back to pending.
+    """
     def test_pending_lot_emailed_once(self, db, lab, admin_user, supervisor, tech):
         lot = _lot(db, lab, expires_in=200, qc=QCStatus.PENDING)
 
@@ -141,6 +151,9 @@ class TestWaitingForQC:
 
 
 class TestWhoGetsEmail:
+    """Which labs and people get the email: only active supervisors and admins of a live lab
+    that hasn't turned it off, each seeing only their own lab's lots.
+    """
     def test_each_lab_only_sees_its_own_lots(self, db, lab, admin_user):
         other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
         db.add(other)
@@ -216,6 +229,7 @@ class TestWhoGetsEmail:
 
 
 class TestEndpoint:
+    """The cron endpoint needs its secret, sends only in its hour, and saves what it sent."""
     def test_requires_cron_secret(self, client, monkeypatch):
         monkeypatch.setattr(settings, "INTERNAL_CRON_SECRET", "s3cret")
         assert client.post("/api/internal/alert-digest").status_code == 401

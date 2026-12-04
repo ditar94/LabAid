@@ -1,3 +1,7 @@
+"""Tests that customer emails escape names and other user text in the body (not the
+subject), never log addresses or links, and show the logo.
+"""
+
 from unittest.mock import patch
 
 from app.services import email
