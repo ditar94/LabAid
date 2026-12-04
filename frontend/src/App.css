@@ -5924,6 +5924,20 @@ h2 .temp-badge {
   border-radius: var(--radius-md);
   padding: var(--space-sm) var(--space-md) var(--space-md);
   margin: 0;
+  /* Same spacing between its rows as the rest of the form. */
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* A label that wraps to two lines would push its input below its
+   neighbours'; keep the inputs of one row level. */
+.supply-form-section .form-group {
+  justify-content: flex-end;
+}
+
+.supply-form-section .field-hint {
+  margin-top: 0;
 }
 
 .supply-form-section legend {
