@@ -25,6 +25,10 @@ export function uniqueId(): string {
   return `${Date.now()}-${randomBytes(3).toString("hex")}`;
 }
 
+/**
+ * A fresh sign-up account for one test, unique per run so reruns against staging never collide
+ * with an earlier lab or email.
+ */
 function newAccount(): Account {
   const id = uniqueId();
   return {

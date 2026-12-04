@@ -35,6 +35,11 @@ DEMO_USER_EMAIL_PATTERN = "demo-{}@demo.labaid.io"
 
 
 def provision(session: Session, count: int) -> None:
+    """Add `count` demo labs to the pool, each with a seeded lab admin and sample data.
+
+    The demo user starts inactive: the lab sits in the pool as available until someone
+    requests a demo and is given it.
+    """
     existing_count = session.query(Lab).filter(Lab.is_demo.is_(True)).count()
     print(f"Existing demo labs: {existing_count}")
 
@@ -69,6 +74,7 @@ def provision(session: Session, count: int) -> None:
 
 
 def rollback(session: Session) -> None:
+    """Delete every demo lab with its data, users and demo leads."""
     demo_labs = session.query(Lab).filter(Lab.is_demo.is_(True)).all()
     if not demo_labs:
         print("No demo labs found.")
@@ -100,6 +106,10 @@ def rollback(session: Session) -> None:
 
 
 def main():
+    """Read the database URL and flags (`--count N`, `--rollback`, `--dry-run`), then
+    provision or roll back in one transaction. Count is capped at 20 so a typo can't flood
+    the database.
+    """
     db_url = os.environ.get("DATABASE_URL")
     if not db_url:
         print("ERROR: Set DATABASE_URL environment variable.")
