@@ -88,6 +88,11 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
+        """True everywhere except local development, including staging.
+
+        Startup refuses a default SECRET_KEY or insecure cookies when this is true, and
+        main.py hides the API docs, so staging is held to production's rules.
+        """
         return self.ENVIRONMENT != "development"
 
 

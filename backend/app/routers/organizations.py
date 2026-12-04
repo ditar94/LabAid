@@ -32,6 +32,7 @@ router = APIRouter(prefix="/api/organizations", tags=["organizations"])
 
 
 def _out(org: Organization) -> OrganizationOut:
+    """Shape an organization for the API, leaving out labs that have been deleted."""
     return OrganizationOut(
         id=org.id,
         name=org.name,
@@ -94,6 +95,7 @@ def list_organizations(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Every organization with its labs, for the super admin's grouping screen."""
     return [_out(org) for org in db.query(Organization).order_by(Organization.name)]
 
 
@@ -103,6 +105,12 @@ def create_organization(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Create an empty organization (super admin only); labs are added with
+    ``set_lab_organization``.
+
+    Not audited here, since audit entries belong to a lab: each lab that joins records its
+    own entry.
+    """
     org = lab_seat_service.create_organization(db, body.name)
     db.commit()
     db.refresh(org)
