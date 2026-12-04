@@ -31,6 +31,7 @@ from app.models.models import Lab
 from app.services.stripe_service import (
     _get_item_period,
     _resolve_plan_tier,
+    _site_price_ids,
     get_stripe_client,
 )
 
@@ -86,8 +87,13 @@ def _period_amount_cents(sub: dict) -> int:
 
 
 def _price(sub: dict) -> dict:
-    items = _items(sub)
-    return (items[0].get("price") or {}) if items else {}
+    """The plan item's price; a lab's extra-site item is skipped so it never labels the plan."""
+    site_prices = _site_price_ids()
+    for item in _items(sub):
+        price = item.get("price") or {}
+        if price.get("id") not in site_prices:
+            return price
+    return {}
 
 
 def _interval(sub: dict) -> str | None:

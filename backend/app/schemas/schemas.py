@@ -1,3 +1,5 @@
+"""Pydantic request and response shapes for the API."""
+
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
@@ -82,6 +84,17 @@ class OrganizationOut(BaseModel):
     id: UUID
     name: str
     lab_ids: list[UUID]
+
+
+class SiteCreate(BaseModel):
+    """Name for a new sister site."""
+    name: str = Field(min_length=1, max_length=200)
+
+
+class SiteOut(BaseModel):
+    """The site just added, so the frontend can switch into it."""
+    lab_id: UUID
+    lab_name: str
 
 
 class LabOrganizationUpdate(BaseModel):
@@ -1231,6 +1244,7 @@ class PortalResponse(BaseModel):
 
 
 class BillingStatusResponse(BaseModel):
+    """What the Billing page shows. billed_with_lab_name is set when a site is billed with another lab."""
     billing_status: str
     trial_ends_at: datetime | None
     has_subscription: bool
@@ -1245,6 +1259,8 @@ class BillingStatusResponse(BaseModel):
     cancellation_reason: str | None = None
     plan_tier: str = "standard"
     billing_interval: str = "year"
+    billed_with_lab_name: str | None = None
+    extra_sites: list[str] = []
 
 
 class UpgradePreviewResponse(BaseModel):

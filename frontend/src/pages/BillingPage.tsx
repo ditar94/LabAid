@@ -1,11 +1,13 @@
+/** Billing page: plan, payment method, extra sites, checkout and upgrades for the lab admin. */
+
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { CreditCard, Calendar, Mail, Clock, Check, ShieldCheck, ExternalLink, AlertTriangle, FileText, Sparkles } from "lucide-react";
+import { Building2, CreditCard, Calendar, Mail, Clock, Check, ShieldCheck, ExternalLink, AlertTriangle, FileText, Sparkles } from "lucide-react";
 import api from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
-import { ENTERPRISE_FEATURES, ENTERPRISE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
+import { ENTERPRISE_FEATURES, ENTERPRISE_YEARLY, SITE_MONTHLY, SITE_YEARLY, STANDARD_MONTHLY, STANDARD_YEARLY, STANDARD_YEARLY_SAVINGS, perMonth, usd } from "../utils/pricing";
 
 const PaymentChoiceModal = lazy(() => import("../components/PaymentChoiceModal"));
 const EnterpriseUpgradeModal = lazy(() => import("../components/EnterpriseUpgradeModal"));
@@ -27,6 +29,8 @@ interface BillingStatus {
   cancellation_reason?: string | null;
   plan_tier?: string;
   billing_interval?: "year" | "month";
+  billed_with_lab_name?: string | null;
+  extra_sites?: string[];
 }
 
 const CANCELLATION_MESSAGES: Record<string, string> = {
@@ -86,9 +90,10 @@ export default function BillingPage() {
   return <BillingContent />;
 }
 
+/** The billing screen itself. Inside a site it only says which lab pays, with a button to switch there. */
 function BillingContent() {
   const { addToast } = useToast();
-  const { refreshUser } = useAuth();
+  const { refreshUser, myLabs, switchLab } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showModal, setShowModal] = useState(false);
@@ -154,6 +159,34 @@ function BillingContent() {
       <div>
         <div className="page-header"><h1>Billing</h1></div>
         <p className="text-muted">Could not load billing information.</p>
+      </div>
+    );
+  }
+
+  if (billing.billed_with_lab_name) {
+    const payerName = billing.billed_with_lab_name;
+    const payerSeat = myLabs.find((l) => l.lab_name === payerName && l.role === "lab_admin");
+    return (
+      <div>
+        <div className="page-header"><h1>Billing</h1></div>
+        <div className="billing-plan-card">
+          <div className="billing-plan-name billing-plan-name--wrap">
+            <Building2 size={18} />
+            Billed with {payerName}
+            <span className={`badge ${statusBadgeClass(billing.billing_status)}`}>
+              {statusLabel(billing.billing_status)}
+            </span>
+          </div>
+          <p className="text-muted" style={{ margin: "8px 0 16px" }}>
+            This site is part of {payerName}'s subscription. Invoices, payment method and plan changes are
+            managed there.
+          </p>
+          {payerSeat && (
+            <button className="btn-primary" onClick={() => switchLab(payerSeat.lab_id)}>
+              Switch to {payerName}
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -371,6 +404,18 @@ function BillingContent() {
                 )}
               </div>
             </div>
+            {(billing.extra_sites?.length ?? 0) > 0 && (
+              <div className="billing-info-card">
+                <div className="billing-info-icon"><Building2 size={18} /></div>
+                <div className="billing-info-label">Extra Sites</div>
+                <div className="billing-info-value">
+                  {billing.extra_sites!.join(", ")}
+                  <div className="text-muted" style={{ fontSize: 13 }}>
+                    {isMonthly ? `${usd(SITE_MONTHLY)}/month` : `${usd(SITE_YEARLY)}/year`} each
+                  </div>
+                </div>
+              </div>
+            )}
             {billing.billing_email && (
               <div className="billing-info-card">
                 <div className="billing-info-icon"><Mail size={18} /></div>

@@ -1,3 +1,5 @@
+"""One call the frontend makes after sign-in to load the user, lab settings and lab switcher."""
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -6,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from app.core.database import get_db
 from app.middleware.auth import get_current_user
 from app.routers.auth_providers import password_enabled as _password_enabled
+from app.services import lab_seat_service
 from app.services.sso_service import lab_switcher_entries
 from app.models.models import DemoLead, Fluorochrome, Lab, StorageUnit, User, UserRole
 from app.schemas.schemas import (
@@ -46,14 +49,17 @@ def bootstrap(
     if current_user.lab_id:
         lab = db.query(Lab).filter(Lab.id == current_user.lab_id).first()
         if lab:
+            # A sister site shows the billing state of the lab that pays for it.
+            payer = lab_seat_service.paying_lab(db, lab)
             lab_settings = {
                 **(lab.settings or {}),
-                "billing_status": lab.billing_status,
-                "is_active": lab.is_active,
-                "trial_ends_at": lab.trial_ends_at.isoformat() if lab.trial_ends_at else None,
+                "billing_status": payer.billing_status,
+                "is_active": lab.is_active and payer.is_active,
+                "trial_ends_at": payer.trial_ends_at.isoformat() if payer.trial_ends_at else None,
                 "is_demo": lab.is_demo,
-                "cancellation_reason": lab.cancellation_reason,
-                "plan_tier": lab.plan_tier or "standard",
+                "cancellation_reason": payer.cancellation_reason,
+                "plan_tier": payer.plan_tier or "standard",
+                "billed_with_lab_name": payer.name if payer.id != lab.id else None,
             }
 
     if current_user.lab_id:

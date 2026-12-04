@@ -1,3 +1,5 @@
+"""SQLAlchemy models for every table. Lab-owned rows carry lab_id for tenant scoping."""
+
 import enum
 import uuid
 
@@ -119,6 +121,7 @@ class Organization(Base):
 
 
 class Lab(Base):
+    """A customer lab (tenant). A sister site points billed_with_lab_id at the lab that pays for it."""
     __tablename__ = "labs"
     __table_args__ = (
         Index('ix_labs_demo_available', 'is_demo', postgresql_where=text("is_demo = true AND demo_status = 'available'")),
@@ -127,6 +130,11 @@ class Lab(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(200), nullable=False, unique=True)
     organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=True, index=True)
+    # A sister site added by a lab admin is paid for on this lab's subscription
+    # and follows its billing status.
+    billed_with_lab_id = Column(
+        UUID(as_uuid=True), ForeignKey("labs.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
     is_active = Column(Boolean, default=True, nullable=False)
     billing_status = Column(String(20), nullable=False, server_default="trial", default="trial")
     billing_updated_at = Column(DateTime(timezone=True), nullable=True)

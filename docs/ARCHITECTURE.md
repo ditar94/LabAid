@@ -76,6 +76,8 @@ Labs can belong to an `Organization` (a lab network run by one company; super ad
 
 `backend/tests/test_lab_seats.py` covers adding, switching and that a switched session reaches only its current lab.
 
+A lab admin can open a sister site themselves (`POST /api/organizations/sites`, `lab_seat_service.add_sister_lab`): the lab joins an organization (created and named after it if needed), the new lab copies its working settings, and the admin gets a lab admin seat there. The site is billed on the paying lab's subscription (`labs.billed_with_lab_id`; see docs/STRIPE.md) and is capped at two sites per paying lab. `backend/tests/test_add_site.py` and `test_site_billing.py` cover it.
+
 The All labs page (`/all-labs`, `GET /api/organizations/overview`) is the one place that reads several labs in a single request. `organization_overview_service.managed_labs` picks the labs from the person's own active seats where they are a lab admin or supervisor and the lab is still in the home lab's organization, so the lab ids come from the signed-in person, never from the request. Each row reuses the single-lab queries (`order_service.low_stock_antibodies`, `alert_digest_service.expiring_lots_query`, the spend report's order lines), so the numbers match what that lab's own dashboard shows. `backend/tests/test_organization_overview.py` covers which labs appear and what each count includes.
 
 ### Every mutation is audited
