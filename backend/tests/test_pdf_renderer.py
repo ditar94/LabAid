@@ -1,3 +1,7 @@
+"""Tests that PDF reports accept lab names, user names and titles outside Latin-1 (accents,
+CJK, curly quotes) instead of failing.
+"""
+
 from app.services.pdf_renderer import LabAidPDF, render_admin_activity_pdf
 
 

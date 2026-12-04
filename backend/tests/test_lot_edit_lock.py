@@ -28,6 +28,7 @@ EXPIRES = date.today() + timedelta(days=200)
 
 @pytest.fixture(autouse=True)
 def sent(monkeypatch):
+    """Capture low-stock emails an edit triggers instead of sending them."""
     captured = []
     monkeypatch.setattr("app.routers.lots.send_order_emails", lambda emails: captured.extend(emails))
     return captured
@@ -35,15 +36,18 @@ def sent(monkeypatch):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who can fix a lot only before QC approval."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 @pytest.fixture()
 def supervisor(db, lab):
+    """A supervisor in the test lab, who can change an approved lot with a reason."""
     return _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
 
 
 def _lot(db, lab, qc_status, *, threshold=None, sealed=0):
+    """Add a reagent and one lot with the given QC status, reorder level and sealed vials."""
     ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD56", fluorochrome="PE", low_stock_threshold=threshold)
     lot = Lot(
         id=uuid.uuid4(), lab_id=lab.id, antibody_id=ab.id, lot_number="L-1",
@@ -56,14 +60,17 @@ def _lot(db, lab, qc_status, *, threshold=None, sealed=0):
 
 
 def _edit(client, user, lot, **fields):
+    """Edit a lot through the API as the given user."""
     return client.patch(f"/api/lots/{lot.id}", headers=_headers(user), json=fields)
 
 
 def _update_note(db, lot):
+    """The note on the lot's update audit row, where the reason is kept."""
     return db.query(AuditLog).filter(AuditLog.action == "lot.update", AuditLog.entity_id == lot.id).one().note
 
 
 class TestBeforeApproval:
+    """Before QC approval a tech can still correct a lot's number and expiry."""
     def test_tech_can_fix_pending_lot(self, client, db, lab, tech):
         lot = _lot(db, lab, QCStatus.PENDING)
 
@@ -74,6 +81,9 @@ class TestBeforeApproval:
 
 
 class TestAfterApproval:
+    """After QC approval the lot number and expiry are locked for techs, and a supervisor's
+    change needs a reason that is audited. The barcode stays editable.
+    """
     @pytest.mark.parametrize("field,value", [
         ("lot_number", "L-2"),
         ("expiration_date", (EXPIRES + timedelta(days=30)).isoformat()),

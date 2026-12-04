@@ -30,6 +30,7 @@ TENANT = "0a1b2c3d-1111-4222-8333-444455556666"
 
 
 def _bearer(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({"sub": str(user.id), "lab_id": str(user.lab_id), "role": user.role.value})
     return {"Authorization": f"Bearer {token}"}
 
@@ -85,6 +86,7 @@ def test_super_admin_can_switch_sso_on(client, db, lab, super_token):
 
 @pytest.fixture()
 def enterprise_price(monkeypatch):
+    """Set the Enterprise price id so the lab's plan can be read as Enterprise."""
     monkeypatch.setattr(settings, "STRIPE_ENTERPRISE_PRICE_ID", "price_enterprise_test")
     return "price_enterprise_test"
 
@@ -122,6 +124,7 @@ def test_upgrade_keeps_other_lab_settings(db, lab, admin_user, enterprise_price)
 
 @pytest.fixture()
 def sso_lab(db, lab):
+    """The test lab with SSO turned on in its settings."""
     lab.settings = {"sso_enabled": True}
     db.commit()
     return lab
@@ -232,6 +235,7 @@ def sisters(db, lab, admin_user):
 
 
 def _callback(client, provider, sub="ms-sub-1", email="admin@test.com"):
+    """Complete an SSO sign-in through `provider` for the given identity, with Microsoft mocked."""
     state = create_access_token({"purpose": "oidc_state", "provider_id": str(provider.id), "nonce": "n"},
                                 expires_minutes=5)
     with patch("app.routers.sso.exchange_code", new=AsyncMock(return_value={"id_token": "t"})), \
@@ -285,6 +289,7 @@ def test_sso_audit_entry_is_in_the_lab_signed_into(client, db, admin_user, siste
 
 
 def _sso_only(db, lab_id):
+    """Turn password sign-in off for a lab, so only SSO is allowed."""
     db.add(LabAuthProvider(lab_id=lab_id, provider_type=AuthProviderType.PASSWORD, is_enabled=False, config={}))
     db.commit()
 

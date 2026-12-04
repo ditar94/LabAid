@@ -18,6 +18,7 @@ from app.models.models import (
 
 
 def _unit_with_cell(db, lab_id, name):
+    """Add a one-cell storage unit to a lab and return the cell."""
     unit = StorageUnit(id=uuid.uuid4(), lab_id=lab_id, name=name, rows=1, cols=1)
     cell = StorageCell(id=uuid.uuid4(), storage_unit_id=unit.id, row=0, col=0, label="A1")
     db.add_all([unit, cell])
@@ -25,6 +26,7 @@ def _unit_with_cell(db, lab_id, name):
 
 
 def _make_vial(db, lab, status):
+    """Add a reagent, lot and one vial in the given status, with opened and depleted times set to match."""
     now = datetime.now(timezone.utc)
     antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE")
     lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=antibody.id, lot_number="A-1")
@@ -40,15 +42,18 @@ def _make_vial(db, lab, status):
 
 @pytest.fixture()
 def opened_vial(db, lab):
+    """An opened vial in the test lab, to undo."""
     return _make_vial(db, lab, VialStatus.OPENED)
 
 
 @pytest.fixture()
 def headers(admin_token):
+    """The lab admin's auth headers."""
     return {"Authorization": f"Bearer {admin_token}"}
 
 
 def _revert_open(client, headers, vial_id, cell_id=None):
+    """Undo opening a vial, optionally putting it back in a given cell."""
     query = f"?restore_cell_id={cell_id}" if cell_id else ""
     return client.post(
         f"/api/vials/{vial_id}/correct/revert-open{query}",
@@ -58,6 +63,7 @@ def _revert_open(client, headers, vial_id, cell_id=None):
 
 
 def _revert_deplete(client, headers, vial_id):
+    """Undo marking a vial used up."""
     return client.post(
         f"/api/vials/{vial_id}/correct/revert-deplete",
         headers=headers,
@@ -66,6 +72,7 @@ def _revert_deplete(client, headers, vial_id):
 
 
 def _correction_count(db):
+    """How many vial corrections the audit log holds."""
     return db.query(AuditLog).filter(AuditLog.action == "vial.corrected").count()
 
 

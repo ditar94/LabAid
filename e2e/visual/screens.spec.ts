@@ -54,6 +54,10 @@ async function animationsDone(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Go to a screen and wait until it has stopped loading and animating, so the screenshot is the
+ * same on every run.
+ */
 async function open(page: Page, screen: string): Promise<void> {
   await page.goto(`/${screen}`);
   await settle(page);
@@ -190,6 +194,46 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "order-documents");
     });
 
+    // The reagent-lot and cocktail-lot document popups share their rows,
+    // upload fields and delete prompt, so photograph both.
+    if (role === "lab_admin") test("lot documents", async ({ page }) => {
+      await open(page, "inventory");
+      await page.locator(".inventory-card-header").first().click();
+      await page.locator(".action-menu-trigger").first().click();
+      await page.locator(".action-menu-item").filter({ hasText: "Docs" }).first().click();
+      await expect(page.getByRole("heading", { name: /Documents for Lot/ })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "lot-documents");
+    });
+
+    // The lot menu's Edit, Fail QC and Archive popups, so a change to the
+    // shared lot dialogs shows up here.
+    for (const [item, heading, name] of [
+      ["Edit", /^Edit Lot$/, "lot-edit"],
+      ["Fail QC", /^Fail QC for Lot/, "lot-fail-qc"],
+      ["Archive", /^Archive Lot/, "lot-archive"],
+    ] as const) {
+      if (role === "lab_admin") test(`lot ${item.toLowerCase()} popup`, async ({ page }) => {
+        await open(page, "inventory");
+        await page.locator(".inventory-card-header").first().click();
+        await page.locator(".action-menu-trigger").first().click();
+        await page.locator(".action-menu-item").filter({ hasText: new RegExp(`^\\W*${item}$`) }).first().click();
+        await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+        await animationsDone(page);
+        await shot(page, name);
+      });
+    }
+
+    if (role === "lab_admin") test("cocktail documents", async ({ page }) => {
+      await open(page, "cocktails");
+      await page.getByText("T-Cell Panel").first().click();
+      await page.getByText("CK-2026-001").first().click();
+      await page.getByRole("button", { name: /^Documents/ }).first().click();
+      await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "cocktail-documents");
+    });
+
     test("supply detail", async ({ page }) => {
       await open(page, "supplies");
       await page.getByText("10 mL serological pipettes").first().click();
@@ -221,6 +265,10 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await open(page, "scan-search");
       await page.getByPlaceholder(/Scan barcode/).pressSequentially("CD45", { delay: 5 });
       await page.keyboard.press("Enter");
+      // networkidle can pass before the lookup request starts, which caught
+      // the button mid-"Looking up..." on iPhone Safari; wait for the search
+      // results' designation filter, which shows only once results are in.
+      await expect(page.locator('select:has(option[value="ivd"])')).toBeVisible();
       await settle(page);
       await shot(page, "scan-result");
     });

@@ -6664,6 +6664,12 @@ tr.lot-separator-row td {
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
+/* The global input rule outranks .guide-search, which let long text run
+   under the search icon; keep room for the icon. */
+.guide-search-wrapper input.guide-search {
+  padding-right: 2.25rem;
+}
+
 .guide-search:focus {
   outline: none;
   border-color: var(--primary);

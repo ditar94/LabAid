@@ -7,6 +7,7 @@ from tests.test_orders import _headers, _make_user
 
 
 def _lot(db, lab, number):
+    """Add a reagent and a lot awaiting QC."""
     ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD19", fluorochrome="PE")
     lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=ab.id, lot_number=number, qc_status=QCStatus.PENDING)
     db.add_all([ab, lot])
@@ -15,6 +16,7 @@ def _lot(db, lab, number):
 
 
 def _rows(client, user):
+    """The Lot Activity report's preview rows keyed by lot number."""
     res = client.get("/api/reports/lot-activity/preview", headers=_headers(user))
     assert res.status_code == 200, res.text
     return {r["lot_number"]: r for r in res.json()["rows"]}

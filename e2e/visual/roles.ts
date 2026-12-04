@@ -17,6 +17,10 @@ export const LAB_SCREENS = [
 export const SUPER_ADMIN_SCREENS = ["labs", "all-labs", "demos", "analytics", "tickets", "global-search", "users"];
 export const PASSWORD = "VisualPass123!";
 
+/**
+ * Where a role's saved session lives. `VISUAL_AUTH_DIR` lets the base and PR runs keep their
+ * sessions apart.
+ */
 export function authFile(role: string): string {
   return path.resolve(process.env.VISUAL_AUTH_DIR ?? ".visual-auth", `${role}.json`);
 }

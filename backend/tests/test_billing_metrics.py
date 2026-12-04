@@ -20,6 +20,7 @@ MONTHLY = {"id": "price_month", "unit_amount": 24900, "currency": "usd", "recurr
 
 
 def ts(moment: datetime) -> int:
+    """A datetime as the Unix timestamp Stripe uses."""
     return int(moment.timestamp())
 
 
@@ -52,6 +53,7 @@ LABS = {f"cus_{n}": (str(uuid.uuid4()), f"Lab {n}") for n in "ABCDEFGH"}
 
 
 class TestMonthlyAmount:
+    """A yearly price counts as one twelfth per month; a monthly price as itself."""
     def test_yearly_price_is_divided_by_twelve(self):
         assert monthly_amount_cents(sub("s", "cus_A", "active", price=YEARLY)) == 20000
 
@@ -60,6 +62,9 @@ class TestMonthlyAmount:
 
 
 class TestMrr:
+    """Monthly recurring revenue counts active and past-due subscriptions linked to a lab,
+    not trials or cancelled ones.
+    """
     def test_counts_active_and_past_due_but_not_trials_or_cancelled(self):
         subs = [
             sub("s1", "cus_A", "active", price=YEARLY),
@@ -80,6 +85,7 @@ class TestMrr:
 
 
 class TestTrendAndChurn:
+    """New and lost revenue by month, churn rates, revenue at risk and the plan mix."""
     def test_new_and_lost_revenue_and_churn_rates(self):
         subs = [
             # Paying all along.
@@ -131,6 +137,9 @@ class TestTrendAndChurn:
 
 
 class TestTrialCohorts:
+    """Trial outcomes by start month, following the customer across subscriptions, for the
+    last twelve months.
+    """
     def test_trial_outcomes_follow_the_customer_not_the_subscription(self):
         started = NOW - timedelta(days=20)
         subs = [
@@ -168,6 +177,7 @@ class TestTrialCohorts:
 
 
 class TestRenewals:
+    """Paying subscriptions that renew in the next ninety days."""
     def test_lists_paying_subscriptions_renewing_within_ninety_days(self):
         subs = [
             sub("r1", "cus_A", "active", price=MONTHLY, period_end=NOW + timedelta(days=10)),
@@ -189,13 +199,18 @@ class TestRenewals:
 
 
 class TestEndpoint:
+    """The super admin revenue endpoint: real labs only, refused for lab admins, unavailable
+    without Stripe, and cached until refreshed.
+    """
     @pytest.fixture(autouse=True)
     def _clear_cache(self):
+        """Empty the metrics cache before and after each test so results don't leak between tests."""
         billing_metrics_service._cache.clear()
         yield
         billing_metrics_service._cache.clear()
 
     def _mock_client(self, subs):
+        """A Stripe client mock that lists the given subscriptions."""
         client = MagicMock()
         stripe_objs = [MagicMock(to_dict=MagicMock(return_value=s)) for s in subs]
         client.subscriptions.list.return_value.auto_paging_iter.return_value = stripe_objs

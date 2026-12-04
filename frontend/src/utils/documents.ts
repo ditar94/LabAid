@@ -1,4 +1,4 @@
-/** Opens uploaded documents (QC certificates, order paperwork) in a new browser tab. */
+/** Opens uploaded documents (lot and cocktail QC certificates, order paperwork) in a new browser tab. */
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
@@ -27,6 +27,11 @@ function openInNewTab(path: string): void {
 /** Open a lot's uploaded document (such as a QC certificate) in a new tab. */
 export async function openDocumentInNewTab(documentId: string): Promise<void> {
   openInNewTab(`/documents/${encodeURIComponent(documentId)}`);
+}
+
+/** Open a cocktail lot's document (its QC report or CoA) in a new tab. */
+export function openCocktailDocumentInNewTab(documentId: string): void {
+  openInNewTab(`/cocktail-documents/${encodeURIComponent(documentId)}`);
 }
 
 /** Open a document attached to an order (quote, packing slip) in a new tab. */

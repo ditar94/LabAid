@@ -13,11 +13,12 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token,
+    decode_access_token,
     generate_invite_token,
     hash_password,
     verify_password,
 )
-from app.middleware.auth import COOKIE_NAME, get_current_user, require_role
+from app.middleware.auth import COOKIE_NAME, get_current_user, require_role, revoke_session, same_session
 from app.models.models import AuthProviderType, Lab, LabAuthProvider, User, UserRole
 from app.routers.auth_providers import password_enabled
 from app.services.audit import log_audit, snapshot_lab, snapshot_user
@@ -295,8 +296,18 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
 
 
 @router.post("/logout")
-def logout(response: Response):
-    """Clear auth cookies."""
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Sign out: end this session on the server and clear the cookie.
+
+    Clearing the cookie alone would leave a copied token working until it
+    expired, so the session id is recorded as revoked.
+    """
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:] if auth_header.startswith("Bearer ") else request.cookies.get(COOKIE_NAME)
+    payload = decode_access_token(token) if token else None
+    if payload:
+        revoke_session(db, payload)
+        db.commit()
     _clear_auth_cookies(response)
     return {"detail": "Logged out"}
 
@@ -337,7 +348,9 @@ def switch_lab(
             status_code=403,
             detail=f"{lab.name} requires single sign-on.",
         )
-    token = create_access_token({"sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value})
+    token = create_access_token({
+        "sub": str(seat.id), "lab_id": str(lab.id), "role": seat.role.value, **same_session(current_user),
+    })
     _set_auth_cookies(response, token)
     return TokenResponse(access_token=token)
 
@@ -537,6 +550,9 @@ def reset_password(
     invite_token = generate_invite_token()
     target.hashed_password = hash_password(secrets.token_urlsafe(32))
     target.must_change_password = True
+    # An admin reset is often a response to a compromised account, so it
+    # signs the person out everywhere.
+    target.sessions_revoked_at = datetime.now(timezone.utc)
     target.invite_token = invite_token
     target.invite_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
 
@@ -596,6 +612,7 @@ def accept_invite(
     user.invite_token = None
     user.invite_token_expires_at = None
     user.must_change_password = False
+    user.sessions_revoked_at = datetime.now(timezone.utc)
 
     _audit_account_event(db, user, "user.password_set_via_invite")
 
@@ -857,6 +874,8 @@ def change_password(
 
     login_user.hashed_password = hash_password(body.new_password)
     login_user.must_change_password = False
+    # Sign out every other session; the fresh token issued below keeps this one.
+    login_user.sessions_revoked_at = datetime.now(timezone.utc)
 
     _audit_account_event(db, current_user, "user.password_changed", entity_id=login_user.id)
 
@@ -897,6 +916,7 @@ def impersonate_lab(
         "lab_id": str(lab.id),
         "role": UserRole.SUPER_ADMIN.value,
         "impersonating": True,
+        **same_session(current_user),
     })
 
     _set_auth_cookies(response, token)
@@ -940,6 +960,7 @@ def end_impersonate(
         "sub": str(current_user.id),
         "lab_id": None,
         "role": UserRole.SUPER_ADMIN.value,
+        **same_session(current_user),
     })
 
     _set_auth_cookies(response, token)

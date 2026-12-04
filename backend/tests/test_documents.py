@@ -22,6 +22,7 @@ from app.models.models import (
 
 @pytest.fixture()
 def antibody(db, lab):
+    """A reagent in the test lab."""
     ab = Antibody(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -37,6 +38,7 @@ def antibody(db, lab):
 
 @pytest.fixture()
 def lot(db, lab, antibody):
+    """A lot of that reagent to attach QC documents to."""
     lot = Lot(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -52,6 +54,9 @@ def lot(db, lab, antibody):
 
 
 class TestDocumentUpload:
+    """Uploading a lot document: stored with its file details, refused for unknown lots and
+    without sign-in.
+    """
     def test_upload_document(self, client, auth_headers, lot):
         """Upload a document to a lot (local filesystem fallback)."""
         file_content = b"fake PDF content"
@@ -100,6 +105,7 @@ class TestDocumentUpload:
 
 
 class TestDocumentList:
+    """Listing a lot's documents."""
     def test_list_lot_documents(self, client, auth_headers, lot):
         # Upload first
         client.post(
@@ -125,6 +131,7 @@ class TestDocumentList:
 
 
 class TestDocumentDownload:
+    """Downloading a document, including a PDF uploaded with a generic file type, which is served as PDF."""
     def test_download_document(self, client, auth_headers, lot):
         # Upload
         upload_res = client.post(
@@ -159,6 +166,7 @@ class TestDocumentDownload:
 
 
 class TestDocumentEditDelete:
+    """Editing a document's details and deleting it."""
     def test_update_document_metadata(self, client, auth_headers, lot):
         upload_res = client.post(
             f"/api/documents/lots/{lot.id}",
@@ -195,6 +203,7 @@ class TestDocumentEditDelete:
 
 
 class TestDocumentRoleAccess:
+    """Techs can't upload lot documents."""
     def test_tech_cannot_upload(self, client, db, lab, lot):
         """Techs should not be able to upload documents."""
         tech = User(
@@ -226,6 +235,7 @@ class TestDocumentRoleAccess:
 
 
 class TestDocumentSizeLimit:
+    """Files over the size limit or of a type that isn't allowed are refused."""
     def test_reject_oversized_file(self, client, auth_headers, lot, monkeypatch):
         """Files exceeding MAX_UPLOAD_SIZE_MB are rejected."""
         from app.routers import documents
@@ -251,6 +261,7 @@ class TestDocumentSizeLimit:
 
 
 class TestIntegrityCheck:
+    """The stored-file integrity check: super admin only."""
     def test_integrity_check_ok(self, client, super_admin):
         """Super admin can run integrity checks."""
         token = create_access_token({
@@ -291,6 +302,7 @@ class TestIntegrityCheck:
 
 @pytest.fixture()
 def cocktail_lot(db, lab, admin_user):
+    """A prepared cocktail lot to attach documents to."""
     recipe = CocktailRecipe(id=uuid.uuid4(), lab_id=lab.id, name="Panel 1", shelf_life_days=7)
     lot = CocktailLot(
         id=uuid.uuid4(),

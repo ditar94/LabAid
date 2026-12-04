@@ -1015,6 +1015,24 @@ def sealed_stock(db: Session, ab: Antibody) -> int:
     )
 
 
+def sealed_stock_by_antibody(db: Session, lab_id: UUID, today: date) -> dict[UUID, int]:
+    """Usable sealed vials per antibody in a lab, in one query.
+
+    Same rule as ``sealed_stock``, for screens and jobs that check every
+    reagent in a lab: asking per reagent cost one query each, which for a
+    lab with a few hundred reagents meant hundreds of queries per page.
+    Antibodies with no usable sealed vials are absent; read with ``.get(id, 0)``.
+    """
+    rows = (
+        db.query(Lot.antibody_id, func.count(Vial.id))
+        .join(Vial, Lot.id == Vial.lot_id)
+        .filter(Lot.lab_id == lab_id, *usable_lot_filters(today), Vial.status == VialStatus.SEALED)
+        .group_by(Lot.antibody_id)
+        .all()
+    )
+    return dict(rows)
+
+
 def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = None) -> list[OrderEmail]:
     """Add an order request for each antibody whose sealed stock fell below its reorder point.
 

@@ -16,11 +16,13 @@ TODAY = date(2026, 12, 2)
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who can't change max stock and gets no alert email."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, whose items must never show in this lab's alerts or be changed by it."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -28,6 +30,9 @@ def other_lab(db):
 
 
 def _antibody(db, lab, *, sealed=0, max_stock=None, threshold=None, reorder_quantity=None, active=True):
+    """Add a reagent with `sealed` sealed vials in one approved lot, and the given reorder
+    level, max and order quantity.
+    """
     ab = Antibody(
         id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="PE", is_active=active,
         low_stock_threshold=threshold, max_stock=max_stock, reorder_quantity=reorder_quantity,
@@ -53,6 +58,9 @@ def _set_sealed(db, ab, count):
 
 
 def _supply(db, lab, *, stock=0, max_stock=None, threshold=None, reorder=None, pack="case", per_pack=10):
+    """Add a supply with `stock` units on hand and the given reorder level, order quantity,
+    max and pack size.
+    """
     supply = Supply(
         lab_id=lab.id, name="12 x 75 mm FACS tubes", unit_name="bag", package_name=pack, units_per_package=per_pack,
         low_stock_threshold=threshold, reorder_quantity=reorder, max_stock=max_stock,
@@ -66,6 +74,7 @@ def _supply(db, lab, *, stock=0, max_stock=None, threshold=None, reorder=None, p
 
 
 def _digest(db):
+    """Build today's alert emails and save the overstock stamps they set."""
     emails = build_alert_digests(db, today=TODAY)
     db.commit()
     return emails
@@ -75,6 +84,8 @@ def _digest(db):
 
 
 class TestSavingMaxStock:
+    """Saving a max stock level: audited, refused below the reorder point, and never by a tech or another lab.
+    """
     def test_antibody_max_is_saved_and_audited(self, client, db, lab, auth_headers):
         ab = _antibody(db, lab, threshold=2)
         res = client.patch(f"/api/antibodies/{ab.id}", json={"max_stock": 10}, headers=auth_headers)
@@ -144,6 +155,7 @@ class TestSavingMaxStock:
 
 
 class TestSupplyFlag:
+    """A supply is flagged overstocked only when stock is above its max."""
     def test_over_max_is_flagged(self, client, db, lab, auth_headers):
         supply = _supply(db, lab, stock=31, max_stock=24)
         res = client.get(f"/api/supplies/{supply.id}", headers=auth_headers)
@@ -162,6 +174,9 @@ class TestSupplyFlag:
 
 
 class TestOrderUpToMax:
+    """Suggested order quantities: the item's order quantity when set, otherwise enough to
+    reach max, in whole packs for supplies.
+    """
     def test_antibody_without_order_quantity_orders_up_to_max(self, db, lab):
         ab = _antibody(db, lab, threshold=3, max_stock=10)
         assert order_service.antibody_reorder_quantity(ab, 2) == 8
@@ -194,6 +209,9 @@ class TestOrderUpToMax:
 
 
 class TestDigest:
+    """Overstocked items in the daily alert email: listed once until they come back down or
+    the max changes, scoped to the lab, and only for approvers.
+    """
     def test_overstocked_antibody_emailed_once(self, db, lab, admin_user, tech):
         ab = _antibody(db, lab, sealed=12, max_stock=10)
         [email] = _digest(db)
@@ -283,6 +301,7 @@ class TestDigest:
 
 
 def _upload(client, headers, text, apply=False):
+    """Upload a supply spreadsheet, as a preview unless `apply` is set."""
     return client.post(
         "/api/supplies/import", params={"apply": apply},
         files={"file": ("supplies.csv", text.encode(), "text/csv")}, headers=headers,
@@ -290,6 +309,7 @@ def _upload(client, headers, text, apply=False):
 
 
 class TestImport:
+    """The max stock column in the supply spreadsheet import and export."""
     def test_max_stock_column_round_trips(self, client, db, lab, auth_headers):
         res = _upload(client, auth_headers, "Name,Counted by the,Reorder at,Max stock\nGloves,box,6,20\n", apply=True)
         assert res.status_code == 200, res.text

@@ -1,3 +1,11 @@
+/**
+ * The Reagents page: every antibody and IVD kit in the lab as a card or a
+ * table row, with stock against the reorder point and max stock, open order
+ * status, and filters (designation, needs reorder, overstocked, search).
+ * Expanding a reagent shows its lots, where each lot can be edited, QC
+ * approved or failed, documented, depleted, archived or drilled into to see
+ * its vials in storage. New reagents and lots are registered here too.
+ */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +27,11 @@ import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrati
 import { StorageView } from "../components/storage";
 import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
-import DocumentModal from "../components/DocumentModal";
+import EditLotModal from "../components/EditLotModal";
+import LotArchiveDialogs from "../components/LotArchiveDialogs";
+import LotQcDialogs from "../components/LotQcDialogs";
+import { useLotArchiveFlow } from "../hooks/useLotArchiveFlow";
+import { useLotQcFlow } from "../hooks/useLotQcFlow";
 import { todayISO } from "../utils/format";
 import { downloadCountSheet } from "../utils/download";
 import { isUsableStockLot } from "../utils/lotActions";
@@ -61,6 +73,7 @@ type InventoryRow = {
 
 const CARD_COLLAPSE_MS = 0;
 
+/** Reagent list with lot management; `?antibodyId=` opens one reagent, `?labId=` switches lab. */
 export default function InventoryPage() {
   const { user, labSettings } = useAuth();
   const { labs, fluorochromes, storageUnits, selectedLab, setSelectedLab, refreshFluorochromes } = useSharedData();
@@ -87,14 +100,6 @@ export default function InventoryPage() {
     totalCount: number;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const [archivePrompt, setArchivePrompt] = useState<{ lotId: string; lotNumber: string } | null>(null);
-  const [archiveWarning, setArchiveWarning] = useState<{
-    lotId: string;
-    lotNumber: string;
-    sealedCount: number;
-  } | null>(null);
-  const [archiveNote, setArchiveNote] = useState("");
-  const [archiveLoading, setArchiveLoading] = useState(false);
   const [autoExpandedId, setAutoExpandedId] = useState<string | null>(null);
   const [archiveAbPrompt, setArchiveAbPrompt] = useState<{ id: string; label: string } | null>(null);
   const [archiveAbNote, setArchiveAbNote] = useState("");
@@ -131,13 +136,6 @@ export default function InventoryPage() {
   const [editAbId, setEditAbId] = useState<string | null>(null);
   const [editAbForm, setEditAbForm] = useState(EMPTY_AB_FORM);
   const [editAbLoading, setEditAbLoading] = useState(false);
-  const [modalLot, setModalLot] = useState<Lot | null>(null);
-  const [qcBlockedLot, setQcBlockedLot] = useState<Lot | null>(null);
-  const [qcConfirmLot, setQcConfirmLot] = useState<Lot | null>(null);
-  const [qcFailLot, setQcFailLot] = useState<Lot | null>(null);
-  const [qcNote, setQcNote] = useState("");
-  const [qcError, setQcError] = useState<string | null>(null);
-  const [docModalApproveAfter, setDocModalApproveAfter] = useState(false);
 
   // Lot drill-down
   const [drilldownLotId, setDrilldownLotId] = useState<string | null>(null);
@@ -147,8 +145,6 @@ export default function InventoryPage() {
   const [drilldownStockLoading, setDrilldownStockLoading] = useState(false);
   const [lotFormAvailableSlots, setLotFormAvailableSlots] = useState<number | null>(null);
   const [editLot, setEditLot] = useState<Lot | null>(null);
-  const [editLotForm, setEditLotForm] = useState({ lot_number: "", vendor_barcode: "", expiration_date: "", reason: "" });
-  const [editLotLoading, setEditLotLoading] = useState(false);
 
   const [abForm, setAbForm] = useState(EMPTY_AB_FORM);
 
@@ -197,23 +193,6 @@ export default function InventoryPage() {
     setExpandedId(antibodyId);
   }, [expandedId, closingId, clearCollapseTimer]);
 
-  // ESC closes topmost modal
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (archivePrompt) { setArchivePrompt(null); return; }
-      if (archiveWarning) { setArchiveWarning(null); return; }
-      if (qcBlockedLot) { setQcBlockedLot(null); return; }
-      if (editLot) { setEditLot(null); return; }
-      if (editAbId) { setEditAbId(null); return; }
-      if (confirmAction) { setConfirmAction(null); return; }
-      if (archiveAbPrompt) { setArchiveAbPrompt(null); return; }
-      if (modalLot) { setModalLot(null); return; }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [archivePrompt, archiveWarning, qcBlockedLot, editLot, editAbId, confirmAction, archiveAbPrompt, modalLot]);
-
   // If deep-linked with a labId, switch to that lab
   useEffect(() => {
     if (requestedLabId && labs.some((lab) => lab.id === requestedLabId)) {
@@ -226,6 +205,35 @@ export default function InventoryPage() {
     queryClient.invalidateQueries({ queryKey: ["lots"] });
     queryClient.invalidateQueries({ queryKey: ["temp-storage"] });
   }, [queryClient]);
+
+  const qcFlow = useLotQcFlow({
+    onLotUpdated: (updatedLot) => {
+      queryClient.setQueryData<Lot[]>(
+        ["lots", selectedLab, { includeArchived: true }],
+        (old) => old?.map((l) => (l.id === updatedLot.id ? updatedLot : l)),
+      );
+      invalidateInventory();
+    },
+  });
+
+  const archiveFlow = useLotArchiveFlow({ onArchived: invalidateInventory });
+
+  // ESC closes topmost modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (archiveFlow.prompt) { archiveFlow.setPrompt(null); return; }
+      if (archiveFlow.warning) { archiveFlow.setWarning(null); return; }
+      if (qcFlow.blockedLot) { qcFlow.setBlockedLot(null); return; }
+      if (editLot) { setEditLot(null); return; }
+      if (editAbId) { setEditAbId(null); return; }
+      if (confirmAction) { setConfirmAction(null); return; }
+      if (archiveAbPrompt) { setArchiveAbPrompt(null); return; }
+      if (qcFlow.docLot) { qcFlow.closeDocs(); return; }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [archiveFlow, qcFlow, editLot, editAbId, confirmAction, archiveAbPrompt]);
 
   useEffect(() => {
     if (!requestedAntibodyId) return;
@@ -670,47 +678,6 @@ export default function InventoryPage() {
     }
   };
 
-  const openEditLot = (lot: Lot) => {
-    setEditLotForm({
-      lot_number: lot.lot_number,
-      vendor_barcode: lot.vendor_barcode || "",
-      expiration_date: lot.expiration_date || "",
-      reason: "",
-    });
-    setEditLot(lot);
-  };
-
-  // After QC approval the lot number and expiry are locked for techs, and a
-  // supervisor changing them must say why (the server enforces both).
-  const editLotApproved = editLot?.qc_status === "approved";
-  const editLotIdentityLocked = editLotApproved && !canEdit;
-  const editLotNeedsReason = editLotApproved && canEdit && !!editLot && (
-    editLotForm.lot_number !== editLot.lot_number ||
-    editLotForm.expiration_date !== (editLot.expiration_date || "")
-  );
-
-  const handleEditLot = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editLot) return;
-    resetMessages();
-    setEditLotLoading(true);
-    try {
-      await api.patch(`/lots/${editLot.id}`, {
-        lot_number: editLotForm.lot_number,
-        vendor_barcode: editLotForm.vendor_barcode || null,
-        expiration_date: editLotForm.expiration_date || null,
-        reason: editLotNeedsReason ? editLotForm.reason.trim() : null,
-      });
-      setMessage("Lot updated.");
-      setEditLot(null);
-      invalidateInventory();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to update lot");
-    } finally {
-      setEditLotLoading(false);
-    }
-  };
-
   const handleCreateLot = async (e: FormEvent) => {
     e.preventDefault();
     const targetAntibody = antibodies.find((a) => a.id === expandedId) || null;
@@ -758,90 +725,6 @@ export default function InventoryPage() {
       setError(err.response?.data?.detail || "Failed to create lot");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const requestQCApprove = (lotId: string) => {
-    const lot = lots.find((l) => l.id === lotId) || null;
-    setQcNote("");
-    setQcError(null);
-    setQcConfirmLot(lot);
-  };
-
-  const requestQCFail = (lot: Lot) => {
-    setQcNote("");
-    setQcError(null);
-    setQcFailLot(lot);
-  };
-
-  const closeQcModals = () => {
-    setQcConfirmLot(null);
-    setQcFailLot(null);
-  };
-
-  const updateQC = async (lotId: string, status: "approved" | "failed") => {
-    try {
-      const { data: updatedLot } = await api.patch<Lot>(`/lots/${lotId}/qc`, {
-        qc_status: status,
-        note: qcNote.trim() || null,
-      });
-      queryClient.setQueryData<Lot[]>(
-        ["lots", selectedLab, { includeArchived: true }],
-        (old) => old?.map((l) => (l.id === lotId ? updatedLot : l)),
-      );
-      invalidateInventory();
-      closeQcModals();
-    } catch (err: any) {
-      if (status === "approved" && err.response?.status === 409) {
-        setQcConfirmLot(null);
-        const lot = lots.find((l) => l.id === lotId) || null;
-        setQcBlockedLot(lot);
-      } else {
-        setQcError(err.response?.data?.detail || "Failed to update QC");
-      }
-    }
-  };
-
-  const handleArchive = async (lotId: string, note?: string) => {
-    setArchiveLoading(true);
-    try {
-      const body = note ? { note } : undefined;
-      await api.patch(`/lots/${lotId}/archive`, body);
-      invalidateInventory();
-      setArchivePrompt(null);
-      setArchiveWarning(null);
-      setArchiveNote("");
-    } catch {
-      // keep UI stable on failure
-    } finally {
-      setArchiveLoading(false);
-    }
-  };
-
-  const initiateArchive = (lot: Lot) => {
-    // If unarchiving, just do it directly
-    if (lot.is_archived) {
-      handleArchive(lot.id);
-      return;
-    }
-
-    const sealedCount = lot.vial_counts?.sealed ?? 0;
-    const isExpired = lot.expiration_date
-      ? new Date(lot.expiration_date) < new Date()
-      : false;
-
-    // Show warning if there are sealed vials and lot isn't expired
-    if (sealedCount > 0 && !isExpired) {
-      setArchiveWarning({
-        lotId: lot.id,
-        lotNumber: lot.lot_number,
-        sealedCount,
-      });
-    } else {
-      // Go directly to archive note prompt. Expired stock is the usual reason
-      // to archive, so the note starts filled in (still editable).
-      setArchiveNote(isExpired ? "Expired" : "");
-      setArchivePrompt({ lotId: lot.id, lotNumber: lot.lot_number });
     }
   };
 
@@ -1007,7 +890,7 @@ export default function InventoryPage() {
               qcDocRequired={labSettings.qc_doc_required ?? false}
               storageEnabled={storageEnabled}
               lotAgeBadgeMap={lotAgeBadgeMap}
-              onApproveQC={(id) => requestQCApprove(id)}
+              onApproveQC={(id) => qcFlow.requestApprove(lots.find((l) => l.id === id) || null)}
               onDeplete={(lot) =>
                 setConfirmAction({
                   lotId: lot.id,
@@ -1017,10 +900,10 @@ export default function InventoryPage() {
                   totalCount: lot.vial_counts?.total ?? 0,
                 })
               }
-              onOpenDocs={(lot) => setModalLot(lot)}
-              onArchive={initiateArchive}
-              onFailQC={requestQCFail}
-              onEditLot={openEditLot}
+              onOpenDocs={qcFlow.openDocs}
+              onArchive={archiveFlow.start}
+              onFailQC={qcFlow.requestFail}
+              onEditLot={setEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
                 if (unitId) navigate(`/storage?lotId=${lot.id}&unitId=${unitId}`);
@@ -1036,7 +919,7 @@ export default function InventoryPage() {
               qcDocRequired={labSettings.qc_doc_required ?? false}
               storageEnabled={storageEnabled}
               lotAgeBadgeMap={lotAgeBadgeMap}
-              onApproveQC={(id) => requestQCApprove(id)}
+              onApproveQC={(id) => qcFlow.requestApprove(lots.find((l) => l.id === id) || null)}
               onDeplete={(lot) =>
                 setConfirmAction({
                   lotId: lot.id,
@@ -1046,10 +929,10 @@ export default function InventoryPage() {
                   totalCount: lot.vial_counts?.total ?? 0,
                 })
               }
-              onOpenDocs={(lot) => setModalLot(lot)}
-              onArchive={initiateArchive}
-              onFailQC={requestQCFail}
-              onEditLot={openEditLot}
+              onOpenDocs={qcFlow.openDocs}
+              onArchive={archiveFlow.start}
+              onFailQC={qcFlow.requestFail}
+              onEditLot={setEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
                 if (unitId) navigate(`/storage?lotId=${lot.id}&unitId=${unitId}`);
@@ -1529,249 +1412,25 @@ export default function InventoryPage() {
         </Modal>
       )}
       {editLot && (
-        <Modal onClose={() => setEditLot(null)} ariaLabel="Edit lot">
-          <div className="modal-content">
-            <h2>Edit Lot</h2>
-            <form onSubmit={handleEditLot} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <div className="form-group">
-                <label>Lot Number</label>
-                <input
-                  value={editLotForm.lot_number}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, lot_number: e.target.value })}
-                  required
-                  disabled={editLotIdentityLocked}
-                />
-              </div>
-              <div className="form-group">
-                <label>Vendor Barcode</label>
-                <input
-                  value={editLotForm.vendor_barcode}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, vendor_barcode: e.target.value })}
-                />
-              </div>
-              <div className="form-group">
-                <label>Expiration Date</label>
-                <input
-                  type="date"
-                  value={editLotForm.expiration_date}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, expiration_date: e.target.value })}
-                  disabled={editLotIdentityLocked}
-                />
-              </div>
-              {editLotIdentityLocked && (
-                <p className="field-hint">
-                  This lot has passed QC, so only a supervisor can change its lot number or expiration date.
-                </p>
-              )}
-              {editLotNeedsReason && (
-                <div className="form-group">
-                  <label>Reason for change</label>
-                  <input
-                    value={editLotForm.reason}
-                    onChange={(e) => setEditLotForm({ ...editLotForm, reason: e.target.value })}
-                    placeholder="e.g., Label misread at receiving"
-                    maxLength={500}
-                    required
-                  />
-                </div>
-              )}
-              <div className="action-btns" style={{ marginTop: "0.5rem" }}>
-                <button type="submit" disabled={editLotLoading}>
-                  {editLotLoading ? "Saving..." : "Save Changes"}
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => setEditLot(null)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        </Modal>
-      )}
-      {modalLot && (
-        <DocumentModal
-          lot={modalLot}
-          qcDocRequired={labSettings.qc_doc_required ?? false}
-          onClose={() => { setModalLot(null); setDocModalApproveAfter(false); }}
-          onDocumentsChange={() => { invalidateInventory(); }}
-          onUpload={() => {
-            setDocModalApproveAfter(false);
+        <EditLotModal
+          lot={editLot}
+          canEdit={canEdit}
+          onClose={() => setEditLot(null)}
+          onSubmitStart={resetMessages}
+          onError={setError}
+          onSaved={() => {
+            setMessage("Lot updated.");
+            setEditLot(null);
             invalidateInventory();
-            setModalLot(null);
           }}
-          onUploadAndApprove={docModalApproveAfter ? async () => {
-            const lotId = modalLot.id;
-            let updatedLot: Lot;
-            try {
-              const { data } = await api.patch<Lot>(`/lots/${lotId}/qc`, { qc_status: "approved" });
-              updatedLot = data;
-            } catch (err: any) {
-              throw new Error(
-                err?.response?.data?.detail ||
-                "Upload succeeded, but lot approval failed.",
-              );
-            }
-            queryClient.setQueryData<Lot[]>(
-              ["lots", selectedLab, { includeArchived: true }],
-              (old) => old?.map((l) => (l.id === lotId ? updatedLot : l)),
-            );
-            invalidateInventory();
-            setModalLot(null);
-            setDocModalApproveAfter(false);
-          } : undefined}
         />
       )}
-      {qcBlockedLot && (
-        <Modal onClose={() => setQcBlockedLot(null)} ariaLabel="QC document required">
-          <div className="modal-content">
-            <h2>QC Document Required</h2>
-            <p>
-              Your lab requires a QC verification document to be uploaded before a lot can be approved.
-              Please upload a QC document for Lot <strong>{qcBlockedLot.lot_number}</strong>.
-            </p>
-            <div className="action-btns" style={{ marginTop: "1rem" }}>
-              <button
-                onClick={() => {
-                  const lot = qcBlockedLot;
-                  setQcBlockedLot(null);
-                  setDocModalApproveAfter(true);
-                  setModalLot(lot);
-                }}
-              >
-                Continue
-              </button>
-              <button className="btn-secondary" onClick={() => setQcBlockedLot(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {qcConfirmLot && (
-        <Modal onClose={() => setQcConfirmLot(null)} ariaLabel="Confirm QC approval">
-          <div className="modal-content">
-            <h2>Approve QC for Lot {qcConfirmLot.lot_number}?</h2>
-            <p className="page-desc">
-              This will mark the lot as QC approved. This action is recorded in the audit log.
-            </p>
-            <div className="form-group">
-              <label>Note (optional)</label>
-              <textarea
-                placeholder="e.g., Lot-to-lot comparison within limits"
-                value={qcNote}
-                onChange={(e) => setQcNote(e.target.value)}
-                rows={2}
-                maxLength={1000}
-              />
-            </div>
-            {qcError && <p className="error">{qcError}</p>}
-            <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
-              <button className="btn-chip btn-chip-success" onClick={() => updateQC(qcConfirmLot.id, "approved")}>
-                Approve
-              </button>
-              <button className="btn-secondary" onClick={() => setQcConfirmLot(null)}>Cancel</button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {qcFailLot && (
-        <Modal onClose={() => setQcFailLot(null)} ariaLabel="Fail QC">
-          <div className="modal-content">
-            <h2>Fail QC for Lot {qcFailLot.lot_number}?</h2>
-            <p className="page-desc">
-              Vials from a failed lot can't be opened. The reason is recorded in the audit log.
-            </p>
-            <div className="form-group">
-              <label>Reason</label>
-              <textarea
-                placeholder="e.g., MFI shifted outside the acceptance range"
-                value={qcNote}
-                onChange={(e) => setQcNote(e.target.value)}
-                rows={3}
-                maxLength={1000}
-              />
-            </div>
-            {qcError && <p className="error">{qcError}</p>}
-            <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
-              <button
-                className="btn-danger"
-                disabled={!qcNote.trim()}
-                onClick={() => updateQC(qcFailLot.id, "failed")}
-              >
-                Fail QC
-              </button>
-              <button className="btn-secondary" onClick={() => setQcFailLot(null)}>Cancel</button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {archiveWarning && (
-        <Modal onClose={() => setArchiveWarning(null)} ariaLabel="Archive lot warning">
-          <div className="modal-content">
-            <h2>Archive Lot {archiveWarning.lotNumber}?</h2>
-            <p className="page-desc" style={{ color: "var(--warning-500)" }}>
-              This lot still has <strong>{archiveWarning.sealedCount}</strong> sealed vial{archiveWarning.sealedCount === 1 ? "" : "s"} available and is not expired.
-            </p>
-            <p className="page-desc">
-              Are you sure you want to archive this lot? Archived lots will no longer appear in storage grids.
-            </p>
-            <div className="action-btns" style={{ marginTop: "1rem" }}>
-              <button
-                className="btn-danger"
-                onClick={() => {
-                  const { lotId, lotNumber } = archiveWarning;
-                  setArchiveWarning(null);
-                  setArchiveNote("");
-                  setArchivePrompt({ lotId, lotNumber });
-                }}
-              >
-                Yes, Continue to Archive
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setArchiveWarning(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {archivePrompt && (
-        <Modal onClose={() => setArchivePrompt(null)} ariaLabel="Archive lot">
-          <div className="modal-content">
-            <h2>Archive Lot {archivePrompt.lotNumber}</h2>
-            <p className="page-desc">
-              Add an optional note about why this lot is being archived.
-            </p>
-            <div className="form-group">
-              <label>Archive Note (optional)</label>
-              <textarea
-                value={archiveNote}
-                onChange={(e) => setArchiveNote(e.target.value)}
-                rows={3}
-                placeholder='e.g., "QC Failed"'
-              />
-            </div>
-            <div className="action-btns" style={{ marginTop: "1rem" }}>
-              <button
-                className="btn-danger"
-                onClick={() =>
-                  handleArchive(archivePrompt.lotId, archiveNote.trim() || undefined)
-                }
-                disabled={archiveLoading}
-              >
-                {archiveLoading ? "Archiving..." : "Archive Lot"}
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={() => setArchivePrompt(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <LotQcDialogs
+        flow={qcFlow}
+        qcDocRequired={labSettings.qc_doc_required ?? false}
+        onChanged={invalidateInventory}
+      />
+      <LotArchiveDialogs flow={archiveFlow} />
     </div>
   );
 }

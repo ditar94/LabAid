@@ -213,11 +213,26 @@ class User(Base):
     invite_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     failed_login_attempts = Column(Integer, default=0, nullable=False, server_default="0")
     locked_until = Column(DateTime(timezone=True), nullable=True)
+    # Sessions signed in before this moment stop working. Set on the home row
+    # when the password changes or is reset, so a stolen session can't outlast it.
+    sessions_revoked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     lab = relationship("Lab", back_populates="users")
     primary_user = relationship("User", remote_side=[id])
     external_identities = relationship("ExternalIdentity", back_populates="user")
+
+
+class RevokedSession(Base):
+    """A signed-out session. Its token is refused until it would have expired.
+
+    Tokens are stateless, so signing out records the session id here; rows
+    past ``expires_at`` are pruned as new ones are added.
+    """
+    __tablename__ = "revoked_sessions"
+
+    sid = Column(String(64), primary_key=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class LabAuthProvider(Base):

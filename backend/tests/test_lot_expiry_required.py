@@ -16,11 +16,13 @@ from tests.test_orders import _headers, _make_user
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who registers lots."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 @pytest.fixture()
 def antibody(db, lab):
+    """A reagent in the test lab to register lots for."""
     ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD19", fluorochrome="PE")
     db.add(ab)
     db.commit()
@@ -28,6 +30,7 @@ def antibody(db, lab):
 
 
 def _create_lot(client, user, antibody, **fields):
+    """Create a lot through the API with the given fields."""
     return client.post(
         "/api/lots/",
         headers=_headers(user),
@@ -36,11 +39,15 @@ def _create_lot(client, user, antibody, **fields):
 
 
 def _created_note(db, lot_id):
+    """The note on the lot's creation audit row."""
     entry = db.query(AuditLog).filter(AuditLog.action == "lot.created", AuditLog.entity_id == lot_id).one()
     return entry.note
 
 
 class TestCreateLot:
+    """A new lot needs an expiry date unless the user says none is printed, which is noted
+    in the audit log, as is a lot that arrives already expired.
+    """
     def test_blank_expiry_refused(self, client, db, tech, antibody):
         res = _create_lot(client, tech, antibody)
 
@@ -75,7 +82,9 @@ class TestCreateLot:
 
 
 class TestLotRequest:
+    """A tech's new-lot request has the same expiry rule, and the choice carries through approval."""
     def _submit(self, client, user, **fields):
+        """Submit a new-lot request through the API with the given fields."""
         return client.post(
             "/api/lot-requests/",
             headers=_headers(user),
