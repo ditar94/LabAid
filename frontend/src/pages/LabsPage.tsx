@@ -1,3 +1,8 @@
+/**
+ * Super admin Labs page: every customer lab with its billing status, trial and subscription
+ * details, and support actions (suspend, extend trial, upgrade, delete).
+ */
+
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +32,10 @@ interface SubDetailsData {
   cancel_at_period_end: boolean;
 }
 
+/**
+ * A lab's live Stripe subscription details. Reading them can correct the lab's billing status
+ * on the server, so the lab list is refreshed afterwards.
+ */
 function SubDetails({ labId }: { labId: string }) {
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery<SubDetailsData | null>({
@@ -55,6 +64,7 @@ function SubDetails({ labId }: { labId: string }) {
   );
 }
 
+/** The Labs page. Super admin only. */
 export default function LabsPage() {
   const { refreshLabs } = useSharedData();
   const queryClient = useQueryClient();

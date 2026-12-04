@@ -90,6 +90,10 @@ interface AntibodyFormProps {
 
 // ── Info Button Component ────────────────────────────────────────────────────
 
+/**
+ * Small info icon that shows a field's explanation on hover or tap, used next to labels a new
+ * user may not understand (stability, thresholds).
+ */
 function InfoButton({ tooltip }: { tooltip: string }) {
   return (
     <span className="info-btn" tabIndex={-1}>
@@ -101,6 +105,10 @@ function InfoButton({ tooltip }: { tooltip: string }) {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Fields for a reagent (antibody or IVD kit), without the form element or buttons, so the
+ * inventory page, order form and lot request review can each wrap it with their own submit.
+ */
 export default function AntibodyForm({
   values,
   onChange,

@@ -1,3 +1,5 @@
+/** Super admin page for the demo program: the pool of demo labs and the people who asked for a demo. */
+
 import { useCallback, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -42,6 +44,10 @@ const LAB_STATUSES = [
   { key: "expired", label: "Expired" },
 ];
 
+/**
+ * Manage demo labs (add more to the pool, reset, extend or end one) and browse demo leads by
+ * status, with sorting and paging.
+ */
 export default function DemoPage() {
   const queryClient = useQueryClient();
   const { addToast } = useToast();

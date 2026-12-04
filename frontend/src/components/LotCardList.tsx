@@ -12,6 +12,10 @@ import { formatDate } from "../utils/format";
 import { buildLotActions, isLotInactive } from "../utils/lotActions";
 import { useLotBarcodeCopy } from "../hooks/useLotBarcodeCopy";
 
+/**
+ * Show a reagent's lots as cards on phones, active lots first and used-up or archived lots
+ * after a divider, with the same actions LotTable offers.
+ */
 export default function LotCardList({
   lots,
   sealedOnly,

@@ -1,3 +1,8 @@
+/**
+ * Shared wording and rules for orders: status labels, badge colors, plain-language status
+ * hints, and which statuses count as open or receivable. Mirrors the server's order_service.
+ */
+
 import type { ReagentOrder, ReagentOrderStatus } from "../api/types";
 import { pluralize } from "./stock";
 
@@ -57,10 +62,14 @@ export function orderStatusHint(status: ReagentOrderStatus, approvalRequired: bo
 const OPEN_STATUSES: ReagentOrderStatus[] = ["requested", "approved", "ordered", "backordered"];
 const RECEIVABLE_STATUSES: ReagentOrderStatus[] = ["approved", "ordered", "backordered"];
 
+/** Whether an order is still in progress (requested, approved, ordered or backordered). */
 export const isOpenOrder = (order: ReagentOrder) => OPEN_STATUSES.includes(order.status);
+/** Whether deliveries can be received against this order: approved or later, and not yet closed. */
 export const isReceivableOrder = (order: ReagentOrder) => RECEIVABLE_STATUSES.includes(order.status);
+/** Same as `isReceivableOrder`, for when only the status is at hand. */
 export const isReceivableStatus = (status: ReagentOrderStatus) => RECEIVABLE_STATUSES.includes(status);
 
+/** Name to show for an order: the reagent or supply name, else the free-text item name. */
 export function orderItemLabel(order: ReagentOrder): string {
   return order.antibody_label || order.supply_label || order.item_name || "Unnamed item";
 }

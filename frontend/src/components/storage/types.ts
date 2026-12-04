@@ -1,3 +1,8 @@
+/**
+ * Types for the storage grid components: the props and handle pages use, and the internal
+ * modes and selection state of the workspace.
+ */
+
 import type { ReactNode } from "react";
 import type {
   StorageCell,

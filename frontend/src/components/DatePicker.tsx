@@ -1,3 +1,8 @@
+/**
+ * The app's one date field, so every form shows dates as MM/DD/YYYY and stores them as
+ * YYYY-MM-DD the way the API expects.
+ */
+
 import ReactDatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 

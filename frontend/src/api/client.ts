@@ -1,3 +1,8 @@
+/**
+ * The API client every screen uses: sends the session cookie, turns validation errors into
+ * readable sentences, and sends people to sign-in when their session has ended.
+ */
+
 import axios from "axios";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
@@ -5,6 +10,7 @@ const PUBLIC_PATHS = new Set(["/login", "/signup", "/setup", "/set-password", "/
 
 let sessionCheckPromise: Promise<boolean> | null = null;
 
+/** URL of the "who am I" check, built the same way as the API base. */
 function getAuthCheckUrl(): string {
   if (API_BASE_URL.startsWith("http://") || API_BASE_URL.startsWith("https://")) {
     return `${API_BASE_URL.replace(/\/$/, "")}/auth/me`;
@@ -13,6 +19,10 @@ function getAuthCheckUrl(): string {
   return `${base}/auth/me`;
 }
 
+/**
+ * Ask the server whether the session is still valid after a 401. Concurrent failures share one
+ * check, so a page firing ten requests doesn't make ten checks.
+ */
 async function verifySessionStillValid(): Promise<boolean> {
   if (sessionCheckPromise) return sessionCheckPromise;
   sessionCheckPromise = (async () => {

@@ -1,3 +1,8 @@
+/**
+ * Opening and depleting vials from any screen, including the server's "are you sure?" checks
+ * for lots pending QC or past expiry.
+ */
+
 import { useState, useCallback } from "react";
 import api from "../api/client";
 import type { StorageCell } from "../api/types";

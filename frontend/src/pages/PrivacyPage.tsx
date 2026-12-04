@@ -1,8 +1,11 @@
+/** Public Privacy Policy page, reachable without signing in. */
+
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import PrivacyContent from "../components/PrivacyContent";
 
+/** Show the Privacy Policy with a link back to the app or to sign-in. */
 export default function PrivacyPage() {
   const { user } = useAuth();
 

@@ -1,3 +1,7 @@
+/**
+ * Helpers that fetch a file from the API and save it under the file name the server gives.
+ */
+
 import api from "../api/client";
 
 /** Download a file from the API (a count sheet, a CSV, the lab's data export) under its server-given name. */

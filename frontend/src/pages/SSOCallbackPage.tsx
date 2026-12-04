@@ -1,3 +1,8 @@
+/**
+ * Where Microsoft or Google sign-in returns to. The server has already set the session cookie,
+ * or put an error code in the address.
+ */
+
 import { useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +17,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   lab_inactive: "Your lab is currently suspended. Contact support.",
 };
 
+/**
+ * On success, load the user and go to the app. On failure, explain the error in plain words
+ * with a link back to sign-in.
+ */
 export default function SSOCallbackPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();

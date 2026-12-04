@@ -1,3 +1,8 @@
+/**
+ * Form for creating or editing a cocktail recipe: name, shelf life, renewal limit, and its
+ * components in order.
+ */
+
 import { useState, useRef, useMemo, useCallback, type FormEvent } from "react";
 import {
   DndContext,
@@ -68,6 +73,10 @@ interface SortableRowProps {
   antibodyLabel: (ab: Antibody) => string;
 }
 
+/**
+ * One component row that can be dragged to reorder: a reagent from the lab's list, or free
+ * text for something LabAid doesn't track (a buffer, for example), with its volume.
+ */
 function SortableRow({
   row,
   availableAntibodies,
@@ -174,6 +183,7 @@ function SortableRow({
 }
 
 // ── Main Form ──────────────────────────────────────────────────────────────
+/** The recipe form. Components can be dragged into the order the lab wants them listed. */
 export function CocktailRecipeForm({
   onSubmit,
   onCancel,

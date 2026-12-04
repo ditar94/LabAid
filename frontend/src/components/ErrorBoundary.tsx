@@ -1,3 +1,9 @@
+/**
+ * Last-resort catch around the whole app: a crash in any screen shows a "Something went wrong"
+ * page with a refresh button instead of a blank page. Page-level errors are caught first by
+ * RouteErrorBoundary, which keeps the menu usable.
+ */
+
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {

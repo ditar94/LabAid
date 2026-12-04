@@ -1,3 +1,8 @@
+/**
+ * Dialog that moves a lab from Standard to Enterprise, showing what Stripe will charge today
+ * before the admin confirms.
+ */
+
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Modal } from "./Modal";
@@ -18,10 +23,15 @@ interface EnterpriseUpgradeModalProps {
   onSuccess: () => void;
 }
 
+/** Show cents as US dollars with cents, as on an invoice. */
 function formatCents(cents: number): string {
   return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/**
+ * Fetch Stripe's prorated price for upgrading now (credit for unused Standard time against the
+ * Enterprise charge), show it, and upgrade on confirm.
+ */
 export default function EnterpriseUpgradeModal({ onClose, onSuccess }: EnterpriseUpgradeModalProps) {
   const [preview, setPreview] = useState<UpgradePreview | null>(null);
   const [loading, setLoading] = useState(true);

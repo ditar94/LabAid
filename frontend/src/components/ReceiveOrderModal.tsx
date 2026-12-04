@@ -31,6 +31,11 @@ export default function ReceiveOrderModal(props: Props) {
   return props.order.supply_id ? <ReceiveSupplyOrderModal {...props} /> : <ReceiveReagentModal {...props} />;
 }
 
+/**
+ * Receive a reagent order. The user picks the reagent if the order didn't name one, enters or
+ * picks the lot, chooses storage and can attach the packing slip. Quantity starts at what is
+ * still owed on the order.
+ */
 function ReceiveReagentModal({ order, initialLot, onClose, onReceived }: Props) {
   const { labSettings } = useAuth();
   const { selectedLab, storageUnits } = useSharedData();

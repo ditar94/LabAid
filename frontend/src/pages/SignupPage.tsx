@@ -9,6 +9,10 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import api from "../api/client";
 import { preloadAppChunks } from "../utils/preload";
 
+/**
+ * Two steps: the person's name, email and lab name, then a password, so the first screen is
+ * quick to fill in.
+ */
 export default function SignupPage() {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();

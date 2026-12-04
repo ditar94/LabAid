@@ -19,6 +19,10 @@ const SSO_LABELS: Record<string, string> = {
   oidc_google: "Sign in with Google",
 };
 
+/**
+ * Ask for the email, look up how that person's lab signs in, then show a password field, SSO
+ * buttons or both.
+ */
 export default function LoginPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();

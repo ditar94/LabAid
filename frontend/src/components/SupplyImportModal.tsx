@@ -16,6 +16,10 @@ import { pluralize } from "../utils/stock";
 const ACTION_LABEL = { create: "New", update: "Update", unchanged: "No change" } as const;
 const ACTION_BADGE = { create: "badge-green", update: "badge-blue", unchanged: "badge-muted" } as const;
 
+/**
+ * Send the sheet to the server: with `apply` false it only checks the rows and returns a
+ * preview; with `apply` true it saves them.
+ */
 async function upload(file: File, apply: boolean): Promise<SupplyImportResult> {
   const form = new FormData();
   form.append("file", file);
@@ -23,6 +27,10 @@ async function upload(file: File, apply: boolean): Promise<SupplyImportResult> {
   return res.data;
 }
 
+/**
+ * Download the current list or a starter sheet, upload an edited one, preview each row's
+ * change (new, update, no change) and errors, and import only when there are none.
+ */
 export default function SupplyImportModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const { addToast } = useToast();

@@ -1,3 +1,9 @@
+/**
+ * Interactive storage grids: browse a box, follow one lot or scanned vials across boxes, open
+ * vials and move them between cells. Which of these applies is worked out from the props (see
+ * StorageViewProps in types.ts).
+ */
+
 import { useState, useMemo, useCallback, useImperativeHandle, forwardRef, useRef } from "react";
 import { X } from "lucide-react";
 import type { StorageCell, StorageUnit, StorageGrid as StorageGridData } from "../../api/types";

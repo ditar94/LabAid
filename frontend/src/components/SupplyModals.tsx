@@ -16,11 +16,17 @@ import { formatDate, formatDateTime } from "../utils/format";
 import { batchLabel, errorDetail } from "../utils/supplies";
 import { inPackages, pluralize } from "../utils/stock";
 
+/** Read a number field, treating a blank field as "not set" rather than zero. */
 const intOrNull = (v: string) => (v.trim() ? parseInt(v, 10) : null);
+/** Read a text field, treating a blank field as "not set" so the server clears it. */
 const textOrNull = (v: string) => v.trim() || null;
 
 // ── Create / edit ───────────────────────────────────────────────────────────
 
+/**
+ * Add or edit a supply: name, category, vendor, location, units and pack size, reorder level
+ * and maximum, and whether it tracks lots and expiry.
+ */
 export function SupplyFormModal({ supply, categories, locations, onClose }: {
   supply?: Supply;
   /** Existing categories (suggested as the user types) and the lab's saved locations. */
@@ -199,6 +205,10 @@ export type StockAction = "receive" | "use" | "discard";
 
 const ACTION_TITLE: Record<StockAction, string> = { receive: "Receive", use: "Use", discard: "Discard" };
 
+/**
+ * Receive, use or discard stock of a supply. Receiving can be entered in packs (cases) and is
+ * converted to units; discarding takes from the chosen lot.
+ */
 export function SupplyStockModal({ supply, action, batch, onClose }: {
   supply: Supply;
   action: StockAction;
@@ -334,11 +344,16 @@ const MOVEMENT_LABEL: Record<SupplyMovementKind, string> = {
   discarded: "Discarded",
 };
 
+/** How a history row shows its change: "+5", "-2", or "no change" for a count that matched the shelf. */
 function movementAmount(m: SupplyMovement): string {
   if (m.kind === "counted" && m.quantity === 0) return "no change";
   return m.quantity > 0 ? `+${m.quantity}` : String(m.quantity);
 }
 
+/**
+ * A supply's lots on the shelf and its stock history, with buttons for the stock actions and
+ * editing the user's role allows.
+ */
 export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction, onOrder, onEdit, onClose }: {
   supply: Supply;
   canChangeStock: boolean;
