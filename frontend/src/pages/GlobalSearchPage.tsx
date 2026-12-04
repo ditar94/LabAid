@@ -1,3 +1,8 @@
+/**
+ * Global Search: LabAid staff (super admins) look up a lab, reagent or lot
+ * across every lab, for example to answer a support ticket, and can enter
+ * the lab in support mode from a result.
+ */
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
@@ -8,6 +13,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { qcBadgeClass } from "../components/QcBadge";
 
+/** Searches all labs as the user types (debounced) and lists labs, reagents and lots found. */
 export default function GlobalSearchPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GlobalSearchResult | null>(null);
