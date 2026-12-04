@@ -17,6 +17,7 @@ from app.models.models import Antibody, AuditLog, Lab, Lot, Organization, User, 
 
 
 def _user(db, lab_id, role, email=None):
+    """Add an active user with the given role to a lab."""
     user = User(
         id=uuid.uuid4(),
         lab_id=lab_id,
@@ -33,12 +34,14 @@ def _user(db, lab_id, role, email=None):
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({"sub": str(user.id), "lab_id": str(user.lab_id), "role": user.role.value})
     return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, whose users this lab's admins must not manage."""
     lab = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(lab)
     db.commit()
@@ -249,6 +252,7 @@ def test_users_list_shows_own_lab_only(client, db, lab, other_lab):
 
 @pytest.fixture()
 def pending_lot(db, lab):
+    """A lot awaiting QC, for checking that a demoted user loses the right to approve it at once."""
     antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD3", fluorochrome="FITC")
     lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=antibody.id, lot_number="L-1")
     db.add_all([antibody, lot])

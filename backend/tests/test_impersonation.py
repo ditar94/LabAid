@@ -19,6 +19,7 @@ def other_lab_antibody(db):
 
 
 def _impersonation_headers(user, lab_id):
+    """Bearer headers for the super admin supporting (impersonating) the given lab."""
     token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(lab_id),
@@ -42,6 +43,7 @@ def test_super_admin_impersonation_scopes_to_target_lab(client, super_admin, oth
 
 
 def _update_audit(db, antibody_id):
+    """The audit row for a reagent update, read fresh from the database."""
     from app.models.models import AuditLog
     db.expire_all()
     return db.query(AuditLog).filter(

@@ -27,6 +27,7 @@ from app.models.models import (
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(user.lab_id),
@@ -36,6 +37,7 @@ def _headers(user):
 
 
 def _make_user(db, lab, role):
+    """Add an active user with the given role and a unique email to a lab."""
     user = User(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -53,11 +55,13 @@ def _make_user(db, lab, role):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab: can open vials but not set QC."""
     return _make_user(db, lab, UserRole.TECH)
 
 
 @pytest.fixture()
 def supervisor(db, lab):
+    """A supervisor in the test lab, who can pass or fail a lot's QC."""
     return _make_user(db, lab, UserRole.SUPERVISOR)
 
 
@@ -78,6 +82,7 @@ def _sealed_vial(db, lab, *, qc_status=QCStatus.APPROVED, expiration_date=None):
 
 
 def _open(client, user, vial, cell, force=False, reason=None):
+    """Open one vial through the API, optionally confirming past a warning with a reason."""
     return client.post(
         f"/api/vials/{vial.id}/open?force={str(force).lower()}",
         headers=_headers(user),
@@ -86,6 +91,7 @@ def _open(client, user, vial, cell, force=False, reason=None):
 
 
 def _bulk_open(client, user, cell, force=False, reason=None):
+    """Open the vial in one cell through the bulk-open endpoint, which must apply the same checks."""
     return client.post(
         "/api/vials/bulk-open",
         headers=_headers(user),
@@ -94,11 +100,13 @@ def _bulk_open(client, user, cell, force=False, reason=None):
 
 
 def _open_note(db, vial):
+    """The note on the vial's open audit row, where overrides are recorded."""
     entry = db.query(AuditLog).filter(AuditLog.action == "vial.opened", AuditLog.entity_id == vial.id).one()
     return entry.note or ""
 
 
 class TestOpeningFailedLots:
+    """A vial from a lot that failed QC can never be opened, even when the user confirms."""
     def test_failed_lot_refused_even_with_force(self, client, db, lab, tech):
         vial, cell, _ = _sealed_vial(db, lab, qc_status=QCStatus.FAILED)
 
@@ -121,6 +129,7 @@ class TestOpeningFailedLots:
 
 
 class TestOpeningPendingLots:
+    """Opening a vial from a lot still awaiting QC needs a confirmation and a reason."""
     def test_pending_lot_needs_confirmation_and_reason(self, client, db, lab, tech):
         vial, cell, _ = _sealed_vial(db, lab, qc_status=QCStatus.PENDING)
 
@@ -147,6 +156,7 @@ class TestOpeningPendingLots:
 
 
 class TestOpeningExpiredLots:
+    """Opening a vial from an expired lot needs a confirmation; a lot expiring today is still usable."""
     def test_expired_lot_needs_confirmation(self, client, db, lab, tech):
         expired_on = date.today() - timedelta(days=1)
         vial, cell, _ = _sealed_vial(db, lab, expiration_date=expired_on)
@@ -179,7 +189,11 @@ class TestOpeningExpiredLots:
 
 
 class TestFailingQC:
+    """Failing a lot's QC needs a reason, which is kept in the audit log, and only
+    supervisors in that lab can do it.
+    """
     def _set_qc(self, client, user, lot, status, note=None):
+        """Set a lot's QC status through the API, with an optional note."""
         return client.patch(
             f"/api/lots/{lot.id}/qc",
             headers=_headers(user),
@@ -234,6 +248,7 @@ class TestUseFirstLots:
     """Scanning a lot names older lots to use first, but never a failed or expired one."""
 
     def _add_lot(self, db, lab, antibody, number, expiration_date, qc_status=QCStatus.APPROVED):
+        """Add a lot with one sealed vial, expiring on the given date."""
         lot = Lot(
             id=uuid.uuid4(), lab_id=lab.id, antibody_id=antibody.id, lot_number=number,
             vendor_barcode=f"BC-{number}", expiration_date=expiration_date, qc_status=qc_status,
@@ -243,6 +258,7 @@ class TestUseFirstLots:
         return lot
 
     def _older_lots(self, client, user, barcode):
+        """The lot numbers a scan of `barcode` says to use first."""
         res = client.post("/api/scan/lookup", headers=_headers(user), json={"barcode": barcode})
         assert res.status_code == 200, res.text
         return [o["lot_number"] for o in res.json()["older_lots"]]

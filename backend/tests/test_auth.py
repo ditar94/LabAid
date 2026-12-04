@@ -8,6 +8,7 @@ from app.models.models import User, UserRole
 
 
 class TestLogin:
+    """Signing in: right and wrong passwords, unknown emails, and emails in any case."""
     def test_login_success(self, client, admin_user):
         res = client.post("/api/auth/login", json={
             "email": "admin@test.com",
@@ -42,6 +43,7 @@ class TestLogin:
 
 
 class TestMe:
+    """The signed-in user's own profile, and refusing callers who aren't signed in."""
     def test_get_me(self, client, auth_headers, admin_user):
         res = client.get("/api/auth/me", headers=auth_headers)
         assert res.status_code == 200
@@ -55,6 +57,9 @@ class TestMe:
 
 
 class TestChangePassword:
+    """Changing a password: the current one is needed unless the user must replace a
+    temporary one, and the new one must be long enough.
+    """
     def test_change_password(self, client, auth_headers):
         res = client.post("/api/auth/change-password", json={
             "current_password": "password123",
@@ -106,6 +111,7 @@ class TestChangePassword:
 
 
 class TestSetup:
+    """The one-time platform setup works once, then is refused."""
     def test_initial_setup(self, client, db):
         res = client.post("/api/auth/setup", json={
             "email": "first@admin.com",
@@ -127,6 +133,7 @@ class TestSetup:
 
 
 class TestUserManagement:
+    """Adding users: no duplicate emails, and nobody can create a role above their own."""
     def test_create_user(self, client, auth_headers, lab):
         res = client.post("/api/auth/users", json={
             "email": "tech@test.com",
@@ -159,6 +166,7 @@ class TestUserManagement:
 
 
 class TestAcceptInvite:
+    """Accepting an invite: short passwords, expired, used and unknown tokens are refused."""
     def test_accept_invite_success(self, client, invited_user):
         res = client.post("/api/auth/accept-invite", json={
             "token": "valid-test-token-abc123",
@@ -485,6 +493,9 @@ class TestUpdateUser:
 
 
 class TestForgotPassword:
+    """Password reset emails: sent for active users only, the same answer for unknown
+    emails, and the emailed token works.
+    """
     def test_forgot_password_sends_token(self, client, admin_user, db):
         res = client.post("/api/auth/forgot-password", json={
             "email": "admin@test.com",
@@ -561,6 +572,7 @@ class TestForgotPassword:
 
 
 class TestHealthCheck:
+    """The health endpoint, and the deployed commit it reports on Render."""
     def test_health_endpoint(self, client):
         res = client.get("/api/health")
         assert res.status_code == 200

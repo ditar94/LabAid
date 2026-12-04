@@ -13,10 +13,12 @@ from app.models.models import AuditLog, Lab, User, UserRole
 
 
 def _login(client, email, password):
+    """Sign in through the API with an email and password."""
     return client.post("/api/auth/login", json={"email": email, "password": password})
 
 
 def _actions(db, user):
+    """A user's audit actions, oldest first."""
     return [a.action for a in db.query(AuditLog).filter(AuditLog.user_id == user.id).order_by(AuditLog.created_at)]
 
 

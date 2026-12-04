@@ -37,6 +37,7 @@ from app.services.order_service import OPEN_STATUSES, sealed_stock
 
 @pytest.fixture()
 def seeded(db, monkeypatch):
+    """A demo lab filled by the demo seeder, with file uploads stubbed out."""
     monkeypatch.setattr("app.services.demo_service.object_storage.upload", lambda *a, **k: None)
     lab = Lab(id=uuid.uuid4(), name="Demo Lab 1", is_active=True, is_demo=True, settings={})
     db.add(lab)
@@ -53,6 +54,7 @@ def seeded(db, monkeypatch):
 
 
 def _orders(db, lab, *statuses):
+    """A lab's orders in any of the given statuses."""
     return db.query(ReagentOrder).filter(ReagentOrder.lab_id == lab.id, ReagentOrder.status.in_(statuses)).all()
 
 

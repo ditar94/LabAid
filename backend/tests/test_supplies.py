@@ -12,6 +12,7 @@ from app.services.supply_service import delete_lab_supplies
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(user.lab_id),
@@ -21,6 +22,7 @@ def _headers(user):
 
 
 def _make_user(db, lab, role, email):
+    """Add an active user with a known password to a lab."""
     user = User(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -39,11 +41,13 @@ def _make_user(db, lab, role, email):
 
 @pytest.fixture()
 def tech_headers(db, lab):
+    """Auth headers for a tech in the test lab."""
     return _headers(_make_user(db, lab, UserRole.TECH, "tech@test.com"))
 
 
 @pytest.fixture()
 def other_lab_headers(db):
+    """Auth headers for the admin of a second lab."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -51,6 +55,7 @@ def other_lab_headers(db):
 
 
 def _create(client, headers, **fields):
+    """Create a supply (gloves, counted in boxes, bought in cases of 10 unless overridden) and return it."""
     body = {"name": "Nitrile gloves, M", "unit_name": "box", "package_name": "case", "units_per_package": 10}
     body.update(fields)
     resp = client.post("/api/supplies/", json=body, headers=headers)
@@ -59,6 +64,7 @@ def _create(client, headers, **fields):
 
 
 def _receive(client, headers, supply_id, **fields):
+    """Receive stock of a supply through the API and return the result."""
     resp = client.post(f"/api/supplies/{supply_id}/receive", json=fields, headers=headers)
     assert resp.status_code == 200, resp.text
     return resp.json()

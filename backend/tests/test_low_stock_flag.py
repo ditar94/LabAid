@@ -34,6 +34,7 @@ def sent(monkeypatch):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, whose opening of vials can trigger an order request."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
@@ -57,16 +58,21 @@ def _stock(db, lab, *, threshold=3, sealed=3, reorder_quantity=None, qc=QCStatus
 
 
 def _open(client, headers, vial, cell):
+    """Open one vial through the API and check it succeeded."""
     res = client.post(f"/api/vials/{vial.id}/open", json={"cell_id": str(cell.id)}, headers=headers)
     assert res.status_code == 200, res.text
     return res
 
 
 def _orders(db, ab):
+    """Every order for a reagent."""
     return db.query(ReagentOrder).filter(ReagentOrder.antibody_id == ab.id).all()
 
 
 class TestOpeningVials:
+    """Opening a vial that drops sealed stock below the reorder point requests an order,
+    once while one is open, for the reagent's order quantity.
+    """
     def test_dropping_below_reorder_point_requests_an_order(self, client, db, lab, admin_user, tech, sent):
         ab, _, cells = _stock(db, lab, threshold=3, sealed=3)
         _open(client, _headers(tech), *cells[0])
@@ -133,6 +139,7 @@ class TestOpeningVials:
 
 
 class TestFailures:
+    """A failure while flagging low stock never fails the vial being opened."""
     def test_flagging_failure_does_not_fail_the_open(self, client, db, lab, tech, sent, monkeypatch):
         ab, _, cells = _stock(db, lab, threshold=3, sealed=3)
 
@@ -151,6 +158,9 @@ class TestFailures:
 
 
 class TestWhenNothingIsRequested:
+    """No request when the lab turned it off, the reagent has no reorder point or is
+    archived; demo labs get the request without email.
+    """
     def test_lab_can_turn_it_off(self, client, db, lab, tech, sent):
         lab.settings = {"flag_low_stock": False}
         db.commit()
@@ -183,6 +193,7 @@ class TestWhenNothingIsRequested:
 
 
 class TestLabScoping:
+    """Only the lab's own reagents, lots, vials and open orders are considered."""
     def test_other_labs_antibody_is_ignored(self, db, lab, tech):
         other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
         db.add(other)
@@ -226,6 +237,9 @@ class TestLabScoping:
 
 
 class TestLotChanges:
+    """Archiving a lot, failing its QC or depleting it can drop stock below the reorder
+    point and request an order; vials pending QC still count as stock.
+    """
     def test_archiving_a_lot_requests_an_order(self, client, db, lab, auth_headers):
         ab, lot, _ = _stock(db, lab, threshold=2, sealed=3)
         res = client.patch(f"/api/lots/{lot.id}/archive", json={}, headers=auth_headers)

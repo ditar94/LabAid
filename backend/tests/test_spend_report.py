@@ -34,11 +34,13 @@ PLACED = ReagentOrderStatus.ORDERED
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab, who may not see prices."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, whose orders and prices must never appear in this lab's spend."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -46,6 +48,7 @@ def other_lab(db):
 
 
 def _antibody(db, lab, target="CD3"):
+    """Add a reagent from BioLegend to a lab."""
     ab = Antibody(id=uuid.uuid4(), lab_id=lab.id, target=target, fluorochrome="PE", vendor="BioLegend")
     db.add(ab)
     db.commit()
@@ -53,6 +56,7 @@ def _antibody(db, lab, target="CD3"):
 
 
 def _supply(db, lab, category="Gloves", name="Nitrile gloves"):
+    """Add a supply in a category to a lab."""
     supply = Supply(lab_id=lab.id, name=name, category=category, vendor="Fisher", unit_name="box")
     db.add(supply)
     db.commit()
@@ -78,10 +82,15 @@ def _order(db, lab, user, *, status=PLACED, price="100.00", quantity=2, ordered=
 
 
 def _summary(db, lab, **kw):
+    """Spend totals for one lab, built the way the report builds them."""
     return spend_summary(spend_lines(db, [lab.id], **kw))
 
 
 class TestWhatCounts:
+    """What counts as spend: placed orders only, price times quantity, unpriced orders
+    counted separately, grouped by month in the viewer's time zone, vendor and category, for
+    this lab only.
+    """
     def test_only_placed_orders_are_spend(self, db, lab, admin_user):
         for status in ReagentOrderStatus:
             _order(db, lab, admin_user, status=status, price="10.00", quantity=1)
@@ -140,6 +149,7 @@ class TestWhatCounts:
 
 
 class TestEndpoints:
+    """The spend report endpoints: lab scoping, supervisors and admins only, safe CSV, and the PDF."""
     def test_preview_has_totals_and_rows(self, client, db, lab, admin_user, auth_headers):
         _order(db, lab, admin_user, price="10.00", quantity=4)
         res = client.get("/api/reports/spend/preview", headers=auth_headers)
@@ -189,6 +199,9 @@ class TestEndpoints:
 
 
 class TestPriceCarriesForward:
+    """A new order takes the price last paid for the same item in the same lab, unless one
+    is typed; only approvers set prices.
+    """
     def test_new_order_reuses_the_last_price_paid(self, client, db, lab, admin_user, auth_headers):
         ab = _antibody(db, lab)
         _order(db, lab, admin_user, antibody_id=ab.id, price="250.00", ordered=datetime(2026, 9, 1, tzinfo=timezone.utc))
@@ -260,6 +273,9 @@ DECEMBER = date(2026, 12, 1)
 
 
 class TestMonthlyEmail:
+    """Last month's spend emailed once to admins, skipping labs that turned it off, demo
+    labs, ended trials and empty months, and only when the cron calls in its window.
+    """
     def test_admins_get_last_months_spend_once(self, db, lab, admin_user, tech):
         _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
         _order(db, lab, admin_user, price="100.00", quantity=3)

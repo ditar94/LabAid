@@ -14,6 +14,7 @@ TBNK = [
 
 
 def _kit_payload(**overrides):
+    """A request body for the TBNK IVD kit with its markers, with any field overridden."""
     return {
         "designation": "ivd", "name": "Multitest 6-Color TBNK", "short_code": "TBNK",
         "target": None, "fluorochrome": None, "components": TBNK, **overrides,
@@ -21,6 +22,7 @@ def _kit_payload(**overrides):
 
 
 def _state(raw):
+    """An audit row's before or after state, whether stored as JSON text or already decoded."""
     return json.loads(raw) if isinstance(raw, str) else raw
 
 

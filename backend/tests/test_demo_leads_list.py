@@ -11,6 +11,7 @@ BASE = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
 
 def _lead(db, email, status="completed", source=None, days=0, logins=0, last_login_days=None):
+    """Add a demo lead with the given status, source, sign-up day and login history."""
     lead = DemoLead(
         id=uuid.uuid4(), email=email, status=status, source=source,
         created_at=BASE + timedelta(days=days), login_count=logins,
@@ -22,11 +23,15 @@ def _lead(db, email, status="completed", source=None, days=0, logins=0, last_log
 
 @pytest.fixture()
 def headers(super_token):
+    """The super admin's auth headers."""
     return {"Authorization": f"Bearer {super_token}"}
 
 
 @pytest.fixture()
 def leads(db):
+    """A spread of leads with different statuses, sources, sign-up days and logins, for
+    filtering and sorting.
+    """
     _lead(db, "ana@bigpharma.com", "waitlisted", source="homepage", days=1, logins=0)
     _lead(db, "ben@university.edu", "completed", source="pricing", days=2, logins=5, last_login_days=3)
     _lead(db, "cara@university.edu", "completed", source="homepage", days=3, logins=2, last_login_days=9)
@@ -37,12 +42,14 @@ def leads(db):
 
 
 def _get(client, headers, **params):
+    """List demo leads through the API with the given filters and return the body."""
     res = client.get("/api/demo/leads", params=params, headers=headers)
     assert res.status_code == 200, res.text
     return res.json()
 
 
 def _emails(body):
+    """The emails in a page of leads, in the order returned."""
     return [lead["email"] for lead in body["items"]]
 
 

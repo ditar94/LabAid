@@ -350,6 +350,7 @@ class TestPasswordEnabled:
     """SSO-only lab enforcement via password_enabled helper."""
 
     def _make_sso_only(self, db, lab):
+        """Give the lab a Microsoft SSO provider and turn password sign-in off."""
         lab.settings = {**(lab.settings or {}), "sso_enabled": True}
         db.add(LabAuthProvider(
             id=uuid.uuid4(), lab_id=lab.id,

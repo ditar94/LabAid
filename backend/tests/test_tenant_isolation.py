@@ -150,6 +150,7 @@ def other_lab(db, tmp_path):
 
 @pytest.fixture()
 def headers(db, lab, admin_token):
+    """The lab admin's auth headers, with storage turned on so storage routes can be checked too."""
     lab.settings = {"storage_enabled": True}
     db.commit()
     return {"Authorization": f"Bearer {admin_token}"}
@@ -444,6 +445,9 @@ CHECKED_ELSEWHERE = {
 
 
 def _shape(path):
+    """A route path with its parameter names blanked, so paths compare regardless of how a
+    parameter is named.
+    """
     return re.sub(r"\{[^}]+\}", "{}", path)
 
 

@@ -11,6 +11,7 @@ HEADER = "Name,Category,Location,Vendor,Catalog #,Counted by the,Ordered by the,
 
 
 def _upload(client, headers, text, apply=False):
+    """Upload a supply spreadsheet, as a preview unless `apply` is set."""
     return client.post(
         "/api/supplies/import",
         params={"apply": apply},
@@ -20,10 +21,12 @@ def _upload(client, headers, text, apply=False):
 
 
 def _supplies(db, lab):
+    """A lab's supplies keyed by name."""
     return {s.name: s for s in db.query(Supply).filter(Supply.lab_id == lab.id).all()}
 
 
 def _on_hand(db, supply):
+    """How many units of a supply are on hand across its batches."""
     return sum(b.quantity for b in db.query(SupplyBatch).filter(SupplyBatch.supply_id == supply.id))
 
 
