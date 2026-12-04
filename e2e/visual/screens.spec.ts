@@ -206,6 +206,24 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "lot-documents");
     });
 
+    // The lot menu's Edit, Fail QC and Archive popups, so a change to the
+    // shared lot dialogs shows up here.
+    for (const [item, heading, name] of [
+      ["Edit", /^Edit Lot$/, "lot-edit"],
+      ["Fail QC", /^Fail QC for Lot/, "lot-fail-qc"],
+      ["Archive", /^Archive Lot/, "lot-archive"],
+    ] as const) {
+      if (role === "lab_admin") test(`lot ${item.toLowerCase()} popup`, async ({ page }) => {
+        await open(page, "inventory");
+        await page.locator(".inventory-card-header").first().click();
+        await page.locator(".action-menu-trigger").first().click();
+        await page.locator(".action-menu-item").filter({ hasText: new RegExp(`^\\W*${item}$`) }).first().click();
+        await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+        await animationsDone(page);
+        await shot(page, name);
+      });
+    }
+
     if (role === "lab_admin") test("cocktail documents", async ({ page }) => {
       await open(page, "cocktails");
       await page.getByText("T-Cell Panel").first().click();
