@@ -14,12 +14,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ROLES, authFile, type Role } from "./roles";
-
-const SCREENS = [
-  "dashboard", "inventory", "inventory/count", "scan-search", "storage", "cocktails",
-  "orders", "supplies", "supplies/count", "audit", "reports", "users", "billing", "settings",
-];
+import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile, type Role } from "./roles";
 
 /** Waits until the page and its web fonts have settled. */
 async function settle(page: Page): Promise<void> {
@@ -59,6 +54,10 @@ async function animationsDone(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Go to a screen and wait until it has stopped loading and animating, so the screenshot is the
+ * same on every run.
+ */
 async function open(page: Page, screen: string): Promise<void> {
   await page.goto(`/${screen}`);
   await settle(page);
@@ -99,7 +98,7 @@ for (const role of ROLES) {
   test.describe(role, { tag }, () => {
     test.use({ storageState: authFile(role) });
 
-    for (const screen of SCREENS) {
+    for (const screen of LAB_SCREENS) {
       test(screen, async ({ page }) => {
         await open(page, screen);
         await expect(page).toHaveScreenshot(`${role}/${screen.replace("/", "-")}.png`, { fullPage: true });
@@ -107,6 +106,29 @@ for (const role of ROLES) {
     }
   });
 }
+
+// LabAid staff run the platform from a desk and, now and then, a phone.
+test.describe(SUPER_ADMIN, { tag: ["@desktop-and-phone"] }, () => {
+  test.use({ storageState: authFile(SUPER_ADMIN) });
+
+  for (const screen of SUPER_ADMIN_SCREENS) {
+    test(screen, async ({ page }) => {
+      await open(page, screen);
+      await expect(page).toHaveScreenshot(`${SUPER_ADMIN}/${screen}.png`, {
+        fullPage: true,
+        // "From Stripe, updated 11:03 PM" shows the time the page was opened.
+        mask: [page.locator(".saas-updated")],
+      });
+    });
+  }
+
+  test("demo labs tab", async ({ page }) => {
+    await open(page, "demos");
+    await page.getByRole("tab", { name: /^Demo Labs/ }).click();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`${SUPER_ADMIN}/open/demo-labs.png`, { fullPage: true });
+  });
+});
 
 // Interactive states, as a lab admin (sees every button) and a tech (the
 // person at the bench).
@@ -172,11 +194,63 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "order-documents");
     });
 
+    // The reagent-lot and cocktail-lot document popups share their rows,
+    // upload fields and delete prompt, so photograph both.
+    if (role === "lab_admin") test("lot documents", async ({ page }) => {
+      await open(page, "inventory");
+      await page.locator(".inventory-card-header").first().click();
+      await page.locator(".action-menu-trigger").first().click();
+      await page.locator(".action-menu-item").filter({ hasText: "Docs" }).first().click();
+      await expect(page.getByRole("heading", { name: /Documents for Lot/ })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "lot-documents");
+    });
+
+    // The lot menu's Edit, Fail QC and Archive popups, so a change to the
+    // shared lot dialogs shows up here.
+    for (const [item, heading, name] of [
+      ["Edit", /^Edit Lot$/, "lot-edit"],
+      ["Fail QC", /^Fail QC for Lot/, "lot-fail-qc"],
+      ["Archive", /^Archive Lot/, "lot-archive"],
+    ] as const) {
+      if (role === "lab_admin") test(`lot ${item.toLowerCase()} popup`, async ({ page }) => {
+        await open(page, "inventory");
+        await page.locator(".inventory-card-header").first().click();
+        await page.locator(".action-menu-trigger").first().click();
+        await page.locator(".action-menu-item").filter({ hasText: new RegExp(`^\\W*${item}$`) }).first().click();
+        await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+        await animationsDone(page);
+        await shot(page, name);
+      });
+    }
+
+    if (role === "lab_admin") test("cocktail documents", async ({ page }) => {
+      await open(page, "cocktails");
+      await page.getByText("T-Cell Panel").first().click();
+      await page.getByText("CK-2026-001").first().click();
+      await page.getByRole("button", { name: /^Documents/ }).first().click();
+      await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "cocktail-documents");
+    });
+
     test("supply detail", async ({ page }) => {
       await open(page, "supplies");
       await page.getByText("10 mL serological pipettes").first().click();
       await expect(page.locator(".modal-content").first()).toBeVisible();
       await shot(page, "supply-detail");
+    });
+
+    // The stock rows of this form ran together on phones (no gap between rows).
+    if (role === "lab_admin") test("supply edit form", async ({ page }) => {
+      await open(page, "supplies");
+      await page.getByText("10 mL serological pipettes").first().click();
+      await page.getByRole("button", { name: /^Edit/ }).first().click();
+      const stock = page.locator("fieldset.supply-form-section");
+      await stock.scrollIntoViewIfNeeded();
+      await expect(stock).toBeInViewport();
+      await animationsDone(page);
+      await shot(page, "supply-edit");
     });
 
     test("cocktail info", async ({ page }) => {
@@ -191,6 +265,10 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await open(page, "scan-search");
       await page.getByPlaceholder(/Scan barcode/).pressSequentially("CD45", { delay: 5 });
       await page.keyboard.press("Enter");
+      // networkidle can pass before the lookup request starts, which caught
+      // the button mid-"Looking up..." on iPhone Safari; wait for the search
+      // results' designation filter, which shows only once results are in.
+      await expect(page.locator('select:has(option[value="ivd"])')).toBeVisible();
       await settle(page);
       await shot(page, "scan-result");
     });

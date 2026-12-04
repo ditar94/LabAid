@@ -15,6 +15,7 @@ import { openOrderDocumentInNewTab } from "../utils/documents";
 import { ACCEPT, ORDER_DOC_TYPE_LABEL, uploadOrderDocument } from "../utils/orderDocuments";
 import { orderItemLabel } from "../utils/orders";
 
+/** List an order's documents and let users upload more or delete one, within the roles above. */
 export default function OrderDocumentsModal({ order, onClose }: { order: ReagentOrder; onClose: () => void }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();

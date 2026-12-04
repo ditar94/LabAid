@@ -21,6 +21,10 @@ interface Props {
   onReceived?: (order: ReagentOrder) => void;
 }
 
+/**
+ * Record a supply delivery against its order. Quantity starts at what is still owed, and a
+ * packing slip can be attached.
+ */
 export default function ReceiveSupplyOrderModal({ order, onClose, onReceived }: Props) {
   const queryClient = useQueryClient();
   const { addToast } = useToast();

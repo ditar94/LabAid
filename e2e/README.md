@@ -57,4 +57,6 @@ npx --prefix e2e playwright show-report e2e/visual-work/report
 
 Before the comparison, `run.sh` runs `visual/roles.spec.ts` against the PR build: it signs in as each role and checks which menu items and buttons show on every screen (a tech has no Approve button, a lab admin can't edit a fellow admin's email). A failure there fails the check outright. Add a row to it for any button only some roles may use.
 
+It then runs `visual/fit.spec.ts` on iPhone: every screen, for every role and the super admin, must fit the phone with no sideways scrolling, either of the page or of a box on it such as a wide table. A failure there fails the check outright too. New screens go in `LAB_SCREENS` or `SUPER_ADMIN_SCREENS` in `visual/roles.ts`.
+
 When you add a screen or a popup, add it to `screens.spec.ts`. The first run after that reports it as new, which the reviewer approves like any other change.

@@ -1,3 +1,8 @@
+/**
+ * Storage page: each fridge, box or rack as a grid of cells, for finding, opening, moving and
+ * putting away vials.
+ */
+
 import { useEffect, useState, useRef, useCallback, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,6 +17,10 @@ import BarcodeScannerButton from "../components/BarcodeScannerButton";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
 
+/**
+ * The Storage page. Lists the lab's storage units, shows the chosen one's grid, and hosts the
+ * open, deplete and move actions.
+ */
 export default function StoragePage() {
   const { user, labSettings } = useAuth();
   const { labs, fluorochromes, storageUnits: units, selectedLab, setSelectedLab, refreshStorageUnits } = useSharedData();
@@ -510,6 +519,10 @@ export default function StoragePage() {
 
 type LotInfo = { lot_id: string; lot_number: string; label: string; vial_ids: string[] };
 
+/**
+ * Dropdown in move mode that selects (or clears) every vial of a lot in the current box at
+ * once, so a whole lot can be moved without clicking each cell.
+ */
 function LotPicker({
   lots,
   sourceVialIds,

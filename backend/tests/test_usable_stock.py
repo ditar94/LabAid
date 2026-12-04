@@ -33,12 +33,14 @@ CRON = {"Authorization": "Bearer cron-secret"}
 
 @pytest.fixture()
 def sent(monkeypatch):
+    """Capture low-stock emails the sweep sends instead of sending them."""
     captured = []
     monkeypatch.setattr("app.routers.internal.send_order_emails", lambda emails: captured.extend(emails))
     return captured
 
 
 def _antibody(db, lab, *, threshold=2, approved_threshold=None):
+    """Add a reagent with the given reorder level and approved-stock reorder level."""
     ab = Antibody(
         id=uuid.uuid4(), lab_id=lab.id, target="CD8", fluorochrome="APC",
         low_stock_threshold=threshold, approved_low_threshold=approved_threshold,
@@ -49,6 +51,7 @@ def _antibody(db, lab, *, threshold=2, approved_threshold=None):
 
 
 def _lot(db, lab, ab, *, sealed, expiration_date=None, qc=QCStatus.APPROVED):
+    """Add a lot with `sealed` sealed vials, an optional expiry and a QC status."""
     lot = Lot(
         id=uuid.uuid4(), lab_id=lab.id, antibody_id=ab.id, lot_number=f"L-{uuid.uuid4().hex[:6]}",
         expiration_date=expiration_date, qc_status=qc,
@@ -60,11 +63,13 @@ def _lot(db, lab, ab, *, sealed, expiration_date=None, qc=QCStatus.APPROVED):
 
 
 def _sweep(client):
+    """Run the scheduled low-stock sweep as the cron would."""
     with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"):
         return client.post("/api/internal/flag-low-stock", headers=CRON)
 
 
 def _orders(db, ab):
+    """Every order for a reagent."""
     return db.query(ReagentOrder).filter(ReagentOrder.antibody_id == ab.id).all()
 
 
@@ -72,6 +77,7 @@ YESTERDAY = date.today() - timedelta(days=1)
 
 
 class TestUsableStockCount:
+    """Stock counts leave out vials that can't be used: expired, failed QC or archived lots."""
     def test_expired_lot_does_not_count(self, db, lab):
         ab = _antibody(db, lab)
         _lot(db, lab, ab, sealed=5, expiration_date=YESTERDAY)
@@ -110,6 +116,10 @@ class TestUsableStockCount:
 
 
 class TestScheduledSweep:
+    """The scheduled sweep requests an order when stock expired into low stock, once per reagent
+    and never again after a rejection, under each lab's own admin, skipping labs that can't
+    receive it.
+    """
     def test_requires_cron_secret(self, client):
         with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"):
             assert client.post("/api/internal/flag-low-stock").status_code == 401

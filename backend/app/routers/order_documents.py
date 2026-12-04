@@ -53,12 +53,16 @@ _WRITERS = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserR
 
 
 def _lab_id(user: User) -> UUID:
+    """The caller's lab. A super admin who isn't supporting a lab has none, so order
+    documents can't be reached without picking a lab first.
+    """
     if not user.lab_id:
         raise HTTPException(status_code=400, detail="Select a lab to manage its orders")
     return user.lab_id
 
 
 def _out(doc: ReagentOrderDocument, names: dict[UUID, str]) -> ReagentOrderDocumentOut:
+    """The response for one document, with the uploader's name filled in from `names`."""
     return ReagentOrderDocumentOut(
         id=doc.id,
         order_id=doc.order_id,
@@ -73,6 +77,9 @@ def _out(doc: ReagentOrderDocument, names: dict[UUID, str]) -> ReagentOrderDocum
 
 
 def _get_document(db: Session, lab_id: UUID, document_id: UUID) -> ReagentOrderDocument:
+    """A document in the lab that hasn't been deleted, or 404, so another lab's document id
+    reveals nothing.
+    """
     doc = (
         db.query(ReagentOrderDocument)
         .filter(
@@ -93,6 +100,7 @@ def list_order_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """List an order's documents, oldest first, with who uploaded each, for anyone in the lab."""
     order = order_service.get_order(db, _lab_id(current_user), order_id)
     docs = (
         db.query(ReagentOrderDocument)

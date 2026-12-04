@@ -51,6 +51,9 @@ def prepend_report_header(
 
 
 def _render(headers: list[str], rows: list[list[str]]) -> bytes:
+    """Write a header row and data rows as UTF-8 CSV, passing every cell through
+    ``safe_csv_cell`` so user text can't run as a formula.
+    """
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(headers)
@@ -59,6 +62,7 @@ def _render(headers: list[str], rows: list[list[str]]) -> bytes:
 
 
 def render_lot_activity_csv(data: list[dict], include_antibody: bool = False) -> bytes:
+    """Lot activity report as CSV; adds an Antibody column when the report covers several antibodies."""
     headers = ["Lot #", "Expiration", "Received", "Received By", "QC Doc", "QC Status", "QC Note",
                "QC Approved", "QC Approved By", "First Opened", "Last Opened"]
     if include_antibody:
@@ -74,6 +78,7 @@ def render_lot_activity_csv(data: list[dict], include_antibody: bool = False) ->
 
 
 def render_usage_csv(data: list[dict], include_antibody: bool = False) -> bytes:
+    """Usage by lot report as CSV, with each lot's and its antibody's average vials used per week."""
     headers = ["Lot #", "Expiration", "Received", "Vials Received",
                "Vials Consumed", "First Opened", "Last Opened",
                "Avg/Wk", "Ab Avg/Wk", "Status"]
@@ -91,6 +96,7 @@ def render_usage_csv(data: list[dict], include_antibody: bool = False) -> bytes:
 
 
 def render_usage_trend_csv(data: list[dict], include_antibody: bool = False) -> bytes:
+    """Usage by month report as CSV; adds an Antibody column when the report covers several antibodies."""
     headers = ["Month", "Vials Opened", "Lots Active", "Weeks", "Avg/Wk"]
     if include_antibody:
         headers.insert(0, "Antibody")
@@ -104,6 +110,7 @@ def render_usage_trend_csv(data: list[dict], include_antibody: bool = False) -> 
 
 
 def render_admin_activity_csv(data: list[dict]) -> bytes:
+    """Admin activity report (access and settings changes) as CSV."""
     return _render(
         ["Timestamp", "Action", "Performed By", "Target", "Details"],
         [[
@@ -114,6 +121,9 @@ def render_admin_activity_csv(data: list[dict]) -> bytes:
 
 
 def render_audit_trail_csv(data: list[dict]) -> bytes:
+    """Audit trail report as CSV, with a column marking actions LabAid support made while
+    signed in as the lab.
+    """
     return _render(
         ["Timestamp", "User", "Action", "Entity Type", "Entity", "Note", "Support Action"],
         [[
@@ -124,6 +134,7 @@ def render_audit_trail_csv(data: list[dict]) -> bytes:
 
 
 def render_cocktail_lot_csv(data: list[dict]) -> bytes:
+    """Cocktail lot report as CSV, one row per batch with its components listed in one cell."""
     return _render(
         ["Recipe", "Lot #", "Prepared", "Expires", "QC Status",
          "QC Approved By", "Renewals", "Tests", "Status", "Created By", "Components"],

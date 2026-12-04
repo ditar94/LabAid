@@ -30,6 +30,7 @@ from app.services.order_service import sealed_stock
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(user.lab_id),
@@ -39,6 +40,7 @@ def _headers(user):
 
 
 def _make_user(db, lab, role, email):
+    """Add an active user with a known password to a lab."""
     user = User(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -57,16 +59,19 @@ def _make_user(db, lab, role, email):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab: can request and receive orders but not approve or place them."""
     return _make_user(db, lab, UserRole.TECH, "tech@test.com")
 
 
 @pytest.fixture()
 def tech_headers(tech):
+    """Auth headers for the test lab's tech."""
     return _headers(tech)
 
 
 @pytest.fixture()
 def antibody(db, lab):
+    """The test lab's CD3 FITC reagent, with vendor and catalog number so orders can copy them."""
     ab = Antibody(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -83,6 +88,7 @@ def antibody(db, lab):
 
 
 def _make_lot(db, lab, antibody, number="LOT-001"):
+    """Add a lot of the reagent, pending QC, for receiving deliveries into."""
     lot = Lot(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -97,6 +103,7 @@ def _make_lot(db, lab, antibody, number="LOT-001"):
 
 
 def _request(client, headers, **body):
+    """Create an order through the API as the given user."""
     return client.post("/api/orders/", json=body, headers=headers)
 
 
@@ -118,6 +125,7 @@ def _make_order(db, lab, requester, status=ReagentOrderStatus.REQUESTED, **field
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, for checking that one lab never sees or changes another's orders."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -126,6 +134,7 @@ def other_lab(db):
 
 @pytest.fixture()
 def other_tech(db, other_lab):
+    """A tech in the other lab."""
     return _make_user(db, other_lab, UserRole.TECH, "tech@other.com")
 
 
@@ -138,14 +147,17 @@ def sent(monkeypatch):
 
 
 def _csv_rows(res):
+    """Parse a CSV export response into rows."""
     return list(csv.reader(io.StringIO(res.text)))
 
 
 def _utc(*args):
+    """A timezone-aware UTC datetime, the way the database stores timestamps."""
     return datetime(*args, tzinfo=timezone.utc)
 
 
 def _audit_rows(db, order_id):
+    """Every audit row written about one order."""
     return db.query(AuditLog).filter(AuditLog.entity_id == uuid.UUID(str(order_id))).all()
 
 
@@ -158,10 +170,15 @@ def _audit_by_action(db, order_id):
 
 
 def _state(raw):
+    """Decode an audit row's before or after state (stored as JSON text)."""
     return json.loads(raw) if raw else None
 
 
 class TestCreateOrder:
+    """Creating an order: a tech's request waits for approval, a supervisor's is approved at
+    once unless the lab turned approval off, and the reagent must belong to the caller's
+    lab.
+    """
     def test_tech_request_waits_for_approval(self, client, tech_headers, antibody):
         res = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=3)
         assert res.status_code == 200
@@ -216,6 +233,7 @@ class TestCreateOrder:
 
 
 class TestApproval:
+    """Approving and rejecting requests, and the pending count approvers see."""
     def test_approve_and_reject(self, client, tech_headers, auth_headers, antibody):
         a = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
         b = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
@@ -245,6 +263,9 @@ class TestApproval:
 
 
 class TestOrderAndReceive:
+    """Placing an order and receiving it, including partial deliveries, the wrong reagent,
+    and orders not yet approved.
+    """
     def test_full_flow_with_partial_delivery(self, client, db, lab, auth_headers, tech_headers, antibody):
         order = _request(client, auth_headers, antibody_id=str(antibody.id), quantity=5).json()
 
@@ -305,6 +326,7 @@ class TestOrderAndReceive:
 
 
 class TestCancelAndEdit:
+    """Who may cancel or edit an order, and at which statuses."""
     def test_requester_can_cancel_own_request(self, client, tech_headers, antibody):
         order = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=1).json()
         res = client.post(f"/api/orders/{order['id']}/cancel", json={"cancel_note": "Found a spare"}, headers=tech_headers)
@@ -344,6 +366,7 @@ class TestCancelAndEdit:
 
 
 class TestListing:
+    """Listing orders: the open-only filter, and never seeing another lab's orders."""
     def test_open_only_and_lab_scoping(self, client, db, auth_headers, antibody):
         open_order = _request(client, auth_headers, antibody_id=str(antibody.id), quantity=1).json()
         done = _request(client, auth_headers, antibody_id=str(antibody.id), quantity=1).json()
@@ -434,6 +457,7 @@ class TestCrossLab:
 
 
 class TestInvalidTransitions:
+    """Every status change that isn't allowed from the order's current status is refused."""
     @pytest.mark.parametrize("action,status,body", [
         ("order", ReagentOrderStatus.ORDERED, {}),
         ("order", ReagentOrderStatus.RECEIVED, {}),
@@ -465,6 +489,7 @@ class TestInvalidTransitions:
 
 
 class TestAuditTrail:
+    """Each status change writes an audit row with the before and after state."""
     def test_each_transition_is_logged(self, client, db, lab, auth_headers, tech_headers, antibody):
         order_id = _request(client, tech_headers, antibody_id=str(antibody.id), quantity=2).json()["id"]
         client.post(f"/api/orders/{order_id}/approve", headers=auth_headers)
@@ -533,6 +558,9 @@ class TestAuditTrail:
 
 
 class TestQuantityGuards:
+    """Receipts can't exceed what is still owed, the reagent can't change once something
+    arrived, and lowering the quantity to what arrived completes the order.
+    """
     def test_receive_capped_at_outstanding(self, client, db, lab, admin_user, auth_headers, antibody):
         order = _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=2)
         lot = _make_lot(db, lab, antibody)
@@ -559,6 +587,9 @@ class TestQuantityGuards:
 
 
 class TestRoles:
+    """Approver-only actions and the pending count are refused for techs; read-only users
+    can't change orders at all.
+    """
     @pytest.mark.parametrize("action,status,body", [
         ("reject", ReagentOrderStatus.REQUESTED, {"rejection_note": "No"}),
         ("order", ReagentOrderStatus.APPROVED, {}),
@@ -587,6 +618,9 @@ class TestRoles:
 
 
 class TestExports:
+    """The purchasing list and order history exports: grouping by vendor, delivery days,
+    date range, lab scoping, approver-only access and safe CSV cells.
+    """
     def test_purchasing_list_groups_approved_orders_by_vendor(self, client, db, lab, auth_headers, antibody, other_lab, other_tech):
         _request(client, auth_headers, item_name="Tubes", vendor="Corning", quantity=10, unit_price="4.50")
         _request(client, auth_headers, antibody_id=str(antibody.id), quantity=2, unit_price="185")
@@ -655,6 +689,9 @@ class TestExports:
 
 
 class TestNotifications:
+    """Who is emailed about an order: active approvers on a request, the requester on each
+    status change, nobody for demo labs or an approver's own order, with user text escaped.
+    """
     def test_request_emails_only_active_approvers_in_the_lab(self, client, db, lab, admin_user, tech, tech_headers, antibody, sent, other_lab):
         supervisor = _make_user(db, lab, UserRole.SUPERVISOR, "sup@test.com")
         inactive = _make_user(db, lab, UserRole.SUPERVISOR, "gone@test.com")
@@ -731,12 +768,14 @@ class TestNotifications:
 
 
 def _receive_into(client, headers, order, lot, quantity):
+    """Receive part of an order into a lot and return the new receipt's id."""
     res = client.post(f"/api/orders/{order.id}/receive", json={"lot_id": str(lot.id), "quantity": quantity}, headers=headers)
     assert res.status_code == 200, res.text
     return res.json()["receipts"][-1]["id"]
 
 
 def _undo_receipt(client, headers, order, receipt_id):
+    """Undo one receipt on an order through the API."""
     return client.delete(f"/api/orders/{order.id}/receipts/{receipt_id}", headers=headers)
 
 
@@ -745,6 +784,7 @@ class TestUndoReceipt:
 
     @pytest.fixture()
     def ordered(self, db, lab, admin_user, antibody):
+        """An order placed for 3 vials, nothing received yet."""
         return _make_order(
             db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=3,
             ordered_at=datetime.now(timezone.utc),
@@ -839,6 +879,9 @@ class TestLabDeletion:
 
     @pytest.fixture()
     def executed(self, db, monkeypatch):
+        """Record every SQL statement in order. The Postgres-only cleanup calls are stubbed
+        out because SQLite can't run them.
+        """
         statements = []
         real_execute = db.execute
 
@@ -853,6 +896,7 @@ class TestLabDeletion:
         return statements
 
     def _received_order(self, db, lab, user, antibody):
+        """A fully received order with a receipt and a document, so every order table has a row to delete."""
         order = _make_order(db, lab, user, ReagentOrderStatus.RECEIVED, antibody_id=antibody.id, quantity=1, quantity_received=1)
         db.add(ReagentOrderReceipt(order_id=order.id, lot_id=_make_lot(db, lab, antibody).id, quantity=1, received_by=user.id))
         db.add(ReagentOrderDocument(order_id=order.id, lab_id=lab.id, user_id=user.id, file_path="x", file_name="slip.pdf"))
@@ -861,12 +905,17 @@ class TestLabDeletion:
 
     @pytest.fixture()
     def other_lab_order(self, db, other_lab, other_tech):
+        """A received order in another lab, which deleting this lab must leave alone."""
         other_ab = Antibody(id=uuid.uuid4(), lab_id=other_lab.id, target="CD4", designation=Designation.RUO)
         db.add(other_ab)
         db.commit()
         return self._received_order(db, other_lab, other_tech, other_ab)
 
     def _assert_orders_deleted_first(self, db, executed, other_lab_order):
+        """Check only the other lab's order rows remain, and that receipts and documents
+        were deleted before orders, and orders before lots and reagents, as the foreign keys
+        require.
+        """
         assert [o.id for o in db.query(ReagentOrder).all()] == [other_lab_order.id]
         assert [r.order_id for r in db.query(ReagentOrderReceipt).all()] == [other_lab_order.id]
         assert [d.order_id for d in db.query(ReagentOrderDocument).all()] == [other_lab_order.id]
@@ -900,6 +949,7 @@ class TestLabDeletion:
 
 
 def _deliver(client, headers, order, **body):
+    """Receive a delivery straight into inventory from the order."""
     return client.post(f"/api/orders/{order.id}/deliveries", json=body, headers=headers)
 
 
@@ -908,12 +958,14 @@ class TestReceiveDelivery:
 
     @pytest.fixture()
     def ordered(self, db, lab, admin_user, antibody):
+        """An order placed for 3 vials, nothing received yet."""
         return _make_order(
             db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id, quantity=3,
             ordered_at=datetime.now(timezone.utc),
         )
 
     def _sealed_vials(self, db, lot_id):
+        """The sealed vials now in a lot."""
         return db.query(Vial).filter(Vial.lot_id == lot_id, Vial.status == VialStatus.SEALED).all()
 
     def test_received_vials_land_in_inventory(self, client, db, lab, antibody, ordered, tech_headers):
@@ -1161,6 +1213,7 @@ class TestRefusedNewReagentIsArchived:
     """A reagent added with an order is archived when that order is rejected or cancelled before anything arrived."""
 
     def _new_reagent_request(self, client, tech_headers):
+        """A tech's request that adds a new reagent; returns the order and the new reagent's id."""
         order = _request(client, tech_headers, new_antibody=NEW_REAGENT, quantity=1).json()
         return order, uuid.UUID(order["antibody_id"])
 
@@ -1199,6 +1252,7 @@ class TestRefusedNewReagentIsArchived:
 
 
 class TestDeliveryIntoUnusableLot:
+    """A delivery can't be received into a lot that is archived, failed QC or expired."""
     @pytest.mark.parametrize("change", [
         {"is_archived": True},
         {"qc_status": QCStatus.FAILED},
@@ -1218,6 +1272,7 @@ class TestDeliveryIntoUnusableLot:
 
 
 def _upload(client, headers, order_id, name="slip.pdf", doc_type="packing_slip", content=b"%PDF-1.4 slip"):
+    """Attach a document to an order through the API."""
     return client.post(
         f"/api/orders/{order_id}/documents",
         files={"file": (name, io.BytesIO(content), "application/pdf")},
@@ -1231,6 +1286,7 @@ class TestOrderDocuments:
 
     @pytest.fixture()
     def order(self, db, lab, admin_user, antibody):
+        """A placed order to attach documents to."""
         return _make_order(db, lab, admin_user, ReagentOrderStatus.ORDERED, antibody_id=antibody.id)
 
     def test_tech_uploads_and_everyone_sees_it(self, client, db, lab, order, tech, tech_headers):
@@ -1297,6 +1353,7 @@ class TestOrdersReport:
     """The Orders report in the Reports tab: filters, lab scoping, roles and safe CSV."""
 
     def _items(self, client, headers, query=""):
+        """The item names the Orders report preview returns for a query, sorted."""
         res = client.get(f"/api/reports/orders/preview{query}", headers=headers)
         assert res.status_code == 200, res.text
         return sorted(r["item"] for r in res.json()["rows"])

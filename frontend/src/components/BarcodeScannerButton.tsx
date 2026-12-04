@@ -1,3 +1,8 @@
+/**
+ * Camera scanning for phones and tablets that have no USB scanner. Reads vial, kit and supply
+ * barcodes (1D and 2D) through the device camera.
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { BarcodeDetector, setZXingModuleOverrides } from "barcode-detector/pure";
 import { Camera, X } from "lucide-react";
@@ -31,6 +36,10 @@ const DEFAULT_FORMATS: string[] = [
   "data_matrix",
 ];
 
+/**
+ * Button that opens a full-screen camera view and hands the first barcode it reads to
+ * `onDetected`, then closes and releases the camera.
+ */
 export default function BarcodeScannerButton({
   onDetected,
   label = "Camera Scan",

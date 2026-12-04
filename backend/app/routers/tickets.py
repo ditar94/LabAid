@@ -1,3 +1,11 @@
+"""Support tickets between a lab and the LabAid team.
+
+Supervisors and admins open tickets and reply; the LabAid team (super admin) sees every
+lab's tickets and is the only one who can resolve or close them. Each new ticket and reply
+alerts the team's support inbox. Demo labs can't file tickets, since visitors there aren't
+customers.
+"""
+
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -21,6 +29,7 @@ router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
 
 def _ticket_to_out(ticket: SupportTicket) -> TicketOut:
+    """API form of a ticket with the creator's and lab's names and its replies."""
     return TicketOut(
         id=ticket.id,
         lab_id=ticket.lab_id,
@@ -55,6 +64,7 @@ def create_ticket(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """Open a support ticket and alert the support inbox in the background. Refused in demo labs."""
     if not current_user.lab_id and current_user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=400, detail="User has no lab")
 
@@ -98,6 +108,7 @@ def list_tickets(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """Tickets newest first: the user's own lab, or for the super admin every lab (optionally one)."""
     q = db.query(SupportTicket)
 
     if current_user.role == UserRole.SUPER_ADMIN:
@@ -118,6 +129,7 @@ def get_ticket(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """One ticket with its replies, from the user's own lab unless they are the super admin."""
     q = db.query(SupportTicket).filter(SupportTicket.id == ticket_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(SupportTicket.lab_id == current_user.lab_id)
@@ -137,6 +149,7 @@ def add_reply(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """Reply on a ticket and alert the support inbox in the background."""
     q = db.query(SupportTicket).filter(SupportTicket.id == ticket_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(SupportTicket.lab_id == current_user.lab_id)
@@ -181,6 +194,7 @@ def update_ticket_status(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """Change a ticket's status. Only the LabAid team can resolve or close; a lab admin or supervisor can reopen."""
     q = db.query(SupportTicket).filter(SupportTicket.id == ticket_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(SupportTicket.lab_id == current_user.lab_id)

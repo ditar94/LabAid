@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.models.models import Antibody, Lab, Lot, QCStatus, Supply, User, UserRole, Vial, VialStatus
@@ -28,7 +28,7 @@ from app.services import supply_service
 from app.services.order_email import OrderEmail
 from app.services.email import email_logo_html
 from app.services.labels import antibody_label
-from app.services.order_service import sealed_stock, trial_has_ended
+from app.services.order_service import sealed_stock_by_antibody, trial_has_ended
 from app.services.stock_levels import is_overstocked
 
 # Matches DEFAULT_EXPIRY_WARN_DAYS in the frontend, used when a lab never changed the setting.
@@ -101,13 +101,15 @@ def _overstocked(db: Session, lab: Lab, now: datetime) -> list[str]:
         .filter(Antibody.lab_id == lab.id, Antibody.is_active.is_(True), Antibody.max_stock.isnot(None))
         .all()
     )
+    in_stock = sealed_stock_by_antibody(db, lab.id, date.today())
     for ab in antibodies:
-        count = sealed_stock(db, ab)
+        count = in_stock.get(ab.id, 0)
         items.append((antibody_label(ab), count, "sealed vial" if count == 1 else "sealed vials", ab.max_stock, ab))
     if supply_service.supplies_enabled(lab):
         supplies = (
             db.query(Supply)
             .filter(Supply.lab_id == lab.id, Supply.is_active.is_(True), Supply.max_stock.isnot(None))
+            .options(selectinload(Supply.batches))
             .all()
         )
         for s in supplies:
@@ -125,11 +127,15 @@ def _overstocked(db: Session, lab: Lab, now: datetime) -> list[str]:
 
 
 def _label(db: Session, lot: Lot) -> str:
+    """How a lot is named in the email: the reagent's display name and the lot number."""
     ab = db.query(Antibody).filter(Antibody.id == lot.antibody_id, Antibody.lab_id == lot.lab_id).first()
     return f"{antibody_label(ab)} lot {lot.lot_number}"
 
 
 def _subject(expiring: int, waiting: int, over: int) -> str:
+    """The email subject, counting only the kinds of alert present, so a lab can tell from
+    the inbox what needs attention.
+    """
     parts = []
     if expiring:
         parts.append(f"{expiring} {'lot' if expiring == 1 else 'lots'} expiring soon")

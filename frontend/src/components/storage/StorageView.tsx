@@ -1,3 +1,8 @@
+/**
+ * Public entry point for a storage grid view. Pages use this name so the workspace behind it
+ * can be reorganised without changing them.
+ */
+
 import { forwardRef } from "react";
 import type { Ref } from "react";
 import type { StorageViewProps, StorageViewHandle } from "./types";

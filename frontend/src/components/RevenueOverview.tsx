@@ -104,6 +104,10 @@ const REASON_LABELS: Record<string, string> = {
   no_reason_given: "No reason given",
 };
 
+/**
+ * Revenue, trial and renewal figures from the server, which reads them from Stripe. Kept for
+ * five minutes, matching the server's own cache, so switching tabs doesn't call Stripe again.
+ */
 function useBillingMetrics(enabled: boolean) {
   return useQuery<BillingMetrics>({
     queryKey: ["billing-metrics"],
@@ -113,6 +117,10 @@ function useBillingMetrics(enabled: boolean) {
   });
 }
 
+/**
+ * Format cents as dollars. Whole amounts drop the cents; with `compact` large amounts
+ * shorten ("$12.5K") so tiles stay readable on a phone.
+ */
 function money(cents: number, compact = false): string {
   const dollars = cents / 100;
   if (compact && Math.abs(dollars) >= 10000) {
@@ -125,10 +133,18 @@ function money(cents: number, compact = false): string {
   }).format(dollars);
 }
 
+/**
+ * Format a percentage, with one decimal below 10% where the difference matters; a dash when
+ * there's no data yet.
+ */
 function pct(value: number | null | undefined): string {
   return value == null ? "–" : `${value.toFixed(value > 0 && value < 10 ? 1 : 0)}%`;
 }
 
+/**
+ * Name a YYYY-MM month in the viewer's locale: "Nov" on chart axes, "Nov 2026" or "November
+ * 2026" in text.
+ */
 function monthLabel(key: string, style: "short" | "medium" | "long" = "short"): string {
   const [y, m] = key.split("-").map(Number);
   const options: Intl.DateTimeFormatOptions = style === "short"
@@ -137,6 +153,7 @@ function monthLabel(key: string, style: "short" | "medium" | "long" = "short"): 
   return new Date(y, m - 1, 1).toLocaleDateString(undefined, options);
 }
 
+/** Plan name with its billing cycle, such as "Standard · Annual". */
 function planLabel(tier: string, interval: string | null): string {
   const name = tier === "enterprise" ? "Enterprise" : "Standard";
   if (interval === "month") return `${name} · Monthly`;
@@ -144,6 +161,10 @@ function planLabel(tier: string, interval: string | null): string {
   return name;
 }
 
+/**
+ * Change against last month in green or red. `invert` flips the colors for a figure where a
+ * drop is good.
+ */
 function Delta({ value, invert = false }: { value: number; invert?: boolean }) {
   if (value === 0) return <span className="saas-delta">no change</span>;
   const good = invert ? value < 0 : value > 0;
@@ -198,6 +219,7 @@ function MrrTrendChart({ trend }: { trend: TrendPoint[] }) {
   );
 }
 
+/** When the figures were read from Stripe, with a refresh button and a link to Stripe's own billing pages. */
 function UpdatedLine({ metrics, onRefresh, refreshing }: { metrics: BillingMetrics; onRefresh: () => void; refreshing: boolean }) {
   const when = metrics.generated_at
     ? new Date(metrics.generated_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
@@ -236,7 +258,7 @@ export function LeadSources({ rows }: { rows: LeadSourceRow[] }) {
       {sources.length === 0 ? (
         <p className="text-muted">No demo leads in this period.</p>
       ) : (
-        <div className="table-scroll saas-table-scroll">
+        <div className="table-scroll saas-table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -341,6 +363,10 @@ function Renewals({ renewals, asOf }: { renewals: Renewal[]; asOf: string | null
   );
 }
 
+/**
+ * Trials grouped by the month they started, with how many converted, lapsed or are still
+ * running. Conversion counts only finished trials, so a young month isn't shown as failing.
+ */
 function TrialCohorts({ trials }: { trials: NonNullable<BillingMetrics["trials"]> }) {
   return (
     <div className="card saas-card">
@@ -355,7 +381,7 @@ function TrialCohorts({ trials }: { trials: NonNullable<BillingMetrics["trials"]
       {trials.cohorts.length === 0 ? (
         <p className="text-muted">No trials in the last 12 months.</p>
       ) : (
-        <div className="table-scroll saas-table-scroll">
+        <div className="table-scroll saas-table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -388,6 +414,10 @@ function TrialCohorts({ trials }: { trials: NonNullable<BillingMetrics["trials"]
   );
 }
 
+/**
+ * Shown in place of the revenue cards when Stripe can't be reached, so the page says why
+ * instead of showing zeros.
+ */
 function StripeUnavailable() {
   return (
     <div className="card saas-card saas-unavailable">

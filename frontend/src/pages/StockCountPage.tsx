@@ -29,8 +29,10 @@ interface CountRow {
   in_labaid: number;
 }
 
+/** One row per lot per storage unit, so the same lot in two fridges is counted separately. */
 const rowKey = (r: CountRow) => `${r.lot_id}:${r.storage_unit_id ?? ""}`;
 
+/** Load the count sheet, take the counted numbers, review the differences with a reason, and save. */
 export default function StockCountPage() {
   const { user } = useAuth();
   const { addToast } = useToast();

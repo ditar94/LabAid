@@ -1,3 +1,5 @@
+/** Super admin page for the demo program: the pool of demo labs and the people who asked for a demo. */
+
 import { useCallback, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -42,6 +44,10 @@ const LAB_STATUSES = [
   { key: "expired", label: "Expired" },
 ];
 
+/**
+ * Manage demo labs (add more to the pool, reset, extend or end one) and browse demo leads by
+ * status, with sorting and paging.
+ */
 export default function DemoPage() {
   const queryClient = useQueryClient();
   const { addToast } = useToast();
@@ -377,7 +383,7 @@ export default function DemoPage() {
       {isLoading ? (
         <p className="text-muted">Loading...</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -393,12 +399,12 @@ export default function DemoPage() {
             <tbody>
               {visibleLabs.map((lab) => (
                 <tr key={lab.id}>
-                  <td>{lab.name}</td>
-                  <td>{statusBadge(lab.demo_status)}</td>
-                  <td>{lab.demo_assigned_email || "—"}</td>
-                  <td>{formatDateTime(lab.demo_expires_at)}</td>
-                  <td>{formatDateTime(lab.demo_assigned_at)}</td>
-                  <td>{lab.demo_cycle_count}</td>
+                  <td data-label="Name">{lab.name}</td>
+                  <td data-label="Status">{statusBadge(lab.demo_status)}</td>
+                  <td data-label="Assigned To">{lab.demo_assigned_email || "—"}</td>
+                  <td data-label="Expires">{formatDateTime(lab.demo_expires_at)}</td>
+                  <td data-label="Assigned At">{formatDateTime(lab.demo_assigned_at)}</td>
+                  <td data-label="Cycles">{lab.demo_cycle_count}</td>
                   <td className="action-btns">
                     {lab.demo_status === "in_use" && (
                       <>
@@ -493,7 +499,7 @@ export default function DemoPage() {
           {leadsLoading ? (
             <p className="text-muted">Loading...</p>
           ) : (
-            <div className="table-scroll">
+            <div className="table-scroll mobile-cards">
               <table>
                 <thead>
                   <tr>
@@ -509,12 +515,12 @@ export default function DemoPage() {
                 <tbody>
                   {leads.map((lead) => (
                     <tr key={lead.id}>
-                      <td>{lead.email}</td>
-                      <td>{leadStatusBadge(lead)}</td>
-                      <td>{lead.source || "—"}</td>
-                      <td>{lead.login_count || 0}</td>
-                      <td>{formatDateTime(lead.last_login_at)}</td>
-                      <td>{formatDateTime(lead.created_at)}</td>
+                      <td data-label="Email">{lead.email}</td>
+                      <td data-label="Status">{leadStatusBadge(lead)}</td>
+                      <td data-label="Source">{lead.source || "—"}</td>
+                      <td data-label="Logins">{lead.login_count || 0}</td>
+                      <td data-label="Last Login">{formatDateTime(lead.last_login_at)}</td>
+                      <td data-label="Requested">{formatDateTime(lead.created_at)}</td>
                       <td className="action-btns">
                         {(lead.status === "notified" || lead.status === "active") && (
                           <button

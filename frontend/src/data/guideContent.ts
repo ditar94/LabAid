@@ -1,3 +1,8 @@
+/**
+ * Text of the in-app user guide shown on the Help page, grouped by topic. Articles with a role
+ * badge are shown as meant for admins or supervisors.
+ */
+
 export type RoleBadge = "admin" | "supervisor";
 
 export interface GuideArticle {

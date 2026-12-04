@@ -6,6 +6,9 @@ from app.core.config import settings
 
 
 def _create_ticket(client, auth_headers, admin_email, backend="resend"):
+    """Open a support ticket with the given admin address and email backend, with Resend
+    mocked; return the Resend mock.
+    """
     with patch.object(settings, "ADMIN_EMAIL", admin_email), \
             patch.object(settings, "EMAIL_BACKEND", backend), \
             patch("app.services.email._send_via_resend", return_value=True) as resend:

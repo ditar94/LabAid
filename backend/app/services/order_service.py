@@ -1,3 +1,14 @@
+"""Reagent and supply ordering: the request, approve, place, receive lifecycle and low-stock
+flagging.
+
+An order moves REQUESTED -> APPROVED -> ORDERED (-> BACKORDERED) -> RECEIVED, or ends
+REJECTED or CANCELLED. Labs can turn approval off, in which case requests are approved as
+they are made. Nothing here contacts a vendor: "placing" records that someone in the lab
+bought it (PO number, vendor order number, expected date). Low stock never orders by itself
+either; it adds a Requested order for an approver to act on. Every change is audited, and
+the emails each change triggers are returned for the router to send after commit.
+"""
+
 import logging
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
@@ -64,14 +75,19 @@ logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
+    """Current time in UTC; one place so timestamps on an order's stages are comparable."""
     return datetime.now(timezone.utc)
 
 
 def is_approver(user: User) -> bool:
+    """Whether this user's role may approve, reject and place orders (supervisor and above)."""
     return user.role in APPROVER_ROLES
 
 
 def _approval_required(db: Session, lab_id: UUID) -> bool:
+    """Whether the lab requires an approver to sign off on requests. On unless the lab
+    turned it off; a missing lab is treated as requiring it.
+    """
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     return (lab.settings or {}).get("order_approval_required", True) if lab else True
 
@@ -82,6 +98,7 @@ def can_place_orders(db: Session, user: User) -> bool:
 
 
 def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: dict | None, note: str | None = None):
+    """Write an audit row for an order change, with the order's state before and after."""
     log_audit(
         db,
         lab_id=order.lab_id,
@@ -97,6 +114,7 @@ def _audit(db: Session, user: User, order: ReagentOrder, action: str, before: di
 
 
 def _get_antibody(db: Session, lab_id: UUID, antibody_id: UUID) -> Antibody:
+    """Load an antibody in this lab, or 404 so an order can't point at another lab's reagent."""
     ab = db.query(Antibody).filter(Antibody.id == antibody_id, Antibody.lab_id == lab_id).first()
     if not ab:
         raise HTTPException(status_code=404, detail="Antibody not found")
@@ -112,6 +130,9 @@ def _order_units(order: ReagentOrder, count: int) -> str:
 
 
 def get_order(db: Session, lab_id: UUID, order_id: UUID) -> ReagentOrder:
+    """Load an order in this lab, or 404. Callers pass the lab from the signed-in user,
+    never from the request.
+    """
     order = (
         db.query(ReagentOrder)
         .filter(ReagentOrder.id == order_id, ReagentOrder.lab_id == lab_id)
@@ -123,6 +144,9 @@ def get_order(db: Session, lab_id: UUID, order_id: UUID) -> ReagentOrder:
 
 
 def _require_status(order: ReagentOrder, *allowed: ReagentOrderStatus):
+    """Refuse (400) an action that isn't allowed from the order's current status, such as
+    approving one already placed.
+    """
     if order.status not in allowed:
         raise HTTPException(
             status_code=400,
@@ -138,6 +162,10 @@ def list_orders(
     antibody_id: UUID | None = None,
     supply_id: UUID | None = None,
 ) -> list[ReagentOrderOut]:
+    """The lab's orders, newest first, with names and counts filled in for the Orders page.
+    Optionally only open ones, or only those for one antibody or supply (the order history
+    on an inventory card).
+    """
     q = (
         db.query(ReagentOrder)
         .options(selectinload(ReagentOrder.receipts))
@@ -172,6 +200,7 @@ def delete_lab_orders(db: Session, lab_id: UUID) -> None:
 
 
 def pending_approval_count(db: Session, lab_id: UUID) -> int:
+    """How many requests are waiting for an approver; drives the badge on the Orders menu item."""
     return (
         db.query(ReagentOrder)
         .filter(ReagentOrder.lab_id == lab_id, ReagentOrder.status == ReagentOrderStatus.REQUESTED)
@@ -180,6 +209,12 @@ def pending_approval_count(db: Session, lab_id: UUID) -> int:
 
 
 def enrich_orders(db: Session, orders: list[ReagentOrder]) -> list[ReagentOrderOut]:
+    """Turn order rows into API responses with the people, lots, reagent and supply names
+    and document counts filled in.
+
+    Loads each kind of related row in one query for the whole list rather than one per
+    order, so the Orders page stays fast as a lab's history grows.
+    """
     user_ids = set()
     lot_ids = set()
     batch_ids = set()
@@ -385,6 +420,13 @@ def supply_reorder_quantity(supply: Supply, in_stock: int) -> int:
 
 
 def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrderUpdate) -> ReagentOrder:
+    """Edit an open order's details.
+
+    A requester may edit their own request until it is approved; approvers may edit any open
+    order. Quantity can't drop below what already arrived, and the antibody can't change
+    once vials were received, so receipts always match the order. Lowering the quantity to
+    what arrived closes the order as received.
+    """
     is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
     if not (is_own_request or (is_approver(user) and order.status in OPEN_STATUSES)):
         raise HTTPException(status_code=403, detail="You can't edit this order")
@@ -414,6 +456,9 @@ def update_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrde
 
 
 def _approve(db: Session, user: User, order: ReagentOrder, note: str | None = None):
+    """Mark an order approved by this user. Shared by manual approval and by labs that
+    approve requests automatically.
+    """
     before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.APPROVED
     order.approved_by = user.id
@@ -422,12 +467,16 @@ def _approve(db: Session, user: User, order: ReagentOrder, note: str | None = No
 
 
 def approve_order(db: Session, user: User, order: ReagentOrder) -> ReagentOrder:
+    """Approve a request so it can be placed with the vendor."""
     _require_status(order, ReagentOrderStatus.REQUESTED)
     _approve(db, user, order)
     return order
 
 
 def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> ReagentOrder:
+    """Reject a request with a reason the requester will see, and archive a reagent that was
+    created only for this request.
+    """
     _require_status(order, ReagentOrderStatus.REQUESTED)
     if not note or not note.strip():
         raise HTTPException(status_code=400, detail="Rejection reason is required")
@@ -442,6 +491,12 @@ def reject_order(db: Session, user: User, order: ReagentOrder, note: str) -> Rea
 
 
 def _place(db: Session, user: User, order: ReagentOrder, po_number, vendor_order_number, expected_date, unit_price=None):
+    """Record that the order was bought: status ORDERED plus the PO, vendor order number,
+    expected date and price when given.
+
+    The first person to place it is kept as the buyer, so re-saving the details later
+    doesn't change who ordered it.
+    """
     before = snapshot_reagent_order(order)
     # The buyer sees the price on the quote or cart when placing, so it can be confirmed in the same step.
     if unit_price is not None:
@@ -477,6 +532,7 @@ def place_order(db: Session, user: User, order: ReagentOrder, body: ReagentOrder
 
 
 def backorder_order(db: Session, user: User, order: ReagentOrder, expected_date) -> ReagentOrder:
+    """Mark a placed order as backordered by the vendor, optionally with a new expected date."""
     _require_status(order, ReagentOrderStatus.ORDERED)
     before = snapshot_reagent_order(order)
     order.status = ReagentOrderStatus.BACKORDERED
@@ -487,6 +543,9 @@ def backorder_order(db: Session, user: User, order: ReagentOrder, expected_date)
 
 
 def cancel_order(db: Session, user: User, order: ReagentOrder, note: str | None) -> ReagentOrder:
+    """Cancel an open order. Requesters may cancel their own request before approval;
+    approvers may cancel any open order. Archives a reagent created only for this order.
+    """
     _require_status(order, *OPEN_STATUSES)
     is_own_request = order.requested_by == user.id and order.status == ReagentOrderStatus.REQUESTED
     if not (is_own_request or is_approver(user)):
@@ -556,6 +615,13 @@ def _archive_unused_new_reagent(db: Session, user: User, order: ReagentOrder) ->
 
 def receive_against_order(db: Session, user: User, order: ReagentOrder, lot_id: UUID, quantity: int) -> ReagentOrder:
     # Lock the row so two receipts at once can't both pass the outstanding-quantity check.
+    """Count vials of an existing lot against the order, and close it once everything
+    ordered has arrived.
+
+    Used when the vials were registered as a lot first (for example by scanning) and the
+    receiver then links them to the order. The lot must belong to the order's antibody; an
+    order made by item name alone adopts the lot's antibody.
+    """
     db.refresh(order, with_for_update=True)
     _require_status(order, *RECEIVABLE_STATUSES)
     if order.supply_id:
@@ -759,6 +825,9 @@ def undo_receipt(db: Session, user: User, order: ReagentOrder, receipt_id: UUID)
 
 
 def _item_label(db: Session, order: ReagentOrder) -> str:
+    """The name to show for an order in emails: the supply name, the reagent's label, or the
+    free-text item name.
+    """
     if order.supply_id:
         supply = db.query(Supply).filter(Supply.id == order.supply_id, Supply.lab_id == order.lab_id).first()
         return supply.name if supply else order.item_name or "Unnamed item"
@@ -769,6 +838,7 @@ def _item_label(db: Session, order: ReagentOrder) -> str:
 
 
 def _approvers_to_notify(db: Session, order: ReagentOrder, actor: User) -> list[User]:
+    """Active lab admins and supervisors to email about an order, except the person who made the change."""
     return (
         db.query(User)
         .filter(
@@ -945,6 +1015,24 @@ def sealed_stock(db: Session, ab: Antibody) -> int:
     )
 
 
+def sealed_stock_by_antibody(db: Session, lab_id: UUID, today: date) -> dict[UUID, int]:
+    """Usable sealed vials per antibody in a lab, in one query.
+
+    Same rule as ``sealed_stock``, for screens and jobs that check every
+    reagent in a lab: asking per reagent cost one query each, which for a
+    lab with a few hundred reagents meant hundreds of queries per page.
+    Antibodies with no usable sealed vials are absent; read with ``.get(id, 0)``.
+    """
+    rows = (
+        db.query(Lot.antibody_id, func.count(Vial.id))
+        .join(Vial, Lot.id == Vial.lot_id)
+        .filter(Lot.lab_id == lab_id, *usable_lot_filters(today), Vial.status == VialStatus.SEALED)
+        .group_by(Lot.antibody_id)
+        .all()
+    )
+    return dict(rows)
+
+
 def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = None) -> list[OrderEmail]:
     """Add an order request for each antibody whose sealed stock fell below its reorder point.
 
@@ -981,6 +1069,9 @@ def flag_low_stock(db: Session, user: User, antibody_ids, source: str | None = N
 
 
 def _flag_low_stock(db: Session, user: User, antibody_ids, source: str | None) -> list[OrderEmail]:
+    """Do the work of ``flag_low_stock``; the public wrapper catches failures so they never
+    undo the user's own action.
+    """
     ids = set(antibody_ids)
     if not ids:
         return []
@@ -1081,6 +1172,9 @@ def flag_low_supplies(db: Session, user: User, supply_ids, source: str | None = 
 
 
 def _flag_low_supplies(db: Session, user: User, supply_ids, source: str | None) -> list[OrderEmail]:
+    """Do the work of ``flag_low_supplies``; the public wrapper catches failures so they
+    never undo the user's own action.
+    """
     ids = set(supply_ids)
     if not ids:
         return []
@@ -1237,6 +1331,9 @@ def flag_low_stock_all_labs(db: Session) -> list[OrderEmail]:
 
 
 def _order_rows(db: Session, orders: list[ReagentOrder]) -> list[dict]:
+    """Flatten orders into export rows (CSV and PDF reports), with line totals and the days
+    from ordered to received.
+    """
     enriched = enrich_orders(db, orders)
     rows = []
     for o in enriched:

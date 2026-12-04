@@ -10,12 +10,12 @@ admin or supervisor, so it never reaches a lab they couldn't open anyway.
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.models import Antibody, Lab, Lot, QCStatus, ReagentOrder, Supply, User, UserRole
 from app.services import lab_seat_service, spend_report_service, supply_service
 from app.services.alert_digest_service import expiring_lots_query
-from app.services.order_service import OPEN_STATUSES, low_stock_antibodies, sealed_stock
+from app.services.order_service import OPEN_STATUSES, low_stock_antibodies, sealed_stock_by_antibody
 from app.services.stock_levels import is_overstocked
 
 MANAGER_ROLES = (UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
@@ -31,7 +31,12 @@ def _supply_counts(db: Session, lab: Lab, today: date) -> tuple[int, int]:
     if not supply_service.supplies_enabled(lab):
         return 0, 0
     low = over = 0
-    for supply in db.query(Supply).filter(Supply.lab_id == lab.id, Supply.is_active.is_(True)):
+    supplies = (
+        db.query(Supply)
+        .filter(Supply.lab_id == lab.id, Supply.is_active.is_(True))
+        .options(selectinload(Supply.batches))
+    )
+    for supply in supplies:
         in_stock = supply_service.on_hand(supply, today)
         if supply.low_stock_threshold is not None and in_stock < supply.low_stock_threshold:
             low += 1
@@ -40,11 +45,13 @@ def _supply_counts(db: Session, lab: Lab, today: date) -> tuple[int, int]:
     return low, over
 
 
-def _overstocked_reagents(db: Session, lab_id: UUID) -> int:
+def _overstocked_reagents(db: Session, lab_id: UUID, today: date) -> int:
+    """Active reagents holding more usable sealed vials than their max stock."""
     reagents = db.query(Antibody).filter(
         Antibody.lab_id == lab_id, Antibody.is_active.is_(True), Antibody.max_stock.isnot(None)
     )
-    return sum(1 for ab in reagents if is_overstocked(sealed_stock(db, ab), ab.max_stock))
+    in_stock = sealed_stock_by_antibody(db, lab_id, today)
+    return sum(1 for ab in reagents if is_overstocked(in_stock.get(ab.id, 0), ab.max_stock))
 
 
 def lab_summary(db: Session, lab: Lab, today: date, month_start: date, tz: str | None) -> dict:
@@ -60,7 +67,7 @@ def lab_summary(db: Session, lab: Lab, today: date, month_start: date, tz: str |
     return {
         "low_stock_reagents": len(low_stock_antibodies(db, lab.id, today)),
         "low_stock_supplies": low_supplies,
-        "overstocked": _overstocked_reagents(db, lab.id) + over_supplies,
+        "overstocked": _overstocked_reagents(db, lab.id, today) + over_supplies,
         "expiring_lots": expiring_lots_query(db, lab, today).count(),
         "pending_qc": db.query(Lot).filter(
             Lot.lab_id == lab.id, Lot.qc_status == QCStatus.PENDING, Lot.is_archived.is_(False)

@@ -188,8 +188,9 @@ def scrape_catalog_from_listing(html: str) -> list[dict]:
         product_name = prod_match.group(1)
         catalog_number = prod_match.group(2)
 
-        # Clean up product name (remove trademark symbols, unescape)
-        product_name = product_name.replace("\\u2122", "").replace("™", "").strip()
+        # Clean up product name: drop trademark symbols and undo the JSON
+        # escaping of "/" ("TCR gamma\/delta" is "TCR gamma/delta").
+        product_name = product_name.replace("\\u2122", "").replace("™", "").replace("\\/", "/").strip()
         product_name = re.sub(r'[™®]', '', product_name).strip()
 
         # Parse target and fluorochrome from name

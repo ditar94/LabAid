@@ -273,6 +273,10 @@ def last_depletion(vials: List[dict]) -> Optional[datetime]:
 
 
 def main():
+    """Connect (from DATABASE_URL, or DB_* variables when the password has characters a URL
+    can't hold), then seed or roll back in one transaction. `--dry-run` runs everything and
+    rolls back.
+    """
     import psycopg2
 
     db_url = os.environ.get("DATABASE_URL")

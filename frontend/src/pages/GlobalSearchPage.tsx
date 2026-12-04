@@ -1,3 +1,5 @@
+/** Super admin search across every lab, for finding a customer's lab, reagent or lot when they ask for help. */
+
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
@@ -8,6 +10,10 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { qcBadgeClass } from "../components/QcBadge";
 
+/**
+ * Search as the user types (debounced, cancelling the previous request) and let the super
+ * admin open the matching lab in support mode.
+ */
 export default function GlobalSearchPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GlobalSearchResult | null>(null);
@@ -67,7 +73,7 @@ export default function GlobalSearchPage() {
         <h1>Global Search</h1>
       </div>
       <p className="page-desc">
-        Search across all labs for labs, antibodies, and lots.
+        Search across all labs for labs, reagents, and lots.
       </p>
 
       <div className="guide-search-wrapper" style={{ maxWidth: 600 }}>
@@ -75,7 +81,7 @@ export default function GlobalSearchPage() {
         <input
           type="text"
           className="guide-search"
-          placeholder="Search by lab name, antibody target, lot number, catalog #..."
+          placeholder="Search by lab name, reagent, lot number, catalog #..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
@@ -132,7 +138,7 @@ export default function GlobalSearchPage() {
         <div style={{ marginBottom: "var(--space-xl)" }}>
           <h3 className="section-heading">
             <FlaskConical size={16} style={{ marginRight: 6, verticalAlign: -2 }} />
-            Antibodies ({results.antibodies.length})
+            Reagents ({results.antibodies.length})
           </h3>
           <table>
             <thead>

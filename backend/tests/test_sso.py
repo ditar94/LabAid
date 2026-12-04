@@ -78,7 +78,9 @@ def sso_user(db, lab):
 
 
 class TestSSOAuthorize:
-    """GET /api/auth/sso/{provider_type}/authorize"""
+    """Starting single sign-on (GET /api/auth/sso/{provider_type}/authorize): sending the user to
+    Microsoft or Google, and refusing unknown, missing or disabled providers.
+    """
 
     def test_authorize_redirects_to_provider(self, client, sso_provider):
         res = client.get(
@@ -144,9 +146,13 @@ class TestSSOAuthorize:
 
 
 class TestSSOCallback:
-    """GET /api/auth/sso/callback"""
+    """Returning from single sign-on (GET /api/auth/sso/callback): signing in, linking the identity,
+    and refusing bad or expired state, unknown or inactive users, inactive labs and disabled
+    providers.
+    """
 
     def _make_state(self, provider_id: str, nonce: str = "test-nonce") -> str:
+        """A signed state value for `provider_id`, as the authorize step creates it."""
         return create_access_token(
             {"purpose": "oidc_state", "provider_id": provider_id, "nonce": nonce},
             expires_minutes=5,

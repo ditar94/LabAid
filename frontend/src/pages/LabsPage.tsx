@@ -1,3 +1,8 @@
+/**
+ * Super admin Labs page: every customer lab with its billing status, trial and subscription
+ * details, and support actions (suspend, extend trial, upgrade, delete).
+ */
+
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +32,10 @@ interface SubDetailsData {
   cancel_at_period_end: boolean;
 }
 
+/**
+ * A lab's live Stripe subscription details. Reading them can correct the lab's billing status
+ * on the server, so the lab list is refreshed afterwards.
+ */
 function SubDetails({ labId }: { labId: string }) {
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery<SubDetailsData | null>({
@@ -55,6 +64,7 @@ function SubDetails({ labId }: { labId: string }) {
   );
 }
 
+/** The Labs page. Super admin only. */
 export default function LabsPage() {
   const { refreshLabs } = useSharedData();
   const queryClient = useQueryClient();
@@ -371,8 +381,8 @@ export default function LabsPage() {
 
         const renderLabRow = (l: Lab, sectionKey: string) => (
               <tr key={l.id}>
-                <td>{l.name}</td>
-                <td>
+                <td data-label="Name">{l.name}</td>
+                <td data-label="Organization">
                   <select
                     aria-label={`Organization for ${l.name}`}
                     value={l.organization_id ?? ""}
@@ -384,7 +394,7 @@ export default function LabsPage() {
                     ))}
                   </select>
                 </td>
-                <td>
+                <td data-label="Status">
                   <ToggleSwitch
                     checked={l.is_active}
                     onChange={() => {
@@ -397,7 +407,7 @@ export default function LabsPage() {
                     label={l.is_active ? "Active" : "Suspended"}
                   />
                 </td>
-                <td>
+                <td data-label="Billing">
                   {l.stripe_subscription_id ? (
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span className="badge badge-info" title="Managed by Stripe — change status in Stripe Dashboard">
@@ -444,7 +454,7 @@ export default function LabsPage() {
                     </select>
                   )}
                 </td>
-                <td>
+                <td data-label="Plan">
                   <span className={`badge ${l.plan_tier === "enterprise" ? "badge-info" : "badge-muted"}`}>
                     {l.plan_tier === "enterprise" ? "Enterprise" : "Standard"}
                   </span>
@@ -459,7 +469,7 @@ export default function LabsPage() {
                     </button>
                   )}
                 </td>
-                <td>
+                <td data-label={sectionKey === "trial" ? "Trial Ends" : "Period Ends"}>
                   {sectionKey === "trial" ? (
                     l.stripe_subscription_id ? (
                       l.trial_ends_at ? new Date(l.trial_ends_at).toLocaleDateString() : <span className="text-muted">-</span>
@@ -497,7 +507,7 @@ export default function LabsPage() {
                     <span className="text-muted">-</span>
                   )}
                 </td>
-                <td>
+                <td data-label="Subscription">
                   {l.stripe_customer_id ? (
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <span className={`badge ${l.stripe_subscription_id ? "badge-success" : "badge-muted"}`} style={{ fontFamily: "monospace", fontSize: "0.8em" }}>
@@ -525,7 +535,7 @@ export default function LabsPage() {
                   )}
                   {expandedSubId === l.id && <SubDetails labId={l.id} />}
                 </td>
-                <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <td data-label="SSO" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <ToggleSwitch
                     checked={l.settings?.sso_enabled === true}
                     onChange={() => handleSsoToggle(l.id, l.settings?.sso_enabled === true)}
@@ -541,7 +551,7 @@ export default function LabsPage() {
                     </button>
                   )}
                 </td>
-                <td>
+                <td data-label="Support Access">
                   <span
                     className={`badge ${l.settings?.support_access_enabled ? "badge-success" : "badge-muted"}`}
                     title="Controlled by Lab Admin from their Dashboard settings"
@@ -549,35 +559,33 @@ export default function LabsPage() {
                     {l.settings?.support_access_enabled ? "Enabled" : "Disabled"}
                   </span>
                 </td>
-                <td>{new Date(l.created_at).toLocaleString()}</td>
-                <td>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {l.is_active && l.settings?.support_access_enabled && (
+                <td data-label="Created">{new Date(l.created_at).toLocaleString()}</td>
+                <td className="action-btns">
+                  {l.is_active && l.settings?.support_access_enabled && (
+                    <button
+                      className="btn-sm"
+                      onClick={() => handleEnterLab(l.id)}
+                      disabled={enteringLabId === l.id}
+                      title="Enter this lab in support mode"
+                    >
+                      <LogIn size={14} style={{ marginRight: 4, verticalAlign: -2 }} />
+                      {enteringLabId === l.id ? "Entering..." : "Enter Lab"}
+                    </button>
+                  )}
+                  {!l.is_demo && l.billing_status === "cancelled" && (
+                    <>
+                      {l.deletion_requested_at && (
+                        <span className="badge badge-warning" style={{ fontSize: 11 }}>Deletion Pending</span>
+                      )}
                       <button
-                        className="btn-sm"
-                        onClick={() => handleEnterLab(l.id)}
-                        disabled={enteringLabId === l.id}
-                        title="Enter this lab in support mode"
+                        className="btn-sm btn-danger-outline"
+                        onClick={() => { setDeletePrompt({ id: l.id, name: l.name, pending: !!l.deletion_requested_at }); setDeleteConfirmText(""); }}
+                        title={l.deletion_requested_at ? "Manage deletion" : "Request lab deletion"}
                       >
-                        <LogIn size={14} style={{ marginRight: 4, verticalAlign: -2 }} />
-                        {enteringLabId === l.id ? "Entering..." : "Enter Lab"}
+                        <Trash2 size={14} />
                       </button>
-                    )}
-                    {!l.is_demo && l.billing_status === "cancelled" && (
-                      <>
-                        {l.deletion_requested_at && (
-                          <span className="badge badge-warning" style={{ fontSize: 11 }}>Deletion Pending</span>
-                        )}
-                        <button
-                          className="btn-sm btn-danger-outline"
-                          onClick={() => { setDeletePrompt({ id: l.id, name: l.name, pending: !!l.deletion_requested_at }); setDeleteConfirmText(""); }}
-                          title={l.deletion_requested_at ? "Manage deletion" : "Request lab deletion"}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </td>
               </tr>
         );
@@ -607,7 +615,7 @@ export default function LabsPage() {
               {section.title}
               <span className="text-muted" style={{ fontWeight: 400, marginLeft: 8 }}>{section.labs.length}</span>
             </h2>
-            <div className="table-scroll">
+            <div className="table-scroll mobile-cards">
             <table className="labs-table">
               <thead>
                 <tr>

@@ -1,3 +1,7 @@
+"""Super admin search across every lab, for support: find a lab, reagent or lot by name or
+number without switching into each lab.
+"""
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload

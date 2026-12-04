@@ -1,3 +1,8 @@
+/**
+ * Who is signed in, their lab's settings, and the sign-in, sign-out, lab-switching and
+ * support-impersonation actions.
+ */
+
 import {
   createContext,
   useContext,
@@ -33,6 +38,13 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+/**
+ * Loads the signed-in user and lab settings on start and provides the auth actions.
+ *
+ * Switching labs clears every cached query first, so one lab's data never shows while the
+ * next loads. The lab the super admin is supporting (impersonating) is remembered in this
+ * browser so a refresh keeps it.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [labSettings, setLabSettings] = useState<LabSettings>({});
@@ -106,21 +118,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchUser();
   }, []);
 
+  // Entering or leaving support mode changes which lab every query reads, so
+  // the cache is dropped first, as in switchLab below; otherwise the previous
+  // lab's (or the admin view's) data shows until each query refetches.
   const startImpersonation = useCallback(async (labId: string) => {
     const res = await api.post("/auth/impersonate", { lab_id: labId });
     const { lab_name } = res.data;
     const labInfo = { id: labId, name: lab_name };
     localStorage.setItem("impersonatingLab", JSON.stringify(labInfo));
     setImpersonatingLab(labInfo);
+    queryClient.clear();
     await fetchUser();
-  }, []);
+  }, [queryClient]);
 
   const endImpersonation = useCallback(async () => {
     await api.post("/auth/end-impersonate");
     localStorage.removeItem("impersonatingLab");
     setImpersonatingLab(null);
+    queryClient.clear();
     await fetchUser();
-  }, []);
+  }, [queryClient]);
 
   // Every cached query belongs to the lab it was fetched in, so drop them all
   // before loading the next lab rather than showing the old lab's data.
@@ -154,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** The signed-in user, lab settings and auth actions; only usable inside `AuthProvider`. */
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");

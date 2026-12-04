@@ -1,3 +1,8 @@
+/**
+ * Dialog where a lab admin, or the super admin for any lab, sets how that lab signs in:
+ * password, Microsoft or Google single sign-on.
+ */
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -47,6 +52,12 @@ const SETUP_HINTS: Partial<Record<AuthProviderType, string>> = {
     "In Google Cloud console, open APIs & Services, then Credentials, then Create OAuth client ID. Choose Web application and add the redirect URI above. Set the consent screen to Internal.",
 };
 
+/**
+ * List the lab's sign-in methods and let an admin add, edit, enable or disable them.
+ *
+ * Password sign-in can be turned off only after a lab admin has signed in through SSO, so
+ * a lab can't lock itself out. The server enforces this; the toggle just reports its refusal.
+ */
 export default function AuthProviderModal({ labId, labName, onClose }: Props) {
   const { addToast } = useToast();
   const queryClient = useQueryClient();

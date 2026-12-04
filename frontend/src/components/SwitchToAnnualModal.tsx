@@ -1,3 +1,5 @@
+/** Dialog in Billing for a lab paying monthly that wants to pay yearly instead. */
+
 import { useState } from "react";
 import { Calendar } from "lucide-react";
 import { Modal } from "./Modal";

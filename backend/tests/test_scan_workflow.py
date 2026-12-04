@@ -60,6 +60,7 @@ BD_MULTITEST_LABEL = f"01{BD_MULTITEST_GTIN}1727123110MT5501"
 
 
 def _headers(user):
+    """Bearer headers for a user, minted directly so tests skip the rate-limited login."""
     token = create_access_token({
         "sub": str(user.id),
         "lab_id": str(user.lab_id),
@@ -69,6 +70,7 @@ def _headers(user):
 
 
 def _make_user(db, lab, role):
+    """Add an active user with the given role and a unique email to a lab."""
     user = User(
         id=uuid.uuid4(),
         lab_id=lab.id,
@@ -86,21 +88,25 @@ def _make_user(db, lab, role):
 
 @pytest.fixture()
 def tech(db, lab):
+    """A tech in the test lab: can scan and submit new-lot requests but not approve them."""
     return _make_user(db, lab, UserRole.TECH)
 
 
 @pytest.fixture()
 def supervisor(db, lab):
+    """A supervisor in the test lab, who reviews and approves new-lot requests."""
     return _make_user(db, lab, UserRole.SUPERVISOR)
 
 
 @pytest.fixture()
 def read_only(db, lab):
+    """A read-only user in the test lab, who may not scan or submit anything."""
     return _make_user(db, lab, UserRole.READ_ONLY)
 
 
 @pytest.fixture()
 def other_lab(db):
+    """A second lab, for checking scans and requests never cross labs."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -109,6 +115,7 @@ def other_lab(db):
 
 @pytest.fixture()
 def other_supervisor(db, other_lab):
+    """A supervisor in the other lab."""
     return _make_user(db, other_lab, UserRole.SUPERVISOR)
 
 
@@ -122,6 +129,9 @@ def no_fda():
 
 def _add_lot(db, lab, barcode, lot_number="L1", target="CD4", fluoro="FITC",
              qc=QCStatus.APPROVED, expires=None):
+    """Add a reagent and one lot with the given vendor barcode, so a scan of that barcode
+    has something to find.
+    """
     antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target=target, fluorochrome=fluoro)
     db.add(antibody)
     lot = Lot(
@@ -138,6 +148,9 @@ def _add_lot(db, lab, barcode, lot_number="L1", target="CD4", fluoro="FITC",
 
 
 class TestSysmexLabels:
+    """Reading Sysmex labels: catalog number, lot, expiry and designation, tolerating
+    scanner quirks and refusing codes that aren't Sysmex.
+    """
     def test_reads_catalog_lot_expiry_and_designation(self):
         assert parse_sysmex_barcode(SYSMEX_QR) == {
             "format": "sysmex",
@@ -177,6 +190,9 @@ class TestSysmexLabels:
 
 
 class TestBdGs1Labels:
+    """Reading BD GS1 labels: GTIN, expiry and lot, including phone camera output, missing
+    separators and day 00 expiry dates.
+    """
     def test_reads_gtin_expiry_and_lot(self):
         fields = extract_fields(parse_gs1(BD_CD45_LABEL))
         assert fields["gtin"] == BD_CD45_GTIN
@@ -209,6 +225,9 @@ class TestBdGs1Labels:
 
 
 class TestScanKnownVial:
+    """Scanning a barcode the lab already has: finding the lot, lab scoping, read-only
+    refusal and QC warnings.
+    """
     def test_finds_lot_by_scanned_barcode(self, client, db, lab, tech):
         lot = _add_lot(db, lab, BD_CD45_LABEL, lot_number="4123456")
         res = client.post("/api/scan/lookup", headers=_headers(tech), json={"barcode": BD_CD45_LABEL})
@@ -252,6 +271,9 @@ class TestScanKnownVial:
 
 
 class TestEnrichSysmex:
+    """Filling in a new Sysmex reagent's details: from the Sysmex catalog, the community
+    catalog first when it knows the product, and the FDA device database as a fallback.
+    """
     def test_sysmex_catalog_fills_target_and_fluorochrome(self, client, tech, no_fda):
         res = client.post("/api/scan/enrich", headers=_headers(tech), json={"barcode": SYSMEX_QR})
         body = res.json()
@@ -300,6 +322,9 @@ class TestEnrichSysmex:
 
 
 class TestEnrichBd:
+    """Filling in a new BD reagent's details from the FDA device database or the community
+    catalog, and still reading lot and expiry when neither knows it.
+    """
     def test_fda_record_fills_vendor_catalog_target_fluorochrome(self, client, tech):
         with patch("app.routers.scan.lookup_gudid", new=AsyncMock(return_value=[BD_CD45_GUDID])):
             body = client.post("/api/scan/enrich", headers=_headers(tech), json={"barcode": BD_CD45_LABEL}).json()
@@ -340,6 +365,7 @@ class TestEnrichBd:
 
 
 class TestEnrichEdgeCases:
+    """Unreadable barcodes fall back to manual entry; read-only users can't look anything up."""
     @pytest.mark.parametrize("barcode", ["HELLO-123", "AX75074690895"])
     def test_unreadable_or_partial_barcode_asks_for_manual_entry(self, client, tech, barcode, no_fda):
         body = client.post("/api/scan/enrich", headers=_headers(tech), json={"barcode": barcode}).json()
@@ -354,6 +380,7 @@ class TestEnrichEdgeCases:
 
 
 def _submit_request(client, tech, barcode=BD_CD45_LABEL, storage_unit_id=None):
+    """Submit a new-lot request as a tech for a scanned barcode the lab doesn't have yet."""
     res = client.post("/api/lot-requests/", headers=_headers(tech), json={
         "barcode": barcode,
         "lot_number": "4123456",
@@ -371,6 +398,9 @@ def _submit_request(client, tech, barcode=BD_CD45_LABEL, storage_unit_id=None):
 
 
 class TestNewReagentRequest:
+    """A tech's request to add a lot the lab doesn't have: who can see, approve or reject
+    it, and what approval creates.
+    """
     def test_supervisor_approval_creates_reagent_lot_and_vials(self, client, db, lab, tech, supervisor):
         request_id = _submit_request(client, tech)
         res = client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
@@ -453,6 +483,9 @@ class TestNewReagentRequest:
 
 
 class TestCommunityCatalog:
+    """Registering a lot teaches other labs what the barcode is, and a lab that disagrees is
+    counted as a conflict.
+    """
     def test_registering_a_bd_lot_teaches_other_labs(self, client, db, lab, admin_user, other_supervisor, no_fda):
         antibody = Antibody(id=uuid.uuid4(), lab_id=lab.id, target="CD45", fluorochrome="PerCP",
                             vendor="BD", catalog_number="340665")
@@ -545,6 +578,9 @@ class TestSameVialDifferentScanner:
 
 
 class TestNoDuplicateRequests:
+    """One pending request per barcode per lab, and approval is refused once the barcode is
+    already in that lab's inventory.
+    """
     def test_second_request_for_same_barcode_is_refused_while_pending(self, client, db, lab, tech):
         _submit_request(client, tech)
         other_tech = _make_user(db, lab, UserRole.TECH)
@@ -578,6 +614,7 @@ class TestNoDuplicateRequests:
 
 
 class TestApprovalTeachesCommunityCatalog:
+    """Approving a request adds its barcode to the community catalog; rejecting it adds nothing."""
     def test_approved_bd_request_teaches_other_labs(self, client, db, tech, supervisor, other_supervisor, no_fda):
         request_id = _submit_request(client, tech)
         client.patch(f"/api/lot-requests/{request_id}/approve", headers=_headers(supervisor))
@@ -611,6 +648,7 @@ class TestApprovalTeachesCommunityCatalog:
 
 
 class TestReviewKeepsTechDetails:
+    """Details the tech entered survive a supervisor's edits during review."""
     def test_kit_markers_and_reorder_quantity_survive_supervisor_edits(self, client, db, tech, supervisor):
         res = client.post("/api/lot-requests/", headers=_headers(tech), json={
             "barcode": BD_MULTITEST_LABEL, "quantity": 2, "expiration_date": "2027-12-31",
@@ -669,6 +707,9 @@ class TestUsbScannerDropsSeparator:
 
 
 class TestApprovalSeesOtherScannerFormats:
+    """A lot scanned with a USB scanner and the same lot scanned with a phone camera are
+    recognised as one lot.
+    """
     def test_request_from_camera_is_refused_when_usb_lot_exists(self, client, db, lab, tech, supervisor):
         camera = f"01{BD_CD45_GTIN}104123456{GS}17280630"
         request_id = _submit_request(client, tech, barcode=camera)
@@ -690,10 +731,14 @@ from app.services.product_name_parser import parse_hyphenated_product  # noqa: E
 
 
 def _gudid(company, catalog, brand, description):
+    """A minimal FDA device record, as the AccessGUDID lookup returns it."""
     return {"brand_name": brand, "company_name": company, "catalog_number": catalog, "description": description}
 
 
 class TestOtherIvdSuppliers:
+    """Splitting product names from other IVD suppliers (Beckman, Miltenyi, Agilent Dako,
+    BioLegend) into target and fluorochrome.
+    """
     @pytest.mark.parametrize("name,target,dye", [
         ("CD45 -Krome Orange", "CD45", "KROME ORANGE"),
         ("CD20-PC5.5", "CD20", "PC5.5"),
@@ -713,6 +758,7 @@ class TestOtherIvdSuppliers:
         assert parse_hyphenated_product(name).fluorochrome is None
 
     def _enrich(self, client, tech, gtin, device):
+        """Look up a GS1 barcode with the FDA lookup mocked to return `device`."""
         with patch("app.routers.scan.lookup_gudid", new=AsyncMock(return_value=[device])):
             return client.post(
                 "/api/scan/enrich", headers=_headers(tech), json={"barcode": f"01{gtin}17280630101234"},

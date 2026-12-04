@@ -22,9 +22,10 @@ const chromiumLaunch = process.env.PW_CHROMIUM_PATH
 
 export default defineConfig({
   testDir: ".",
-  // run.sh runs the role checks (roles.spec.ts) as a separate pass that must
-  // pass outright; the screenshot pass is everything else.
-  testMatch: process.env.VISUAL_SUITE === "roles" ? "roles.spec.ts" : "screens.spec.ts",
+  // run.sh runs the role checks (roles.spec.ts) and the phone width checks
+  // (fit.spec.ts) as separate passes that must pass outright; the screenshot
+  // pass is screens.spec.ts.
+  testMatch: { roles: "roles.spec.ts", fit: "fit.spec.ts" }[process.env.VISUAL_SUITE ?? ""] ?? "screens.spec.ts",
   globalSetup: "./global-setup.ts",
   outputDir: process.env.VISUAL_OUTPUT_DIR ?? "visual-results",
   // Every screenshot is a separate test, so a change on one screen doesn't

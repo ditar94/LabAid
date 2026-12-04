@@ -1,3 +1,8 @@
+/**
+ * Dialog in Billing for a lab paying by card that needs to pay by invoice instead (often a
+ * purchasing department's rule).
+ */
+
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { Modal } from "./Modal";
@@ -9,6 +14,7 @@ interface SwitchToInvoiceModalProps {
   onSuccess: () => void;
 }
 
+/** Switch future charges to net-30 invoices sent to the billing email the admin enters. */
 export default function SwitchToInvoiceModal({ onClose, onSuccess }: SwitchToInvoiceModalProps) {
   const { user } = useAuth();
   const [billingEmail, setBillingEmail] = useState(user?.email || "");
