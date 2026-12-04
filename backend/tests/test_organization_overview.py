@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import event
 
 from app.core.security import create_access_token, hash_password
 from app.models.models import (
@@ -169,3 +170,43 @@ def test_spend_counts_this_month_only(client, db, network, admin_user, auth_head
                         ordered_at=datetime.combine(last_month, datetime.min.time(), tzinfo=timezone.utc)))
     db.commit()
     assert _rows(client, auth_headers)["Sister Lab"]["spend_this_month"] == "300.00"
+
+
+def _query_count(db, client, headers):
+    """Database statements one overview request runs."""
+    statements = []
+    engine = db.get_bind()
+
+    def _count(*_args):
+        statements.append(1)
+
+    event.listen(engine, "before_cursor_execute", _count)
+    try:
+        _rows(client, headers)
+    finally:
+        event.remove(engine, "before_cursor_execute", _count)
+    return len(statements)
+
+
+def test_query_count_does_not_grow_with_reagents_or_supplies(client, db, network, auth_headers):
+    """A lab with many max-stock reagents and supplies costs no extra queries.
+
+    Counting sealed vials (and loading supply batches) one item at a time made
+    the overview run a query per reagent and per supply in every lab, which
+    for a few sites with a few hundred items each meant hundreds of queries.
+    """
+    before = _query_count(db, client, auth_headers)
+    sister = network["sister_seat"].lab_id
+    today = date.today()
+    for i in range(10):
+        ab = Antibody(id=uuid.uuid4(), lab_id=sister, target=f"CD{100 + i}", fluorochrome="PE", max_stock=0)
+        lot = Lot(id=uuid.uuid4(), lab_id=sister, antibody_id=ab.id, lot_number=f"N-{i}",
+                  qc_status=QCStatus.APPROVED, expiration_date=today + timedelta(days=365))
+        supply = Supply(id=uuid.uuid4(), lab_id=sister, name=f"Tube {i}", unit_name="bag", max_stock=0)
+        db.add_all([ab, lot, supply,
+                    Vial(id=uuid.uuid4(), lab_id=sister, lot_id=lot.id, status=VialStatus.SEALED),
+                    SupplyBatch(id=uuid.uuid4(), lab_id=sister, supply_id=supply.id, quantity=1)])
+    db.commit()
+    after = _query_count(db, client, auth_headers)
+    assert after == before
+    assert _rows(client, auth_headers)["Sister Lab"]["overstocked"] == 21
