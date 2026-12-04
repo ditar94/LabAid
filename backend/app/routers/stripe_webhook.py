@@ -151,6 +151,7 @@ def _lab_for_invoice(db: Session, invoice: dict) -> tuple[Lab, str] | None:
 
 
 def _handle_checkout_completed(db: Session, session: dict) -> None:
+    """Activate the lab Checkout was for, and cancel the trial subscription the new paid one replaces."""
     lab_id = session.get("client_reference_id")
     customer_id = session.get("customer")
     subscription_id = session.get("subscription")
@@ -195,6 +196,7 @@ def _handle_checkout_completed(db: Session, session: dict) -> None:
 
 
 def _handle_invoice_paid(db: Session, invoice: dict) -> None:
+    """A paid invoice (card, bank, or marked paid for a check) puts the lab on the subscription's current status."""
     match = _lab_for_invoice(db, invoice)
     if not match:
         return
@@ -213,6 +215,7 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
 
 
 def _handle_invoice_payment_failed(db: Session, invoice: dict) -> None:
+    """A failed or overdue payment moves the lab to past due, keeping invoice labs pending until Stripe says otherwise."""
     match = _lab_for_invoice(db, invoice)
     if not match:
         return

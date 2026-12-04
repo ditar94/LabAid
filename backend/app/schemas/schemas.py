@@ -1,3 +1,5 @@
+"""Pydantic request and response models for the LabAid API."""
+
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
@@ -185,6 +187,7 @@ class LabCreate(BaseModel):
 
 
 class Lab(BaseModel):
+    """A lab as the API returns it, including its billing state and admin suspension."""
     id: UUID
     name: str
     organization_id: UUID | None = None
@@ -216,6 +219,7 @@ class Lab(BaseModel):
 
 
 class LabSuspensionUpdate(BaseModel):
+    """Suspend a lab (true) or lift a super admin's suspension (false)."""
     suspended: bool
 
 
@@ -1297,10 +1301,12 @@ class InvoiceSubscriptionResponse(BaseModel):
 
 
 class SwitchPaymentMethodRequest(BaseModel):
+    """Move a card-billed lab to invoice billing from its next renewal, with the billing contact for invoices."""
     billing_email: EmailStr | None = None
 
 
 class AdminSubscribeRequest(BaseModel):
+    """Restart billing for a cancelled lab: the plan, and the payment if the lab already paid by check or wire."""
     plan_tier: Literal["standard", "enterprise"] = "standard"
     # Set when the lab already paid by check or wire: the first invoice is
     # recorded as paid instead of emailed.
@@ -1309,32 +1315,38 @@ class AdminSubscribeRequest(BaseModel):
 
 
 class SupportMarkPaid(BaseModel):
+    """Record a check or wire against one of the lab's open Stripe invoices."""
     invoice_id: str = Field(..., pattern=r"^in_[A-Za-z0-9]+$")
     method: Literal["check", "wire", "other"]
     reference: str = Field(..., min_length=1, max_length=100)
 
 
 class SupportMoveRenewal(BaseModel):
+    """The later date the lab's next renewal should move to."""
     renews_at: datetime
 
 
 class SupportCancel(BaseModel):
+    """Cancel at the end of the paid period or now, with the reason kept in Stripe and the audit log."""
     at_period_end: bool
     note: str = Field(..., min_length=1, max_length=300)
 
 
 class SupportCredit(BaseModel):
+    """Account credit in cents that Stripe takes off the lab's next invoices."""
     amount_cents: int = Field(..., gt=0)
     note: str = Field(..., min_length=1, max_length=300)
 
 
 class SupportRefund(BaseModel):
+    """Refund all or part of one of the lab's card or bank payments, in cents."""
     charge_id: str = Field(..., pattern=r"^(ch|py)_[A-Za-z0-9]+$")
     amount_cents: int = Field(..., gt=0)
     note: str = Field(..., min_length=1, max_length=300)
 
 
 class SupportSubscription(BaseModel):
+    """The lab's live Stripe subscription as the billing panel shows it; dates are Unix seconds."""
     id: str
     status: str | None = None
     stripe_status: str | None = None
@@ -1350,6 +1362,7 @@ class SupportSubscription(BaseModel):
 
 
 class SupportInvoice(BaseModel):
+    """One of the lab's recent Stripe invoices; amounts in cents."""
     id: str
     number: str | None = None
     status: str | None = None
@@ -1362,6 +1375,7 @@ class SupportInvoice(BaseModel):
 
 
 class SupportPayment(BaseModel):
+    """One of the lab's recent card or bank payments (Stripe charges); amounts in cents."""
     id: str
     created: int
     amount: int
@@ -1371,6 +1385,7 @@ class SupportPayment(BaseModel):
 
 
 class BillingSupportOverview(BaseModel):
+    """Everything the super admin billing panel shows for one lab, read live from Stripe."""
     subscription: SupportSubscription | None = None
     credit_cents: int
     customer_dashboard_url: str

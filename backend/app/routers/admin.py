@@ -1,3 +1,5 @@
+"""Super admin platform endpoints: dashboard stats, integrity checks, billing metrics and Stripe repair jobs."""
+
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -546,6 +548,7 @@ def reconcile_subscriptions(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Re-sync every lab's billing status from Stripe on demand; ``dry_run`` only lists the changes."""
     from app.core.config import settings
     from app.services.stripe_service import apply_subscription_status, effective_status, get_stripe_client, _get_item_period
     if not settings.STRIPE_SECRET_KEY:

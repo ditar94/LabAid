@@ -23,9 +23,11 @@ const PAID_METHODS = [
   { value: "other", label: "Other" },
 ];
 
+/** A Stripe Unix timestamp as a short local date, or a dash when there is none. */
 const date = (ts: number | null | undefined) =>
   ts ? new Date(ts * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "-";
 
+/** Cents as dollars with two decimals, the way invoices show them. */
 const money = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -36,12 +38,14 @@ const inputDate = (d: Date) =>
 /** End of the chosen day in local time, so "renews on the 18th" doesn't land on the 17th elsewhere. */
 const endOfDay = (value: string) => new Date(`${value}T23:59:00`).toISOString();
 
+/** Dollars typed in a form, as whole cents for Stripe. */
 const toCents = (value: string) => Math.round(parseFloat(value || "0") * 100);
 
 const INVOICE_STATUS: Record<string, string> = {
   draft: "badge-muted", open: "badge-warning", paid: "badge-success", void: "badge-muted", uncollectible: "badge-danger",
 };
 
+/** The billing panel dialog for one lab; ``onClose`` closes it. */
 export default function LabBillingPanel({ lab, onClose }: { lab: Lab; onClose: () => void }) {
   const queryClient = useQueryClient();
   const { refreshLabs } = useSharedData();
@@ -320,6 +324,7 @@ export default function LabBillingPanel({ lab, onClose }: { lab: Lab; onClose: (
   );
 }
 
+/** Plain-words billing status for the summary, which says when a paid lab is in free days. */
 function statusLabel(lab: Lab, freeDays: boolean | undefined) {
   if (lab.suspended_by_admin) return "Suspended by you (read-only)";
   switch (lab.billing_status) {
@@ -332,6 +337,7 @@ function statusLabel(lab: Lab, freeDays: boolean | undefined) {
   }
 }
 
+/** How an out-of-band payment arrived and its check or transfer reference. */
 function PaidFields({ method, setMethod, reference, setReference }: {
   method: string; setMethod: (v: string) => void; reference: string; setReference: (v: string) => void;
 }) {
@@ -351,6 +357,7 @@ function PaidFields({ method, setMethod, reference, setReference }: {
   );
 }
 
+/** Dollar amount input for credits and refunds. */
 function AmountField({ amount, setAmount }: { amount: string; setAmount: (v: string) => void }) {
   return (
     <div className="form-group">
@@ -360,6 +367,7 @@ function AmountField({ amount, setAmount }: { amount: string; setAmount: (v: str
   );
 }
 
+/** Required reason, kept in Stripe and in the audit log. */
 function NoteField({ note, setNote, label }: { note: string; setNote: (v: string) => void; label: string }) {
   return (
     <div className="form-group">

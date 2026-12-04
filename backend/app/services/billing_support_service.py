@@ -62,21 +62,25 @@ class BillingSupportError(ValueError):
 
 
 def _field(obj, name):
+    """Read a field from an SDK object or a plain dict alike."""
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
 def _customer_id(obj) -> str | None:
+    """The Stripe customer id an invoice or charge belongs to, whether or not Stripe expanded it."""
     customer = _field(obj, "customer")
     return customer if isinstance(customer, str) or customer is None else _field(customer, "id")
 
 
 def _require_customer(lab: Lab) -> str:
+    """The lab's Stripe customer id, or a refusal the super admin can read."""
     if not lab.stripe_customer_id:
         raise BillingSupportError("This lab has no Stripe customer yet.")
     return lab.stripe_customer_id
 
 
 def _require_subscription(lab: Lab):
+    """The lab's live Stripe subscription, or a refusal when it has none."""
     if not lab.stripe_subscription_id:
         raise BillingSupportError("This lab has no Stripe subscription.")
     return get_stripe_client().subscriptions.retrieve(lab.stripe_subscription_id)
@@ -88,11 +92,13 @@ def _key(lab: Lab, action: str, *parts) -> str:
 
 
 def _dashboard_url(path: str) -> str:
+    """Link to an object in the Stripe dashboard, in test mode when this server uses a test key."""
     mode = "test/" if (settings.STRIPE_SECRET_KEY or "").startswith(("sk_test", "rk_test")) else ""
     return f"https://dashboard.stripe.com/{mode}{path}"
 
 
 def _audit(db: Session, lab: Lab, actor: User, action: str, before: dict, note: str) -> None:
+    """Write the audit entry for a billing support action, naming the super admin who took it."""
     log_audit(
         db, lab_id=lab.id, user_id=actor.id, action=action,
         entity_type="lab", entity_id=lab.id,

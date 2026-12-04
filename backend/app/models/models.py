@@ -1,3 +1,5 @@
+"""SQLAlchemy models for every LabAid table. Lab-owned tables carry ``lab_id`` for tenant scoping."""
+
 import enum
 import uuid
 
@@ -119,6 +121,7 @@ class Organization(Base):
 
 
 class Lab(Base):
+    """A customer lab (tenant): its billing state from Stripe, settings and demo fields. Every lab-owned row points here."""
     __tablename__ = "labs"
     __table_args__ = (
         Index('ix_labs_demo_available', 'is_demo', postgresql_where=text("is_demo = true AND demo_status = 'available'")),

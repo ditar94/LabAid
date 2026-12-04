@@ -1,3 +1,5 @@
+"""Endpoints for Render's scheduled jobs, authenticated by ``INTERNAL_CRON_SECRET`` rather than a user."""
+
 import hmac
 import logging
 from datetime import datetime, timedelta, timezone
@@ -128,6 +130,7 @@ _STRIPE_STATUS_MAP = {
 
 @router.post("/reconcile-subscriptions", status_code=200)
 def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
+    """Hourly cron: correct any lab whose billing status drifted from Stripe, such as after a missed webhook."""
     _verify_internal_caller(request)
     from app.models.models import Lab
     from app.services.stripe_service import apply_subscription_status, effective_status, get_stripe_client, _get_item_period

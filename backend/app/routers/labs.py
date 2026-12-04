@@ -1,3 +1,5 @@
+"""Lab endpoints: creating and managing labs, lab settings, the lab's own billing (checkout, portal, invoices) and lab deletion."""
+
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -332,6 +334,7 @@ def update_trial_ends_at(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Set a lab's trial end. For a Stripe trial the date moves in Stripe too, within limits that keep it a running trial."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -566,6 +569,7 @@ def billing_invoice(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Let a lab admin start invoice billing (purchase orders, checks), converting a running trial or replacing a cancelled plan."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:

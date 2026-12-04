@@ -18,11 +18,13 @@ from tests.test_billing_metrics import LABS, NOW, sub as metrics_sub, ts
 
 
 def _sub(status, end_behavior):
+    """A webhook-shaped subscription dict with the given status and trial end behavior."""
     return {"id": "sub_x", "customer": "cus_x", "status": status,
             "trial_settings": {"end_behavior": {"missing_payment_method": end_behavior}}}
 
 
 class TestEffectiveStatus:
+    """Free days on a paid plan read as active; signup trials stay trials."""
     def test_signup_trial_stays_a_trial(self):
         assert effective_status(_sub("trialing", "cancel")) == "trialing"
 
@@ -41,6 +43,7 @@ class TestEffectiveStatus:
 
 
 def _post_event(client, event_type, data):
+    """Deliver one signed-looking Stripe event to the webhook with Stripe API reads turned off."""
     event = {"id": f"evt_{event_type}_{data['id']}", "type": event_type, "data": {"object": data}}
     with patch("app.routers.stripe_webhook.settings") as mock_settings, \
             patch("app.routers.stripe_webhook.stripe.Webhook.construct_event", return_value=event):
@@ -51,6 +54,7 @@ def _post_event(client, event_type, data):
 
 
 class TestFreeDaysWebhook:
+    """Subscription webhooks keep a paid lab active during free days."""
     def test_paid_lab_given_free_days_stays_active(self, client, db, lab, admin_user):
         lab.stripe_customer_id = "cus_x"
         lab.stripe_subscription_id = "sub_x"
@@ -77,6 +81,7 @@ class TestFreeDaysWebhook:
 
 
 class TestFreeDaysReconcile:
+    """The hourly reconcile doesn't turn a paid lab with free days back into a trial."""
     def test_reconcile_does_not_flip_paid_lab_to_trial(self, client, db, lab, admin_user):
         from app.core.config import settings
         lab.stripe_subscription_id = "sub_x"
@@ -97,7 +102,9 @@ class TestFreeDaysReconcile:
 
 
 class TestFreeDaysMetrics:
+    """Revenue metrics keep counting a paid lab through free days and don't call it a trial."""
     def _free_days_sub(self):
+        """A subscription paid for 300 days that was then given free days to push its renewal."""
         s = metrics_sub("s1", "cus_A", "trialing", start=NOW - timedelta(days=300),
                         trial_start=NOW - timedelta(days=5), trial_end=NOW + timedelta(days=100),
                         period_end=NOW + timedelta(days=100))
@@ -117,15 +124,18 @@ class TestFreeDaysMetrics:
 
 
 def _super(super_token):
+    """Auth headers for the super admin."""
     return {"Authorization": f"Bearer {super_token}"}
 
 
 def _write(client, auth_headers):
+    """Try a write as the lab's admin, with the suspension cache cleared so the lab is read fresh."""
     suspension_cache.clear()
     return client.post("/api/antibodies/", json={"target": "CD3", "fluorochrome": "FITC"}, headers=auth_headers)
 
 
 def _paid_stripe_lab(db, lab):
+    """Make the test lab a paying Stripe customer."""
     lab.stripe_customer_id = "cus_x"
     lab.stripe_subscription_id = "sub_x"
     lab.billing_status = "active"
@@ -134,6 +144,7 @@ def _paid_stripe_lab(db, lab):
 
 
 class TestAdminSuspension:
+    """A super admin's suspension holds whatever Stripe says, and lifting it never reopens an unpaid lab."""
     def test_suspend_blocks_paid_lab_even_when_stripe_says_active(
         self, client, db, lab, admin_user, auth_headers, super_token,
     ):
@@ -246,6 +257,7 @@ class _Obj(dict):
 
 
 def _panel_lab(db, lab, status="active"):
+    """Link the test lab to a Stripe customer and subscription in the given billing status."""
     lab.stripe_customer_id = "cus_lab"
     lab.stripe_subscription_id = "sub_lab"
     lab.billing_status = status
@@ -254,6 +266,7 @@ def _panel_lab(db, lab, status="active"):
 
 
 def _stripe_sub(status="active", cancel_at_period_end=False, period_end=None):
+    """A Stripe-like yearly invoice subscription renewing about 100 days from now unless told otherwise."""
     period_end = period_end or int((datetime.now(timezone.utc) + timedelta(days=100)).timestamp())
     return _Obj(
         id="sub_lab", status=status, cancel_at_period_end=cancel_at_period_end, collection_method="send_invoice",
@@ -264,6 +277,7 @@ def _stripe_sub(status="active", cancel_at_period_end=False, period_end=None):
 
 
 def _panel_stripe(sub=None):
+    """A fake Stripe client holding the given subscription, $50 of credit and no invoices or payments."""
     client = MagicMock()
     client.subscriptions.retrieve.return_value = sub or _stripe_sub()
     client.customers.retrieve.return_value = _Obj(balance=-5000)
@@ -273,6 +287,7 @@ def _panel_stripe(sub=None):
 
 
 def _call(client, stripe_client, method, path, super_token, body=None, details=None):
+    """Call a billing panel endpoint as the super admin against the fake Stripe client."""
     from app.core.config import settings
     details = details or {"status": "active", "latest_invoice_status": "paid", "current_period_end": None}
     with patch.object(settings, "STRIPE_SECRET_KEY", "sk_test_x"), \
@@ -282,11 +297,14 @@ def _call(client, stripe_client, method, path, super_token, body=None, details=N
 
 
 def _audit(db, lab, action):
+    """The lab's audit entries for one action."""
     return db.query(AuditLog).filter(AuditLog.lab_id == lab.id, AuditLog.action == action).all()
 
 
 class TestMarkInvoicePaid:
+    """Recording a check or wire against an open invoice."""
     def _invoice(self, customer="cus_lab", status="open"):
+        """An invoice of the lab's customer, open by default."""
         return _Obj(id="in_1", customer=customer, status=status, number="LAB-0001", amount_remaining=240000)
 
     def test_records_check_and_activates_lab(self, client, db, lab, admin_user, super_admin, super_token):
@@ -330,7 +348,9 @@ class TestMarkInvoicePaid:
 
 
 class TestMoveRenewal:
+    """Pushing a renewal later with free days, and the limits on it."""
     def _path(self, lab):
+        """The move-renewal endpoint for the lab."""
         return f"/api/labs/{lab.id}/billing-support/move-renewal"
 
     def test_pushes_renewal_with_free_days(self, client, db, lab, admin_user, super_token):
@@ -379,6 +399,7 @@ class TestMoveRenewal:
 
 
 class TestResumeAndCancel:
+    """Undoing a scheduled cancellation, and cancelling at period end or now."""
     def test_undo_scheduled_cancellation(self, client, db, lab, admin_user, super_token):
         _panel_lab(db, lab)
         stripe_client = _panel_stripe(_stripe_sub(cancel_at_period_end=True))
@@ -420,6 +441,7 @@ class TestResumeAndCancel:
 
 
 class TestCreditAndRefund:
+    """Account credit and refunds, limited to the lab's own customer and amounts."""
     def test_credit_goes_to_customer_balance(self, client, db, lab, admin_user, super_token):
         _panel_lab(db, lab)
         stripe_client = _panel_stripe()
@@ -441,6 +463,7 @@ class TestCreditAndRefund:
         stripe_client.customers.balance_transactions.create.assert_not_called()
 
     def _charge(self, customer="cus_lab", refunded=0):
+        """A $2,400 card payment by the lab's customer, partly refunded if asked."""
         return _Obj(id="ch_1", customer=customer, amount=240000, amount_refunded=refunded, status="succeeded")
 
     def test_partial_refund(self, client, db, lab, admin_user, super_token):
@@ -476,7 +499,9 @@ class TestCreditAndRefund:
 
 
 class TestRestartBilling:
+    """Restarting a cancelled lab, by emailed invoice or with a check already received."""
     def _restart(self, client, db, lab, super_token, stripe_client, body, details=None):
+        """Call admin-subscribe with Stripe faked; returns the response and the subscription-creation mock."""
         from app.core.config import settings
         details = details or {"status": "active", "latest_invoice_status": "paid", "current_period_end": None}
         with patch("app.routers.labs.app_settings.STRIPE_SECRET_KEY", "sk_test"), \
@@ -527,7 +552,9 @@ class TestRestartBilling:
 
 
 class TestExtendStripeTrial:
+    """Extending a Stripe trial from the Labs page, and the dates it refuses."""
     def _patch(self, client, lab, super_token, when):
+        """Set the lab's trial end as the super admin with Stripe's trial update faked."""
         with patch("app.services.stripe_service.extend_trial") as extend:
             res = client.patch(f"/api/labs/{lab.id}/trial", json={"trial_ends_at": when.isoformat()},
                                headers=_super(super_token))
@@ -553,6 +580,7 @@ class TestExtendStripeTrial:
 
 
 class TestOverview:
+    """What the billing panel reads from Stripe."""
     def test_shows_live_billing(self, client, db, lab, admin_user, super_token):
         _panel_lab(db, lab)
         stripe_client = _panel_stripe()

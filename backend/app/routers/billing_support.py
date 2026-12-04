@@ -29,6 +29,7 @@ super_admin = require_role(UserRole.SUPER_ADMIN)
 
 
 def _lab(db: Session, lab_id: UUID) -> Lab:
+    """Load the lab, or refuse when it doesn't exist or Stripe isn't configured on this server."""
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     lab = db.query(Lab).filter(Lab.id == lab_id, Lab.deleted_at.is_(None)).first()
@@ -54,6 +55,7 @@ def _run(db: Session, lab: Lab, action: Callable[[], None]) -> dict:
 
 
 def _overview(lab: Lab) -> dict:
+    """Read the panel's data from Stripe, turning a refusal into the HTTP error the panel shows."""
     try:
         return support.get_overview(lab)
     except BillingSupportError as e:

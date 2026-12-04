@@ -1,3 +1,7 @@
+/**
+ * Super admin Labs page: every customer lab grouped by billing status, with
+ * suspension, organization, SSO, support access, billing and deletion controls.
+ */
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +22,7 @@ import { FilterChips } from "../components/ListTools";
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
 const LabBillingPanel = lazy(() => import("../components/LabBillingPanel"));
 
+/** Lists all labs for the super admin and opens each lab's billing panel and settings dialogs. */
 export default function LabsPage() {
   const { refreshLabs } = useSharedData();
   const queryClient = useQueryClient();

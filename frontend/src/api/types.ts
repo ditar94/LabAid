@@ -1,3 +1,4 @@
+/** Types for the LabAid API's requests and responses, mirroring the backend's Pydantic schemas. */
 export type UserRole = "super_admin" | "lab_admin" | "supervisor" | "tech" | "read_only";
 export type QCStatus = "pending" | "approved" | "failed";
 export type VialStatus = "sealed" | "opened" | "depleted" | "archived";

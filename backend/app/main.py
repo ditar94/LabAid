@@ -1,3 +1,5 @@
+"""LabAid API application: settings, middleware (security headers, rate limits, lab suspension) and routers."""
+
 import logging
 import os
 import time
@@ -287,6 +289,7 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
     """Block write operations for suspended labs. Read-only access is preserved."""
 
     async def dispatch(self, request: Request, call_next):
+        """Return 403 for writes from a lab that is suspended or whose trial has run out."""
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return await call_next(request)
 
