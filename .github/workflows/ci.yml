@@ -267,6 +267,15 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Comments on changed code
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Every file, class and function the PR adds or edits must say what it
+          # is for. Untouched code is exempt, so the backlog shrinks as it's edited.
+          python3 -m unittest discover -s scripts -p 'test_check_docs.py'
+          python3 scripts/check_docs.py --base "origin/$BASE_REF"
+
       - name: ESLint, no new errors in changed files
         working-directory: frontend
         env:
