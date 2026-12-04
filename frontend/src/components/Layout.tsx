@@ -46,7 +46,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { version } from "../../package.json";
-import { preloadAppChunks } from "../App";
+import { preloadAppChunks } from "../utils/preload";
 
 const TermsModal = lazy(() => import("./TermsModal"));
 const PrivacyModal = lazy(() => import("./PrivacyModal"));

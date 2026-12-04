@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { Navigate, useNavigate, Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { version } from "../../package.json";
-import { preloadAppChunks } from "../App";
+import { preloadAppChunks } from "../utils/preload";
 import api from "../api/client";
 
 const TermsModal = lazy(() => import("../components/TermsModal"));

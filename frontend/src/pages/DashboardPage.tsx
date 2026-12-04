@@ -5,7 +5,7 @@
  * opens each card's list in place so it can be acted on without leaving.
  * Super admins get a separate view of trials, renewals and revenue.
  */
-import { lazy, Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -50,20 +50,21 @@ import LowStockSupplies from "../components/LowStockSupplies";
 import { lowSupplies } from "../utils/supplies";
 import { formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
+import { lazyPreloaded } from "../utils/preload";
 
 /*
  * The dashboard ships in the first download because it is the screen people
  * land on after signing in. These pieces only appear after a click (the order
  * and lot popups, with the date picker and barcode scanner they pull in) or
  * for super admins (revenue), so they load on demand and keep that first
- * download small. preloadAppChunks fetches them in the background after
- * sign-in, so the first click rarely waits.
+ * download small. They are registered with preloadAppChunks, which fetches
+ * them in the background after sign-in, so the first click doesn't wait.
  */
-const LotRequestReviewModal = lazy(() => import("../components/LotRequestReviewModal"));
-const OrderActionModal = lazy(() => import("../components/OrderActionModal"));
-const OrderFormModal = lazy(() => import("../components/OrderFormModal"));
-const ReceiveOrderModal = lazy(() => import("../components/ReceiveOrderModal"));
-const RevenueHeadline = lazy(() =>
+const LotRequestReviewModal = lazyPreloaded(() => import("../components/LotRequestReviewModal"));
+const OrderActionModal = lazyPreloaded(() => import("../components/OrderActionModal"));
+const OrderFormModal = lazyPreloaded(() => import("../components/OrderFormModal"));
+const ReceiveOrderModal = lazyPreloaded(() => import("../components/ReceiveOrderModal"));
+const RevenueHeadline = lazyPreloaded<object>(() =>
   import("../components/RevenueOverview").then((m) => ({ default: m.RevenueHeadline })),
 );
 

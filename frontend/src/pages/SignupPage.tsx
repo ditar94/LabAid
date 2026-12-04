@@ -3,7 +3,7 @@ import { useNavigate, Navigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import api from "../api/client";
-import { preloadAppChunks } from "../App";
+import { preloadAppChunks } from "../utils/preload";
 
 export default function SignupPage() {
   const { user, refreshUser } = useAuth();
