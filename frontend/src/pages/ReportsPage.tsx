@@ -1,3 +1,8 @@
+/**
+ * Reports page: on hand, lot activity, usage, usage trend, orders, spend, cocktail lots, admin
+ * activity and the audit trail, each with a preview and CSV or PDF export.
+ */
+
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import api from "../api/client";
@@ -62,10 +67,12 @@ interface PreviewData {
   summary?: SpendSummary;
 }
 
+/** Show an amount as US dollars with cents. */
 const money = (amount: string | number) =>
   Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 // "2026-11" -> "Nov 2026". Built from parts so the month never shifts with the viewer's time zone.
+/** Turn a YYYY-MM key into a short month label such as "Mar 2026" for the spend chart. */
 const monthName = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
@@ -201,6 +208,11 @@ const ENTITY_TYPE_OPTIONS = [
   { value: "lab", label: "Lab" },
 ];
 
+/**
+ * Show the report cards the user may run, then the chosen report's filters, preview and
+ * exports. Spend is for supervisors and admins, admin activity for admins, and cocktail lots
+ * only when the lab uses cocktails.
+ */
 export default function ReportsPage() {
   const { user, labSettings } = useAuth();
   const { selectedLab } = useSharedData();

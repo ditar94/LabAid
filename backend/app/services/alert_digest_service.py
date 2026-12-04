@@ -127,11 +127,15 @@ def _overstocked(db: Session, lab: Lab, now: datetime) -> list[str]:
 
 
 def _label(db: Session, lot: Lot) -> str:
+    """How a lot is named in the email: the reagent's display name and the lot number."""
     ab = db.query(Antibody).filter(Antibody.id == lot.antibody_id, Antibody.lab_id == lot.lab_id).first()
     return f"{antibody_label(ab)} lot {lot.lot_number}"
 
 
 def _subject(expiring: int, waiting: int, over: int) -> str:
+    """The email subject, counting only the kinds of alert present, so a lab can tell from
+    the inbox what needs attention.
+    """
     parts = []
     if expiring:
         parts.append(f"{expiring} {'lot' if expiring == 1 else 'lots'} expiring soon")

@@ -1,3 +1,8 @@
+/**
+ * Scan / Search page, the bench's main screen: scan or type a barcode, lot number or reagent
+ * name, and act on what comes back.
+ */
+
 import { Fragment, useState, useRef, useEffect, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +52,12 @@ type ResultMode = "idle" | "scan" | "search" | "register";
 const NEW_ANTIBODY_VALUE = "__new__";
 // NEW_FLUORO_VALUE, DEFAULT_FLUORO_COLOR imported from AntibodyForm
 
+/**
+ * Look the input up as a barcode first. A known vial shows its lot with open, receive and
+ * storage actions; anything else falls back to a reagent search. A barcode the lab doesn't
+ * have yet opens registration, filled in from the barcode where possible. Read-only users can
+ * search but not scan.
+ */
 export default function ScanSearchPage() {
   const { user, labSettings } = useAuth();
   const { fluorochromes, storageUnits: sharedStorageUnits, refreshFluorochromes, selectedLab } = useSharedData();
