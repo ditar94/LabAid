@@ -1,3 +1,8 @@
+/**
+ * The frame around every signed-in page: sidebar navigation (a drawer on
+ * phones), account menu, lab switcher for people with seats in several labs,
+ * super admin impersonation banner, and billing banners and prompts.
+ */
 import { useState, useMemo, useCallback, useRef, useEffect, lazy, Suspense } from "react";
 import { Outlet, NavLink, useNavigate } from "react-router-dom";
 import RouteErrorBoundary from "./RouteErrorBoundary";

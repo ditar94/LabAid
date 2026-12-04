@@ -1,3 +1,9 @@
+/**
+ * The signed-in app's entry: providers (React Query, auth, shared lab data,
+ * toasts) and every route. Sign-in, sign-up and the dashboard ship in the
+ * first download so people never wait on a chunk to start; every other page
+ * loads on demand and is preloaded in the background after sign-in.
+ */
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "./context/AuthContext";

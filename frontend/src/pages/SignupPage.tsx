@@ -1,3 +1,7 @@
+/**
+ * Self-serve sign-up: creates a new lab on a 7-day trial with the person as
+ * its lab admin, and signs them straight in.
+ */
 import { useState, type FormEvent } from "react";
 import { useNavigate, Navigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
