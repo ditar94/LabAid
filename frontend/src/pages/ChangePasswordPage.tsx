@@ -15,15 +15,18 @@ import { ShieldCheck, KeyRound } from "lucide-react";
  */
 export default function ChangePasswordPage() {
   const { user, labSettings, refreshUser } = useAuth();
-
-  if (labSettings.password_enabled === false) {
-    return <Navigate to="/dashboard" replace />;
-  }
+  // Hooks run before the SSO-only redirect below: React requires the same
+  // hooks in the same order on every render.
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+
+  // A lab that signs in only through SSO has no LabAid password to change.
+  if (labSettings.password_enabled === false) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const isForced = !!user?.must_change_password;
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
