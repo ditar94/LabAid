@@ -167,14 +167,6 @@ export interface BillingSupportOverview {
 
 // ── Demo Environment ─────────────────────────────────────────────────────
 
-export interface TryDemoResponse {
-  status: "assigned" | "waitlisted";
-  login_link: string | null;
-  expires_at: string | null;
-  message: string;
-  auto_login: boolean;
-}
-
 export interface DemoLab {
   id: string;
   name: string;
@@ -375,15 +367,6 @@ export interface StorageCell {
 export interface StorageGrid {
   unit: StorageUnit;
   cells: StorageCell[];
-}
-
-export interface AvailableSlots {
-  unit_id: string;
-  unit_name: string;
-  total_cells: number;
-  occupied_cells: number;
-  available_cells: number;
-  is_temporary: boolean;
 }
 
 export interface OlderLotSummary {

@@ -37,10 +37,16 @@ class LeadPage:
 
 
 def _escape_like(term: str) -> str:
+    """Escape LIKE wildcards in a search term, so searching for "a_b" or "50%" matches those
+    characters literally.
+    """
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _is_test_lead():
+    """SQL condition for leads created by release checks (smoke tests), which are hidden
+    from lead lists and funnel numbers by default.
+    """
     return DemoLead.source.in_(TEST_LEAD_SOURCES)
 
 
@@ -54,6 +60,7 @@ def is_real_lead():
 
 
 def _search(query: Query, q: str | None) -> Query:
+    """Filter leads whose email or source contains the search text, ignoring case."""
     term = (q or "").strip()
     if not term:
         return query

@@ -50,7 +50,7 @@ cd backend && alembic upgrade head
 
 ## Code Style
 
-- Modules and public functions get docstrings. Comments explain why, not what the code does.
+- Every module, class and function gets a docstring (`/** */` in TypeScript) saying what it is for; non-obvious logic gets a why-comment. Comments explain why, not what the code does. CI enforces this on touched code: run `python3 scripts/check_docs.py` before pushing (see `docs/ENGINEERING.md`, Comments and docstrings).
 - Don't add error handling for scenarios that can't happen.
 - Keep changes minimal and focused on what was asked.
 - Always read files before modifying them — never assume you know the current state.

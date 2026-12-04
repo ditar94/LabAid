@@ -35,7 +35,7 @@ frontend/           React + TypeScript single-page app (Vite)
     utils/          Pure helpers (formatting, normalization, lot actions)
 e2e/                Playwright smoke tests run against staging before each production release
 docs/               Operational and policy documents
-scripts/            Database setup, seeding and restore drills
+scripts/            Database setup, seeding, restore drills, deploy waits and the CI comment check (check_docs.py)
 ```
 
 ## How a request flows

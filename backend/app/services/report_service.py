@@ -35,6 +35,7 @@ MAX_AUDIT_ROWS = 50_000
 
 
 def _resolve_user_map(db: Session, user_ids: set[UUID]) -> dict[UUID, str]:
+    """Map user ids to full names in one query, for the "received by" and "approved by" columns."""
     if not user_ids:
         return {}
     rows = db.query(User.id, User.full_name).filter(User.id.in_(user_ids)).all()
@@ -49,6 +50,7 @@ def _make_date_inclusive(date_to: date | None) -> date | None:
 
 
 def _fmt_date(dt: datetime | date | None) -> str:
+    """Format a date or timestamp as YYYY-MM-DD for report cells; missing dates are blank."""
     if dt is None:
         return ""
     if isinstance(dt, datetime):
@@ -603,6 +605,9 @@ def get_admin_activity_range(
     *,
     lab_id: UUID,
 ) -> tuple[datetime | None, datetime | None]:
+    """Earliest and latest admin activity in the lab's audit log, so the Reports tab can
+    offer a date range that has data.
+    """
     row = (
         db.query(sa_func.min(AuditLog.created_at), sa_func.max(AuditLog.created_at))
         .filter(AuditLog.lab_id == lab_id, AuditLog.action.in_(ADMIN_ACTIONS))
@@ -806,7 +811,7 @@ def get_cocktail_lot_range(
     lab_id: UUID,
     recipe_id: UUID | None = None,
 ) -> tuple[datetime | None, datetime | None]:
-    """Min/max cocktail_lot.preparation_date."""
+    """Earliest and latest preparation date of the lab's cocktail batches (optionally one recipe), to bound the report's date picker."""
     q = db.query(
         sa_func.min(CocktailLot.preparation_date),
         sa_func.max(CocktailLot.preparation_date),

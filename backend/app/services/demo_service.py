@@ -1,3 +1,12 @@
+"""Fills and empties demo labs, the sandboxes visitors try LabAid in.
+
+A demo lab is borrowed from a pool for a limited time. When it is returned or expires,
+``wipe_demo_lab`` deletes everything the visitor and the seed created, and ``seed_demo_lab``
+refills it with about two years of realistic history (reagents, kits with long names, lots
+with QC documents, vials in storage, cocktails, orders and supplies), so the next visitor
+sees a lab in use rather than an empty screen. Demo labs never send email.
+"""
+
 import hashlib
 import io
 import itertools
@@ -55,6 +64,9 @@ logger = logging.getLogger(__name__)
 
 
 def _make_sample_pdf(title: str) -> bytes:
+    """A one-page placeholder PDF, clearly marked as demo data, attached as the QC document
+    on seeded lots and cocktails.
+    """
     from fpdf import FPDF
     pdf = FPDF()
     pdf.add_page()
@@ -164,6 +176,13 @@ def _upload_demo_cocktail_doc(lab_id, cocktail_lot, user_id, db, filename, title
 
 
 def wipe_demo_lab(db: Session, lab: Lab) -> None:
+    """Delete all data in a demo lab so it can be reseeded for the next visitor, including
+    its audit history (the one case audit rows are removed, since the lab is a sandbox).
+
+    Rows are deleted children first because of foreign keys. A new table that references a
+    lab, lot, antibody or user must be added here too, or the wipe fails on Postgres.
+    Refuses to run on a real lab.
+    """
     assert lab.is_demo, "wipe_demo_lab called on non-demo lab"
     lab_id = lab.id
 
@@ -359,6 +378,12 @@ def _normalized(value: str | None) -> str | None:
 
 
 def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
+    """Fill an empty demo lab with about two years of believable history, dated relative to
+    now so expiries and alerts look current.
+
+    Audit rows are written with past timestamps so the audit log and reports read like a
+    real lab's. Refuses to run on a real lab.
+    """
     assert lab.is_demo, "seed_demo_lab called on non-demo lab"
     lab_id = lab.id
     user_id = demo_user.id
