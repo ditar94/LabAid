@@ -118,21 +118,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchUser();
   }, []);
 
+  // Entering or leaving support mode changes which lab every query reads, so
+  // the cache is dropped first, as in switchLab below; otherwise the previous
+  // lab's (or the admin view's) data shows until each query refetches.
   const startImpersonation = useCallback(async (labId: string) => {
     const res = await api.post("/auth/impersonate", { lab_id: labId });
     const { lab_name } = res.data;
     const labInfo = { id: labId, name: lab_name };
     localStorage.setItem("impersonatingLab", JSON.stringify(labInfo));
     setImpersonatingLab(labInfo);
+    queryClient.clear();
     await fetchUser();
-  }, []);
+  }, [queryClient]);
 
   const endImpersonation = useCallback(async () => {
     await api.post("/auth/end-impersonate");
     localStorage.removeItem("impersonatingLab");
     setImpersonatingLab(null);
+    queryClient.clear();
     await fetchUser();
-  }, []);
+  }, [queryClient]);
 
   // Every cached query belongs to the lab it was fetched in, so drop them all
   // before loading the next lab rather than showing the old lab's data.
