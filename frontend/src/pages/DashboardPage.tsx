@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+/**
+ * The screen everyone lands on after signing in. For a lab it shows the
+ * cards that need someone today (lot requests, lots waiting on QC, low
+ * stock, incoming orders, expiring lots, vials in temporary storage) and
+ * opens each card's list in place so it can be acted on without leaving.
+ * Super admins get a separate view of trials, renewals and revenue.
+ */
+import { Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -33,13 +40,8 @@ import {
 import { useToast } from "../context/ToastContext";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import PullToRefresh from "../components/PullToRefresh";
-import LotRequestReviewModal from "../components/LotRequestReviewModal";
 import IncomingOrders from "../components/IncomingOrders";
-import OrderActionModal from "../components/OrderActionModal";
-import OrderFormModal from "../components/OrderFormModal";
-import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import CopyButton from "../components/CopyButton";
-import { RevenueHeadline } from "../components/RevenueOverview";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { formatDate, todayISO } from "../utils/format";
@@ -48,6 +50,23 @@ import LowStockSupplies from "../components/LowStockSupplies";
 import { lowSupplies } from "../utils/supplies";
 import { formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
+import { lazyPreloaded } from "../utils/preload";
+
+/*
+ * The dashboard ships in the first download because it is the screen people
+ * land on after signing in. These pieces only appear after a click (the order
+ * and lot popups, with the date picker and barcode scanner they pull in) or
+ * for super admins (revenue), so they load on demand and keep that first
+ * download small. They are registered with preloadAppChunks, which fetches
+ * them in the background after sign-in, so the first click doesn't wait.
+ */
+const LotRequestReviewModal = lazyPreloaded(() => import("../components/LotRequestReviewModal"));
+const OrderActionModal = lazyPreloaded(() => import("../components/OrderActionModal"));
+const OrderFormModal = lazyPreloaded(() => import("../components/OrderFormModal"));
+const ReceiveOrderModal = lazyPreloaded(() => import("../components/ReceiveOrderModal"));
+const RevenueHeadline = lazyPreloaded<object>(() =>
+  import("../components/RevenueOverview").then((m) => ({ default: m.RevenueHeadline })),
+);
 
 const DEFAULT_EXPIRY_WARN_DAYS = 30;
 const CURRENT_LOT_EXPIRY_WARN_DAYS = 7;
@@ -56,6 +75,7 @@ const EMPTY_LOT_AGE_MAP = new Map<string, "current" | "new">();
 const DASHBOARD_CARDS = ["requests", "pending", "low", "incoming", "expiring", "temp"] as const;
 type DashboardCard = (typeof DASHBOARD_CARDS)[number];
 
+/** Lab dashboard, or the super admin overview when no lab is being viewed. */
 export default function DashboardPage() {
   const { user, labSettings } = useAuth();
   const { labs, fluorochromes, selectedLab, setSelectedLab } = useSharedData();
@@ -576,7 +596,9 @@ export default function DashboardPage() {
           <h1>Dashboard</h1>
         </div>
 
-        <RevenueHeadline />
+        <Suspense fallback={null}>
+          <RevenueHeadline />
+        </Suspense>
 
         {loaded && s && (
           <div className="admin-overview">
@@ -930,31 +952,33 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {reorderAntibody && (
-        <OrderFormModal
-          antibody={reorderAntibody}
-          suggestedQuantity={reorderAntibody.reorder_quantity ?? suggestedOrderQuantity(
-            reorderAntibody.low_stock_threshold,
-            abVialStats.get(reorderAntibody.id)?.total ?? 0,
-            reorderAntibody.max_stock,
-          )}
-          onClose={() => setReorderAntibody(null)}
-        />
-      )}
-      {placingOrder && <OrderActionModal order={placingOrder} kind="order" onClose={() => setPlacingOrder(null)} />}
-      {receivingOrder && <ReceiveOrderModal order={receivingOrder} onClose={() => setReceivingOrder(null)} />}
+      <Suspense fallback={null}>
+        {reorderAntibody && (
+          <OrderFormModal
+            antibody={reorderAntibody}
+            suggestedQuantity={reorderAntibody.reorder_quantity ?? suggestedOrderQuantity(
+              reorderAntibody.low_stock_threshold,
+              abVialStats.get(reorderAntibody.id)?.total ?? 0,
+              reorderAntibody.max_stock,
+            )}
+            onClose={() => setReorderAntibody(null)}
+          />
+        )}
+        {placingOrder && <OrderActionModal order={placingOrder} kind="order" onClose={() => setPlacingOrder(null)} />}
+        {receivingOrder && <ReceiveOrderModal order={receivingOrder} onClose={() => setReceivingOrder(null)} />}
 
-      {reviewingRequest && (
-        <LotRequestReviewModal
-          request={reviewingRequest}
-          onClose={() => setReviewingRequest(null)}
-          onSuccess={() => {
-            setReviewingRequest(null);
-            addToast("Lot request processed", "success");
-            invalidateDashboard();
-          }}
-        />
-      )}
+        {reviewingRequest && (
+          <LotRequestReviewModal
+            request={reviewingRequest}
+            onClose={() => setReviewingRequest(null)}
+            onSuccess={() => {
+              setReviewingRequest(null);
+              addToast("Lot request processed", "success");
+              invalidateDashboard();
+            }}
+          />
+        )}
+      </Suspense>
 
       <div className={`dashboard-section-wrapper${selectedCard === "pending" ? " open" : ""}`}>
         <div className="dashboard-section-inner">
