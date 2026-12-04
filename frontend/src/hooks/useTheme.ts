@@ -1,7 +1,10 @@
+/** Light, dark or follow-the-device theme, remembered in this browser. */
+
 import { useState, useEffect } from "react";
 
 export type Theme = "light" | "dark" | "system";
 
+/** The theme to draw: the device's preference when set to "system", otherwise the chosen one. */
 function getResolvedTheme(theme: Theme): "light" | "dark" {
   if (theme === "system") {
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -9,6 +12,10 @@ function getResolvedTheme(theme: Theme): "light" | "dark" {
   return theme;
 }
 
+/**
+ * Current theme and a setter. Applies it to the page, saves it in this browser, and follows
+ * the device's setting live while on "system".
+ */
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(
     () => (localStorage.getItem("theme") as Theme) || "system"

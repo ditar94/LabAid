@@ -1,3 +1,8 @@
+/**
+ * Reference data most screens need (fluorochrome colors, storage units, and for the super
+ * admin the list of labs), loaded once per lab and shared.
+ */
+
 import {
   createContext,
   useContext,
@@ -36,6 +41,10 @@ interface SharedDataContextType {
 
 const SharedDataContext = createContext<SharedDataContextType | null>(null);
 
+/**
+ * Loads the shared reference data for the lab being viewed. For the super admin outside a lab,
+ * it follows the lab picked in the selector.
+ */
 export function SharedDataProvider({ children }: { children: ReactNode }) {
   const { user, loading: authLoading, labSettings, impersonatingLab } = useAuth();
   const queryClient = useQueryClient();
@@ -134,6 +143,7 @@ export function SharedDataProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** The shared reference data and refresh functions; only usable inside `SharedDataProvider`. */
 export function useSharedData() {
   const ctx = useContext(SharedDataContext);
   if (!ctx) throw new Error("useSharedData must be used within SharedDataProvider");

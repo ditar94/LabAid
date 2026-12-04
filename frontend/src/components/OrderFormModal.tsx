@@ -29,6 +29,7 @@ interface Props {
   onClose: () => void;
 }
 
+/** A whole number from an optional field, or null when it was left blank. */
 const intOrNull = (value: string) => (value.trim() ? parseInt(value, 10) : null);
 
 /** The reagent fields the server needs, or an error message when a required one is missing. */
@@ -66,6 +67,10 @@ function supplyOrderUnit(s: Supply, count: number): string {
   return `${pluralize(s.package_name, count)} (${units} ${pluralize(s.unit_name, units)})`;
 }
 
+/**
+ * Create an order or edit an open one. Opened from a reagent, a supply or a low-stock prompt,
+ * it starts with that item and the suggested quantity filled in.
+ */
 export default function OrderFormModal({ order, antibody, supply, suggestedQuantity, onClose }: Props) {
   const { user, labSettings } = useAuth();
   const { selectedLab, fluorochromes } = useSharedData();

@@ -1,3 +1,5 @@
+/** Dropdown with a search box, for lists too long to scroll (reagents, supplies, labs). */
+
 import { useState, useRef, useEffect, useCallback } from "react";
 import { ChevronDown } from "lucide-react";
 
@@ -25,6 +27,10 @@ interface SearchableSelectProps {
 /** Collapse runs of spaces and trim, the same tidy-up the server applies. */
 const tidy = (text: string) => text.trim().replace(/\s+/g, " ");
 
+/**
+ * Let the user type to narrow the options and pick one by mouse or keyboard, optionally adding
+ * what they typed as a new option.
+ */
 export default function SearchableSelect({
   options,
   value,

@@ -1,3 +1,8 @@
+/**
+ * Who is signed in, their lab's settings, and the sign-in, sign-out, lab-switching and
+ * support-impersonation actions.
+ */
+
 import {
   createContext,
   useContext,
@@ -33,6 +38,13 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+/**
+ * Loads the signed-in user and lab settings on start and provides the auth actions.
+ *
+ * Switching labs clears every cached query first, so one lab's data never shows while the
+ * next loads. The lab the super admin is supporting (impersonating) is remembered in this
+ * browser so a refresh keeps it.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [labSettings, setLabSettings] = useState<LabSettings>({});
@@ -154,6 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** The signed-in user, lab settings and auth actions; only usable inside `AuthProvider`. */
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");

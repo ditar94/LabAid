@@ -1,3 +1,11 @@
+"""Reagent catalog endpoints: antibodies and IVD kits a lab stocks (the "Reagents" screens).
+
+Each reagent is the product (target, fluorochrome, clone, vendor, catalog number); its lots
+and vials hang off it. Every role can view; supervisors and up add, edit and archive. Names
+and vendors are normalized on save so the same product typed two ways doesn't become two
+reagents.
+"""
+
 from collections import defaultdict
 from datetime import date
 from uuid import UUID
@@ -40,6 +48,9 @@ def list_antibodies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's reagents, active ones unless archived are asked for, optionally filtered by
+    designation (RUO, IVD or ASR).
+    """
     q = db.query(Antibody)
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         q = q.filter(Antibody.lab_id == lab_id)
@@ -62,6 +73,7 @@ def create_antibody(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Add a reagent to the lab's catalog. Supervisors and up."""
     target_lab_id = current_user.lab_id
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
@@ -80,6 +92,13 @@ def search_antibodies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Search reagents by name, target, fluorochrome, clone, catalog number, kit component
+    or lot number, for the Search page.
+
+    Each hit comes with its lots, vial counts per lot and the storage units holding its
+    vials, all loaded in a fixed number of queries so search stays fast in big labs. Vials
+    of archived lots are left out so they don't show as phantom locations.
+    """
     if not q.strip():
         return []
 
@@ -266,6 +285,9 @@ def update_antibody(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Edit a reagent. Target and vendor are normalized, and a new fluorochrome is added to
+    the lab's color list so the storage grid can color it.
+    """
     q = db.query(Antibody).filter(Antibody.id == antibody_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Antibody.lab_id == current_user.lab_id)
@@ -363,6 +385,9 @@ def get_low_stock_antibodies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Reagents whose usable sealed vials are below their reorder point, for the dashboard's
+    low stock card.
+    """
     target_lab_id = current_user.lab_id
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
@@ -376,6 +401,9 @@ def archive_antibody(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Archive a reagent with an optional reason, or restore it. Archived reagents leave the
+    lists but keep their lots and history.
+    """
     q = db.query(Antibody).filter(Antibody.id == antibody_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Antibody.lab_id == current_user.lab_id)
@@ -439,6 +467,7 @@ def get_antibody(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One reagent from the user's lab."""
     q = db.query(Antibody).filter(Antibody.id == antibody_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Antibody.lab_id == current_user.lab_id)

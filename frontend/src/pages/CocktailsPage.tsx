@@ -1,3 +1,8 @@
+/**
+ * Cocktails page: recipes for antibody mixes the lab prepares in-house, and the lots prepared
+ * from each recipe.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -21,6 +26,10 @@ import { formatDateTime } from "../utils/format";
 
 const CARD_COLLAPSE_MS = 100;
 
+/**
+ * List recipes with their lots. Supervisors and admins create and edit recipes and set QC on
+ * lots; techs can also prepare, renew and use up lots; read-only users only view.
+ */
 export default function CocktailsPage() {
   const { user } = useAuth();
   const { addToast } = useToast();

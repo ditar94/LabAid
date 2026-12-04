@@ -1,5 +1,8 @@
+/** React hook for CSS media queries. */
+
 import { useEffect, useState } from "react";
 
+/** Whether a media query matches now, updating when it changes (for example when a tablet is rotated). */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(
     () => window.matchMedia(query).matches

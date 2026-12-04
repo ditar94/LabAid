@@ -1,3 +1,5 @@
+/** Small copy-to-clipboard button shown next to vendor barcodes, catalog numbers and IDs people paste elsewhere. */
+
 import { useState, useRef } from "react";
 import { Copy, Check } from "lucide-react";
 
@@ -5,6 +7,10 @@ interface CopyButtonProps {
   value: string;
 }
 
+/**
+ * Copy the value and show a tick for a moment. Clicks don't reach the row underneath, so
+ * copying never opens the row.
+ */
 export default function CopyButton({ value }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);

@@ -1,3 +1,8 @@
+/**
+ * Catches a crash inside one page, so the sidebar and menu still work and the user can go back
+ * to the dashboard instead of refreshing the whole app.
+ */
+
 import { Component, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 

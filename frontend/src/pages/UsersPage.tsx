@@ -1,3 +1,5 @@
+/** Users page: the people in a lab, their roles and whether their accounts are active. */
+
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
@@ -44,6 +46,10 @@ export default function UsersPage() {
   return <UsersContent />;
 }
 
+/**
+ * List the lab's users and let admins invite people, change roles, reset passwords and
+ * deactivate or reactivate accounts. The super admin can pick any lab.
+ */
 function UsersContent() {
   const { user: currentUser, labSettings } = useAuth();
   const { labs, selectedLab, setSelectedLab } = useSharedData();

@@ -1,3 +1,8 @@
+/**
+ * Supply count page: enter a physical count of supplies, row for row with the printed sheet.
+ * Rows left blank are skipped; saving brings stock in line with what was counted and logs it.
+ */
+
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
