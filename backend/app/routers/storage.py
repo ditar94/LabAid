@@ -108,6 +108,7 @@ def list_storage_units(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's active storage units, temporary storage first and then by name."""
     q = db.query(StorageUnit)
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         q = q.filter(StorageUnit.lab_id == lab_id)
@@ -130,6 +131,9 @@ def create_storage_unit(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Add a fridge, box or rack with its grid of cells (up to 26 by 26, so rows can be
+    lettered A to Z). Supervisors and up.
+    """
     if body.rows < 1 or body.rows > 26 or body.cols < 1 or body.cols > 26:
         raise HTTPException(status_code=400, detail="Rows and cols must be between 1 and 26")
 
@@ -179,6 +183,9 @@ def get_storage_grid(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """A storage unit's cells with the vial in each one, colored by fluorochrome, for the
+    storage grid view.
+    """
     q = db.query(StorageUnit).filter(StorageUnit.id == unit_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(StorageUnit.lab_id == current_user.lab_id)
@@ -219,6 +226,7 @@ def get_storage_grid(
 
 
 class StockVialRequest(BaseModel):
+    """The lot barcode scanned while stocking a box, one vial at a time."""
     barcode: str
 
 
@@ -259,6 +267,7 @@ def get_next_empty_cell(
 
 
 class AvailableSlotsOut(BaseModel):
+    """How full a storage unit is, so the lot form can show how many empty cells are left."""
     unit_id: UUID
     unit_name: str
     total_cells: int
@@ -426,6 +435,7 @@ def stock_vial(
 
 
 class TempStorageSummaryItem(BaseModel):
+    """One lot's vials waiting in temporary storage, with the vial ids so they can be moved together."""
     lot_id: UUID
     lot_number: str
     vendor_barcode: str | None = None
@@ -437,6 +447,7 @@ class TempStorageSummaryItem(BaseModel):
 
 
 class TempStorageSummary(BaseModel):
+    """Everything waiting in temporary storage, grouped by lot, for the "put away" prompt."""
     total_vials: int
     unit_id: UUID | None = None
     lots: list[TempStorageSummaryItem]
@@ -529,6 +540,7 @@ def get_temp_storage_summary(
 
 
 class DeleteStorageUnitOut(BaseModel):
+    """Result of deleting a storage unit, with a message saying what happened."""
     id: UUID
     name: str
     deleted: bool

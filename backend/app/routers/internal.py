@@ -1,3 +1,9 @@
+"""Scheduled jobs, called by Render cron services through ``scripts/run_internal_job.py``.
+
+Each endpoint needs the INTERNAL_CRON_SECRET as a bearer token and is disabled when the
+secret isn't set, so the public internet can't trigger them.
+"""
+
 import hmac
 import logging
 from datetime import datetime, timedelta, timezone
@@ -21,6 +27,9 @@ router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 
 def _verify_internal_caller(request: Request) -> None:
+    """Refuse the call unless it carries the cron secret, compared in constant time so the
+    secret can't be guessed byte by byte from response timing.
+    """
     if not settings.INTERNAL_CRON_SECRET:
         raise HTTPException(status_code=403, detail="Internal endpoints disabled")
 
@@ -35,6 +44,9 @@ def _verify_internal_caller(request: Request) -> None:
 
 @router.post("/stripe-cleanup", status_code=200)
 def stripe_cleanup(request: Request, db: Session = Depends(get_db)):
+    """Delete processed Stripe webhook event ids older than 30 days. They're kept only to
+    ignore Stripe's retries of an event already handled.
+    """
     _verify_internal_caller(request)
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     count = db.query(StripeEvent).filter(StripeEvent.processed_at < cutoff).delete()
@@ -128,6 +140,9 @@ _STRIPE_STATUS_MAP = {
 
 @router.post("/reconcile-subscriptions", status_code=200)
 def reconcile_subscriptions(request: Request, db: Session = Depends(get_db)):
+    """Bring every subscribed lab's billing status, plan and renewal date back in line with
+    Stripe, in case a webhook was missed.
+    """
     _verify_internal_caller(request)
     from app.models.models import Lab
     from app.services.stripe_service import apply_subscription_status, get_stripe_client, _get_item_period

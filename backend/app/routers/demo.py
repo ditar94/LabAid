@@ -1,3 +1,12 @@
+"""The public "try a demo" flow and the super admin tools for the demo lab pool.
+
+A visitor enters an email and is lent a pre-seeded demo lab for a limited time, signing in
+through a one-time link sent to that address. When no lab is free, the pool grows or the
+visitor joins a waitlist. Expired labs are wiped and reseeded before they are lent again.
+Demo users share the invite token column with invites and resets, so these endpoints only
+ever issue tokens to demo-lab users.
+"""
+
 from datetime import datetime, timedelta, timezone
 
 from typing import Literal
@@ -249,6 +258,14 @@ def try_demo(
     body: TryDemoRequest,
     db: Session = Depends(get_db),
 ):
+    """Lend the visitor a demo lab and email them a sign-in link, or put them on the
+    waitlist when none is free.
+
+    A visitor who already has an active demo gets a fresh link to the same lab. Expired
+    demos are released first, so a freed lab is used before anyone waits. The link is never
+    returned in the response when it was emailed, because receiving it is the proof that the
+    visitor owns the address. Rate-limited to stop address spraying.
+    """
     email = body.email.lower().strip()
     now = datetime.now(timezone.utc)
 
@@ -410,6 +427,11 @@ def demo_login(
     token: str,
     db: Session = Depends(get_db),
 ):
+    """Sign a visitor in from their one-time demo link, then send them to the dashboard.
+
+    The token is cleared on use. The session is tied to this lending of the lab, so it stops
+    working once the lab is reset for the next visitor. Rate-limited against token guessing.
+    """
     now = datetime.now(timezone.utc)
 
     user = (
@@ -472,6 +494,9 @@ def list_demo_labs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """The demo lab pool with each lab's status and who is using it. Releases expired demos
+    first so the list is current.
+    """
     _run_expire_stale(db)
     db.flush()
     labs = (
@@ -490,6 +515,9 @@ def reset_demo_lab(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Wipe and reseed a demo lab now and return it to the pool, ending the current
+    visitor's demo. Refuses real labs.
+    """
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -536,6 +564,7 @@ def extend_demo_lab(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Give the current visitor more time in their demo lab."""
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -556,6 +585,7 @@ def revoke_demo_lab(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """End a visitor's demo early; the lab is wiped and reseeded the next time expired demos are released."""
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -594,6 +624,7 @@ def provision_demo_labs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Add up to 10 new seeded demo labs to the pool, handing each to a waitlisted visitor if there is one."""
     if count < 1 or count > 10:
         raise HTTPException(status_code=400, detail="Count must be between 1 and 10")
 
@@ -622,6 +653,9 @@ def list_demo_leads(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """One page of demo visitors with search, status filter and sorting, for following up.
+    Release-check leads are hidden unless asked for.
+    """
     _run_expire_stale(db)
     db.flush()
     page = list_leads(
@@ -643,6 +677,7 @@ def expire_stale_demos(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Release demos whose time ran out now, instead of waiting for the next request to do it."""
     result = _run_expire_stale(db)
     db.commit()
     return result
@@ -654,6 +689,10 @@ def resend_magic_link(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Email a visitor a new sign-in link to their active demo, for when the first one
+    expired or went to spam. The link is also returned so the super admin can pass it on
+    directly.
+    """
     lead = db.query(DemoLead).filter(DemoLead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -696,6 +735,9 @@ def get_lab_link(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Make a fresh sign-in link for an active demo lab, so the super admin can see exactly
+    what the visitor sees.
+    """
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -728,6 +770,9 @@ def assign_lead(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Lend a free demo lab to a visitor by hand (for example from the waitlist) and email
+    them their sign-in link.
+    """
     lead = db.query(DemoLead).filter(DemoLead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
