@@ -27,6 +27,7 @@ import LotRegistrationForm, { EMPTY_LOT_FORM } from "../components/LotRegistrati
 import { StorageView } from "../components/storage";
 import { useViewPreference } from "../hooks/useViewPreference";
 import { Modal } from "../components/Modal";
+import EditLotModal from "../components/EditLotModal";
 import LotArchiveDialogs from "../components/LotArchiveDialogs";
 import LotQcDialogs from "../components/LotQcDialogs";
 import { useLotArchiveFlow } from "../hooks/useLotArchiveFlow";
@@ -144,8 +145,6 @@ export default function InventoryPage() {
   const [drilldownStockLoading, setDrilldownStockLoading] = useState(false);
   const [lotFormAvailableSlots, setLotFormAvailableSlots] = useState<number | null>(null);
   const [editLot, setEditLot] = useState<Lot | null>(null);
-  const [editLotForm, setEditLotForm] = useState({ lot_number: "", vendor_barcode: "", expiration_date: "", reason: "" });
-  const [editLotLoading, setEditLotLoading] = useState(false);
 
   const [abForm, setAbForm] = useState(EMPTY_AB_FORM);
 
@@ -679,47 +678,6 @@ export default function InventoryPage() {
     }
   };
 
-  const openEditLot = (lot: Lot) => {
-    setEditLotForm({
-      lot_number: lot.lot_number,
-      vendor_barcode: lot.vendor_barcode || "",
-      expiration_date: lot.expiration_date || "",
-      reason: "",
-    });
-    setEditLot(lot);
-  };
-
-  // After QC approval the lot number and expiry are locked for techs, and a
-  // supervisor changing them must say why (the server enforces both).
-  const editLotApproved = editLot?.qc_status === "approved";
-  const editLotIdentityLocked = editLotApproved && !canEdit;
-  const editLotNeedsReason = editLotApproved && canEdit && !!editLot && (
-    editLotForm.lot_number !== editLot.lot_number ||
-    editLotForm.expiration_date !== (editLot.expiration_date || "")
-  );
-
-  const handleEditLot = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editLot) return;
-    resetMessages();
-    setEditLotLoading(true);
-    try {
-      await api.patch(`/lots/${editLot.id}`, {
-        lot_number: editLotForm.lot_number,
-        vendor_barcode: editLotForm.vendor_barcode || null,
-        expiration_date: editLotForm.expiration_date || null,
-        reason: editLotNeedsReason ? editLotForm.reason.trim() : null,
-      });
-      setMessage("Lot updated.");
-      setEditLot(null);
-      invalidateInventory();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to update lot");
-    } finally {
-      setEditLotLoading(false);
-    }
-  };
-
   const handleCreateLot = async (e: FormEvent) => {
     e.preventDefault();
     const targetAntibody = antibodies.find((a) => a.id === expandedId) || null;
@@ -945,7 +903,7 @@ export default function InventoryPage() {
               onOpenDocs={qcFlow.openDocs}
               onArchive={archiveFlow.start}
               onFailQC={qcFlow.requestFail}
-              onEditLot={openEditLot}
+              onEditLot={setEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
                 if (unitId) navigate(`/storage?lotId=${lot.id}&unitId=${unitId}`);
@@ -974,7 +932,7 @@ export default function InventoryPage() {
               onOpenDocs={qcFlow.openDocs}
               onArchive={archiveFlow.start}
               onFailQC={qcFlow.requestFail}
-              onEditLot={openEditLot}
+              onEditLot={setEditLot}
               onConsolidate={storageEnabled ? (lot) => {
                 const unitId = lot.storage_locations?.[0]?.unit_id;
                 if (unitId) navigate(`/storage?lotId=${lot.id}&unitId=${unitId}`);
@@ -1454,63 +1412,18 @@ export default function InventoryPage() {
         </Modal>
       )}
       {editLot && (
-        <Modal onClose={() => setEditLot(null)} ariaLabel="Edit lot">
-          <div className="modal-content">
-            <h2>Edit Lot</h2>
-            <form onSubmit={handleEditLot} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <div className="form-group">
-                <label>Lot Number</label>
-                <input
-                  value={editLotForm.lot_number}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, lot_number: e.target.value })}
-                  required
-                  disabled={editLotIdentityLocked}
-                />
-              </div>
-              <div className="form-group">
-                <label>Vendor Barcode</label>
-                <input
-                  value={editLotForm.vendor_barcode}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, vendor_barcode: e.target.value })}
-                />
-              </div>
-              <div className="form-group">
-                <label>Expiration Date</label>
-                <input
-                  type="date"
-                  value={editLotForm.expiration_date}
-                  onChange={(e) => setEditLotForm({ ...editLotForm, expiration_date: e.target.value })}
-                  disabled={editLotIdentityLocked}
-                />
-              </div>
-              {editLotIdentityLocked && (
-                <p className="field-hint">
-                  This lot has passed QC, so only a supervisor can change its lot number or expiration date.
-                </p>
-              )}
-              {editLotNeedsReason && (
-                <div className="form-group">
-                  <label>Reason for change</label>
-                  <input
-                    value={editLotForm.reason}
-                    onChange={(e) => setEditLotForm({ ...editLotForm, reason: e.target.value })}
-                    placeholder="e.g., Label misread at receiving"
-                    maxLength={500}
-                    required
-                  />
-                </div>
-              )}
-              <div className="action-btns" style={{ marginTop: "0.5rem" }}>
-                <button type="submit" disabled={editLotLoading}>
-                  {editLotLoading ? "Saving..." : "Save Changes"}
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => setEditLot(null)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        </Modal>
+        <EditLotModal
+          lot={editLot}
+          canEdit={canEdit}
+          onClose={() => setEditLot(null)}
+          onSubmitStart={resetMessages}
+          onError={setError}
+          onSaved={() => {
+            setMessage("Lot updated.");
+            setEditLot(null);
+            invalidateInventory();
+          }}
+        />
       )}
       <LotQcDialogs
         flow={qcFlow}
