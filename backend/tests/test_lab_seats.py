@@ -511,3 +511,21 @@ def test_case_only_email_fix_on_home_row_with_seats(client, db, lab, org, admin_
     assert res.status_code == 200, res.text
     db.refresh(seat)
     assert seat.email == "admin@test.com"
+
+
+def test_switching_labs_stays_in_the_same_session(client, org, admin_user, seat):
+    """A switch keeps the session id and sign-in time, so the 12-hour cap
+    still counts from sign-in and signing out ends the pre-switch token too."""
+    from app.core.security import decode_access_token
+
+    before = _login(client, admin_user.email, "password123").json()["access_token"]
+    res = _switch(client, {"Authorization": f"Bearer {before}"}, org["sister"].id)
+    assert res.status_code == 200, res.text
+    after = res.json()["access_token"]
+    old, new = decode_access_token(before), decode_access_token(after)
+    assert new["sid"] == old["sid"]
+    assert new["auth_time"] == old["auth_time"]
+
+    client.post("/api/auth/logout", headers={"Authorization": f"Bearer {after}"})
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {before}"}).status_code == 401
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {after}"}).status_code == 401
