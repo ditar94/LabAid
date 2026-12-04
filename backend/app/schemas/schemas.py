@@ -14,26 +14,33 @@ from app.models.models import AuthProviderType, CocktailLotStatus, Designation, 
 
 
 class LoginRequest(BaseModel):
+    """Email and password for password sign-in. The rate limit and lockout live on the route."""
     email: EmailStr
     password: str
 
 
 class TokenResponse(BaseModel):
+    """A session token, for API clients. Browsers get the same token as an HttpOnly cookie."""
     access_token: str
     token_type: str = "bearer"
 
 
 class ImpersonateRequest(BaseModel):
+    """The lab a super admin wants to open as support."""
     lab_id: UUID
 
 
 class ImpersonateResponse(BaseModel):
+    """The support session token and the lab it opens, so the app can show which lab is being viewed."""
     token: str
     lab_id: UUID
     lab_name: str
 
 
 class UserOut(BaseModel):
+    """A person as the app shows them. ``primary_user_id`` is set on an extra lab seat and
+    points to the person's home account.
+    """
     id: UUID
     lab_id: UUID | None
     email: str
@@ -49,12 +56,19 @@ class UserOut(BaseModel):
 
 
 class UserCreate(BaseModel):
+    """A new person for the admin's lab; they get an invite email to set their password."""
     email: EmailStr
     full_name: str
     role: UserRole = UserRole.TECH
 
 
 class UserCreateResponse(UserOut):
+    """The new person, and whether the invite was emailed.
+
+    ``set_password_link`` is filled only where email is off (local dev).
+    ``joined_existing_account`` means the email already had a LabAid account, so they got a
+    seat in this lab instead of a new login.
+    """
     invite_sent: bool
     set_password_link: str | None = None
     # True when the person already had a login in a sister lab and was given
@@ -73,14 +87,17 @@ class LabSeatOut(BaseModel):
 
 
 class SwitchLabRequest(BaseModel):
+    """The lab to switch to, for someone with seats in more than one lab."""
     lab_id: UUID
 
 
 class OrganizationCreate(BaseModel):
+    """Name for a new organization (a group of labs that share people)."""
     name: str = Field(min_length=1, max_length=200)
 
 
 class OrganizationOut(BaseModel):
+    """An organization and its labs that haven't been deleted."""
     id: UUID
     name: str
     lab_ids: list[UUID]
@@ -98,6 +115,7 @@ class SiteOut(BaseModel):
 
 
 class LabOrganizationUpdate(BaseModel):
+    """The organization to put a lab in, or null to take it out."""
     organization_id: UUID | None
 
 
@@ -118,25 +136,30 @@ class LabOverviewRow(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
+    """The current password, to prove it's the account owner, and the new one."""
     current_password: str | None = None
     new_password: str
 
 
 class ResetPasswordResponse(BaseModel):
+    """Whether the reset email went out. The link itself is returned only where email is off (local dev)."""
     email_sent: bool
     set_password_link: str | None = None
 
 
 class ForgotPasswordRequest(BaseModel):
+    """Email for a reset link. The answer is the same whether or not the account exists."""
     email: EmailStr
 
 
 class AcceptInviteRequest(BaseModel):
+    """The token from an invite or reset email, and the password the person chose."""
     token: str
     password: str
 
 
 class SignupRequest(BaseModel):
+    """A self-service sign-up: the first lab admin and the lab they are creating, which starts a trial."""
     email: EmailStr
     password: str
     full_name: str
@@ -144,11 +167,13 @@ class SignupRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
+    """An admin's change to a person's email or active state. Role changes use ``RoleUpdateRequest``."""
     email: EmailStr | None = None
     is_active: bool | None = None
 
 
 class RoleUpdateRequest(BaseModel):
+    """A person's new role. The route refuses roles above the caller's own and removing the last lab admin."""
     role: UserRole
 
 
@@ -156,6 +181,7 @@ class RoleUpdateRequest(BaseModel):
 
 
 class AuthProviderCreate(BaseModel):
+    """A new sign-in method for a lab. ``config`` must hold the fields its provider type needs."""
     lab_id: UUID
     provider_type: AuthProviderType
     config: dict = {}
@@ -164,12 +190,14 @@ class AuthProviderCreate(BaseModel):
 
 
 class AuthProviderUpdate(BaseModel):
+    """Changes to a sign-in method. A config without ``client_secret`` keeps the stored secret."""
     config: dict | None = None
     email_domain: str | None = None
     is_enabled: bool | None = None
 
 
 class AuthProviderOut(BaseModel):
+    """A lab's sign-in method, with the client secret masked in ``config``."""
     id: UUID
     lab_id: UUID
     provider_type: AuthProviderType
@@ -183,6 +211,7 @@ class AuthProviderOut(BaseModel):
 
 
 class DiscoverRequest(BaseModel):
+    """The email typed at step one of sign-in, used to decide whether to offer SSO, a password, or both."""
     email: EmailStr
 
 
@@ -195,6 +224,7 @@ class DiscoverResponse(BaseModel):
 
 
 class LabCreate(BaseModel):
+    """Name for a lab a super admin creates by hand."""
     name: str
 
 
@@ -236,18 +266,24 @@ class LabSuspensionUpdate(BaseModel):
 
 
 class BillingStatusUpdate(BaseModel):
+    """A billing status a super admin sets by hand, for labs billed outside Stripe."""
     billing_status: str  # trial, active, past_due, cancelled
 
 
 class TrialEndsAtUpdate(BaseModel):
+    """A new trial end date a super admin sets, usually to extend a trial."""
     trial_ends_at: datetime | None
 
 
 class LabRename(BaseModel):
+    """A lab's new name."""
     name: str = Field(min_length=1, max_length=200)
 
 
 class LabSettingsUpdate(BaseModel):
+    """The lab's feature switches and preferences. Fields left out stay as they are; only a
+    super admin can change ``sso_enabled``.
+    """
     sealed_counts_only: bool | None = None
     expiry_warn_days: int | None = None
     qc_doc_required: bool | None = None
@@ -265,6 +301,7 @@ class LabSettingsUpdate(BaseModel):
 
 
 class SetupRequest(BaseModel):
+    """The first super admin account, created once on a fresh install."""
     email: EmailStr
     password: str
     full_name: str
@@ -274,15 +311,18 @@ class SetupRequest(BaseModel):
 
 
 class FluorochromeCreate(BaseModel):
+    """A dye to add to the lab's list, with the color it is shown in."""
     name: str
     color: str
 
 
 class FluorochromeUpdate(BaseModel):
+    """A new display color for a dye."""
     color: str
 
 
 class FluorochromeOut(BaseModel):
+    """A dye on the lab's list and its display color."""
     id: UUID
     lab_id: UUID
     name: str
@@ -296,6 +336,7 @@ class FluorochromeOut(BaseModel):
 
 
 class ReagentComponentBase(BaseModel):
+    """One target and dye inside a multi-color IVD kit."""
     target: str
     fluorochrome: str
     clone: str | None = None
@@ -303,6 +344,7 @@ class ReagentComponentBase(BaseModel):
 
 
 class ReagentComponentOut(ReagentComponentBase):
+    """A kit component as stored."""
     id: UUID
 
     class Config:
@@ -313,6 +355,9 @@ class ReagentComponentOut(ReagentComponentBase):
 
 
 class AntibodyCreate(BaseModel):
+    """A new reagent: an antibody (target and dye) or an IVD kit (name and components), with
+    its stock rules.
+    """
     target: str | None = None
     fluorochrome: str | None = None
     clone: str | None = None
@@ -331,6 +376,9 @@ class AntibodyCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_required_fields(self):
+        """An IVD kit is identified by its product name and short code; an RUO or ASR
+        antibody by its target and dye. Require whichever pair applies.
+        """
         if self.designation == Designation.IVD:
             if not self.name or not self.name.strip():
                 raise ValueError("Product name is required for IVD reagents")
@@ -345,6 +393,9 @@ class AntibodyCreate(BaseModel):
 
 
 class AntibodyUpdate(BaseModel):
+    """Changes to a reagent. Fields left out stay as they are; sending ``components``
+    replaces the kit's list.
+    """
     target: str | None = None
     fluorochrome: str | None = None
     clone: str | None = None
@@ -363,10 +414,12 @@ class AntibodyUpdate(BaseModel):
 
 
 class AntibodyArchiveRequest(BaseModel):
+    """Why a reagent is being archived, kept in the audit log."""
     note: str | None = None
 
 
 class AntibodyOut(BaseModel):
+    """A reagent and its stock rules, as lists and detail views show it."""
     id: UUID
     lab_id: UUID
     target: str | None
@@ -395,6 +448,11 @@ class AntibodyOut(BaseModel):
 
 
 class LotCreate(BaseModel):
+    """A new lot of a reagent, usually from a scan.
+
+    The ``barcode_*`` fields come from the parsed barcode and let LabAid add the product to
+    the shared catalog other labs match against.
+    """
     antibody_id: UUID
     lot_number: str
     vendor_barcode: str | None = None
@@ -410,10 +468,12 @@ class LotCreate(BaseModel):
 
 
 class LotArchiveRequest(BaseModel):
+    """Why a lot is being archived, kept in the audit log."""
     note: str | None = None
 
 
 class LotOut(BaseModel):
+    """A lot with its expiry and QC sign-off."""
     id: UUID
     antibody_id: UUID
     lab_id: UUID
@@ -433,6 +493,7 @@ class LotOut(BaseModel):
 
 
 class VialCounts(BaseModel):
+    """How many of a lot's vials are sealed, opened and used up."""
     sealed: int = 0
     opened: int = 0
     depleted: int = 0
@@ -440,6 +501,7 @@ class VialCounts(BaseModel):
 
 
 class LotDocumentOut(BaseModel):
+    """A file attached to a lot. The checksum shows the file is unchanged since upload."""
     id: UUID
     lot_id: UUID
     file_name: str
@@ -455,11 +517,13 @@ class LotDocumentOut(BaseModel):
 
 
 class LotDocumentUpdate(BaseModel):
+    """A new description for a lot file, or whether it counts as the lot's QC record."""
     description: str | None = None
     is_qc_document: bool | None = None
 
 
 class LotStorageLocation(BaseModel):
+    """A storage unit holding some of a lot's sealed vials."""
     unit_id: UUID
     unit_name: str
     is_temporary: bool = False
@@ -467,6 +531,11 @@ class LotStorageLocation(BaseModel):
 
 
 class LotWithCounts(LotOut):
+    """A lot with its vial counts, files and storage spots, for the inventory page.
+
+    ``is_split`` is true when its vials sit in more than one unit; ``has_temp_storage``
+    flags vials still waiting to be placed.
+    """
     vial_counts: VialCounts = VialCounts()
     antibody_target: str | None = None
     antibody_fluorochrome: str | None = None
@@ -478,6 +547,7 @@ class LotWithCounts(LotOut):
 
 
 class LotUpdate(BaseModel):
+    """A correction to a lot's number, barcode or expiry. ``reason`` is required and goes in the audit log."""
     lot_number: str | None = None
     vendor_barcode: str | None = None
     expiration_date: date | None = None
@@ -486,6 +556,7 @@ class LotUpdate(BaseModel):
 
 
 class StockCountEntry(BaseModel):
+    """One row of a stock count: sealed vials of a lot found in one storage unit."""
     lot_id: UUID
     # The unit the vials were counted in; None for vials with no storage location.
     storage_unit_id: UUID | None = None
@@ -493,11 +564,15 @@ class StockCountEntry(BaseModel):
 
 
 class StockCountRequest(BaseModel):
+    """A stock count, saved all together. A ``note`` is required when any count differs from LabAid."""
     entries: list[StockCountEntry] = Field(min_length=1, max_length=2000)
     note: str | None = Field(None, max_length=500)
 
 
 class StockCountResult(BaseModel):
+    """How many rows changed, and how many extra vials went to temporary storage because
+    their box was full.
+    """
     counted: int
     changed: int
     # Extra vials that didn't fit in their unit and went to temporary storage
@@ -505,6 +580,7 @@ class StockCountResult(BaseModel):
 
 
 class LotUpdateQC(BaseModel):
+    """A QC decision on a lot, with an optional note for the audit log."""
     qc_status: QCStatus
     # Why the lot passed or failed, kept in the audit log. Required to fail a lot.
     note: str | None = Field(None, max_length=1000)
@@ -514,6 +590,7 @@ class LotUpdateQC(BaseModel):
 
 
 class LotSummary(BaseModel):
+    """A lot inside a reagent search result."""
     id: UUID
     lot_number: str
     vendor_barcode: str | None = None
@@ -525,6 +602,7 @@ class LotSummary(BaseModel):
 
 
 class StorageLocation(BaseModel):
+    """Where a reagent's sealed vials are, by unit, for the search result."""
     unit_id: UUID
     unit_name: str
     temperature: str | None
@@ -532,6 +610,7 @@ class StorageLocation(BaseModel):
 
 
 class AntibodySearchResult(BaseModel):
+    """A reagent that matched a search, with its lots, total counts and storage spots."""
     antibody: AntibodyOut
     lots: list[LotSummary]
     total_vial_counts: VialCounts = VialCounts()
@@ -542,12 +621,14 @@ class AntibodySearchResult(BaseModel):
 
 
 class VialIntakeRequest(BaseModel):
+    """Vials of a lot to receive, and the unit to place them in (temporary storage if none)."""
     lot_id: UUID
     quantity: int
     storage_unit_id: UUID | None = None  # optionally assign to storage
 
 
 class VialOut(BaseModel):
+    """One vial: its status, cell, and who opened or used it up and when."""
     id: UUID
     lot_id: UUID
     lab_id: UUID
@@ -565,12 +646,22 @@ class VialOut(BaseModel):
 
 
 class VialOpenRequest(BaseModel):
+    """The cell of the vial a tech is opening.
+
+    ``qc_override_reason`` is needed to open from a lot pending QC or past expiry, and goes
+    in the audit log.
+    """
     cell_id: UUID  # user must click the specific cell
     # Why a lot that hasn't passed QC is being opened; required with force on a pending lot
     qc_override_reason: str | None = Field(None, max_length=500)
 
 
 class BulkOpenRequest(BaseModel):
+    """Several vials to open at once.
+
+    ``force`` with ``qc_override_reason`` allows lots pending QC or past expiry;
+    ``skip_older_lot_note`` records why an older lot wasn't used first.
+    """
     cell_ids: list[UUID]
     force: bool = False
     qc_override_reason: str | None = Field(None, max_length=500)
@@ -578,14 +669,19 @@ class BulkOpenRequest(BaseModel):
 
 
 class BulkDepleteRequest(BaseModel):
+    """Opened vials to mark used up at once."""
     vial_ids: list[UUID]
 
 
 class VialCorrectionRequest(BaseModel):
+    """Why a vial action is being undone, kept in the audit log."""
     note: str  # reason for correction
 
 
 class VialMoveRequest(BaseModel):
+    """Vials to move to another unit, either from a starting cell, into chosen cells, or
+    into the first free cells.
+    """
     vial_ids: list[UUID]
     target_unit_id: UUID
     start_cell_id: UUID | None = None  # Optional: specify starting cell, otherwise auto-assign
@@ -593,6 +689,7 @@ class VialMoveRequest(BaseModel):
 
 
 class VialMoveResult(BaseModel):
+    """How many vials moved and where they ended up."""
     moved_count: int
     vials: list["VialOut"]
 
@@ -601,6 +698,7 @@ class VialMoveResult(BaseModel):
 
 
 class StorageUnitCreate(BaseModel):
+    """A new box or rack and its grid size."""
     name: str
     rows: int
     cols: int
@@ -608,6 +706,7 @@ class StorageUnitCreate(BaseModel):
 
 
 class StorageUnitOut(BaseModel):
+    """A storage unit. ``is_temporary`` marks the lab's holding area for vials not yet placed."""
     id: UUID
     lab_id: UUID
     name: str
@@ -623,6 +722,7 @@ class StorageUnitOut(BaseModel):
 
 
 class VialSummary(BaseModel):
+    """The vial in a grid cell, with enough of its lot and reagent to label and color the cell."""
     id: UUID
     lot_id: UUID
     antibody_id: UUID | None = None
@@ -641,6 +741,7 @@ class VialSummary(BaseModel):
 
 
 class StorageCellOut(BaseModel):
+    """One grid cell and the vial in it, if any."""
     id: UUID
     storage_unit_id: UUID
     row: int
@@ -654,6 +755,7 @@ class StorageCellOut(BaseModel):
 
 
 class StorageGridOut(BaseModel):
+    """A storage unit with all its cells, to draw the grid."""
     unit: StorageUnitOut
     cells: list[StorageCellOut]
 
@@ -662,10 +764,14 @@ class StorageGridOut(BaseModel):
 
 
 class ScanLookupRequest(BaseModel):
+    """A scanned barcode to look up in the lab's lots."""
     barcode: str
 
 
 class OlderLotSummary(BaseModel):
+    """An earlier-expiring lot of the same reagent that still has sealed vials, so the tech
+    is told to use it first.
+    """
     id: UUID
     lot_number: str
     vendor_barcode: str | None
@@ -678,6 +784,7 @@ class OlderLotSummary(BaseModel):
 
 
 class OlderCocktailLotSummary(BaseModel):
+    """An earlier cocktail batch of the same recipe that should be used first."""
     id: UUID
     lot_number: str
     preparation_date: date
@@ -691,6 +798,11 @@ class OlderCocktailLotSummary(BaseModel):
 
 
 class ScanLookupResult(BaseModel):
+    """What a scan found: the lot, its reagent, vials and grids, plus warnings.
+
+    ``older_lots`` lists lots to use first; ``is_current_lot`` means this is already the lot
+    to use. The cocktail fields are filled instead when the barcode is a cocktail batch.
+    """
     lot: LotOut | None = None
     antibody: AntibodyOut | None = None
     vials: list[VialOut] = []
@@ -707,10 +819,12 @@ class ScanLookupResult(BaseModel):
 
 
 class ScanEnrichRequest(BaseModel):
+    """A barcode that matched no lot, to parse and look up for a new lot form."""
     barcode: str
 
 
 class GUDIDDevice(BaseModel):
+    """A product found in the FDA's device database (GUDID) for a barcode's GTIN."""
     brand_name: str
     company_name: str
     catalog_number: str
@@ -718,6 +832,12 @@ class GUDIDDevice(BaseModel):
 
 
 class ScanEnrichResult(BaseModel):
+    """What could be read from an unknown barcode and found about it, to prefill the new lot
+    form.
+
+    Combines the parsed GS1 or Sysmex fields, FDA device records, and the shared catalog
+    other labs built, with counts that say how much to trust a catalog match.
+    """
     parsed: bool
     format: str | None = None  # "gs1" or "sysmex"
     gtin: str | None = None
@@ -752,6 +872,7 @@ class ScanEnrichResult(BaseModel):
 
 
 class ReturnToStorageRequest(BaseModel):
+    """The cell to put an opened vial back in, for labs that keep open vials between runs."""
     cell_id: UUID
 
 
@@ -759,6 +880,9 @@ class ReturnToStorageRequest(BaseModel):
 
 
 class AuditLogOut(BaseModel):
+    """An audit entry, with names and links to the lot, reagent or cocktail it concerns, for
+    the audit log page.
+    """
     id: UUID
     lab_id: UUID
     user_id: UUID
@@ -782,6 +906,7 @@ class AuditLogOut(BaseModel):
 
 
 class AuditLogRangeOut(BaseModel):
+    """The oldest and newest audit entry times, to bound the date filter."""
     min_created_at: datetime | None = None
     max_created_at: datetime | None = None
 
@@ -790,19 +915,23 @@ class AuditLogRangeOut(BaseModel):
 
 
 class TicketCreate(BaseModel):
+    """A new support ticket from a lab member."""
     subject: str
     message: str
 
 
 class TicketReplyCreate(BaseModel):
+    """A reply on a support ticket."""
     message: str
 
 
 class TicketUpdateStatus(BaseModel):
+    """A support ticket's new status."""
     status: TicketStatus
 
 
 class TicketReplyOut(BaseModel):
+    """A reply on a support ticket, with its author's name."""
     id: UUID
     ticket_id: UUID
     user_id: UUID
@@ -812,6 +941,7 @@ class TicketReplyOut(BaseModel):
 
 
 class TicketOut(BaseModel):
+    """A support ticket with its replies, and the lab it came from for the support inbox."""
     id: UUID
     lab_id: UUID
     user_id: UUID
@@ -829,12 +959,14 @@ class TicketOut(BaseModel):
 
 
 class GlobalSearchLab(BaseModel):
+    """A lab found by the super admin's search across all labs."""
     id: UUID
     name: str
     is_active: bool
 
 
 class GlobalSearchAntibody(BaseModel):
+    """A reagent found by the super admin's search, with the lab it belongs to."""
     id: UUID
     lab_id: UUID
     lab_name: str
@@ -851,6 +983,7 @@ class GlobalSearchAntibody(BaseModel):
 
 
 class GlobalSearchLot(BaseModel):
+    """A lot found by the super admin's search, with the lab it belongs to."""
     id: UUID
     lab_id: UUID
     lab_name: str
@@ -862,6 +995,7 @@ class GlobalSearchLot(BaseModel):
 
 
 class GlobalSearchResult(BaseModel):
+    """Labs, reagents and lots matching the super admin's search."""
     labs: list[GlobalSearchLab] = []
     antibodies: list[GlobalSearchAntibody] = []
     lots: list[GlobalSearchLot] = []
@@ -871,6 +1005,9 @@ class GlobalSearchResult(BaseModel):
 
 
 class LotRequestCreate(BaseModel):
+    """A tech's request to add a lot of a reagent that isn't in LabAid yet, with what the
+    scan and lookup found.
+    """
     barcode: str
     lot_number: str | None = None
     expiration_date: date | None = None
@@ -884,6 +1021,7 @@ class LotRequestCreate(BaseModel):
 
 
 class LotRequestReview(BaseModel):
+    """A supervisor's corrections when approving a lot request, or the reason when rejecting it."""
     lot_number: str | None = None
     expiration_date: date | None = None
     quantity: int | None = None
@@ -893,6 +1031,7 @@ class LotRequestReview(BaseModel):
 
 
 class LotRequestOut(BaseModel):
+    """A lot request with who filed and reviewed it, for the review queue."""
     id: UUID
     lab_id: UUID
     user_id: UUID
@@ -945,6 +1084,9 @@ class ReagentOrderCreate(BaseModel):
 
     @model_validator(mode="after")
     def require_item(self):
+        """An order is for exactly one thing: an existing reagent, a new reagent, a supply,
+        or a free-text item.
+        """
         if self.antibody_id and self.new_antibody:
             raise ValueError("Choose an existing reagent or add a new one, not both")
         if self.supply_id and (self.antibody_id or self.new_antibody):
@@ -955,6 +1097,7 @@ class ReagentOrderCreate(BaseModel):
 
 
 class ReagentOrderUpdate(BaseModel):
+    """Corrections to an order's details. Fields left out stay as they are."""
     antibody_id: UUID | None = None
     item_name: str | None = None
     vendor: str | None = None
@@ -969,10 +1112,12 @@ class ReagentOrderUpdate(BaseModel):
 
 
 class ReagentOrderReject(BaseModel):
+    """Why an order request was turned down, shown to the requester."""
     rejection_note: str
 
 
 class ReagentOrderPlace(BaseModel):
+    """Details recorded when an order is placed with the vendor."""
     po_number: str | None = None
     vendor_order_number: str | None = None
     expected_date: date | None = None
@@ -980,14 +1125,17 @@ class ReagentOrderPlace(BaseModel):
 
 
 class ReagentOrderBackorder(BaseModel):
+    """The vendor's new expected date for a backordered order."""
     expected_date: date | None = None
 
 
 class ReagentOrderCancel(BaseModel):
+    """Why an order was cancelled."""
     cancel_note: str | None = None
 
 
 class ReagentOrderReceive(BaseModel):
+    """A delivery against an order: the lot it went into and how many vials arrived."""
     lot_id: UUID
     quantity: int = Field(gt=0)
 
@@ -1012,6 +1160,7 @@ class ReagentOrderDelivery(BaseModel):
 
 
 class ReagentOrderDocumentOut(BaseModel):
+    """A file attached to an order, such as a quote, packing slip or invoice."""
     id: UUID
     order_id: UUID
     doc_type: str
@@ -1024,6 +1173,7 @@ class ReagentOrderDocumentOut(BaseModel):
 
 
 class ReagentOrderReceiptOut(BaseModel):
+    """One delivery against an order, and who received it."""
     id: UUID
     lot_id: UUID | None
     lot_number: str | None = None
@@ -1034,6 +1184,11 @@ class ReagentOrderReceiptOut(BaseModel):
 
 
 class ReagentOrderOut(BaseModel):
+    """An order with everyone who handled it, its deliveries and file count, for the orders
+    page.
+
+    The ``supply_*`` fields are filled for supply orders, whose quantity counts packs.
+    """
     id: UUID
     lab_id: UUID
     antibody_id: UUID | None
@@ -1077,6 +1232,7 @@ class ReagentOrderOut(BaseModel):
 
 
 class CocktailRecipeComponentBase(BaseModel):
+    """One ingredient of a cocktail recipe: a reagent from inventory or a free-text item."""
     id: UUID | None = None  # present when updating an existing component
     antibody_id: UUID | None = None
     free_text_name: str | None = None
@@ -1085,6 +1241,7 @@ class CocktailRecipeComponentBase(BaseModel):
 
 
 class CocktailRecipeComponentOut(CocktailRecipeComponentBase):
+    """A recipe ingredient with the reagent's target and dye filled in."""
     id: UUID
     antibody_target: str | None = None
     antibody_fluorochrome: str | None = None
@@ -1095,6 +1252,7 @@ class CocktailRecipeComponentOut(CocktailRecipeComponentBase):
 
 
 class CocktailRecipeCreate(BaseModel):
+    """A new cocktail recipe: its ingredients, shelf life and renewal limit."""
     name: str
     description: str | None = None
     shelf_life_days: int
@@ -1103,6 +1261,8 @@ class CocktailRecipeCreate(BaseModel):
 
 
 class CocktailRecipeUpdate(BaseModel):
+    """Changes to a recipe. Fields left out stay as they are; sending ``components`` replaces the list.
+    """
     name: str | None = None
     description: str | None = None
     shelf_life_days: int | None = None
@@ -1112,6 +1272,7 @@ class CocktailRecipeUpdate(BaseModel):
 
 
 class CocktailRecipeOut(BaseModel):
+    """A cocktail recipe and its ingredients."""
     id: UUID
     lab_id: UUID
     name: str
@@ -1130,11 +1291,13 @@ class CocktailRecipeOut(BaseModel):
 
 
 class CocktailLotSourceCreate(BaseModel):
+    """Which reagent lot was used for one ingredient of a new batch."""
     component_id: UUID
     source_lot_id: UUID
 
 
 class CocktailLotSourceOut(BaseModel):
+    """The reagent lot used for one ingredient of a batch, for tracing."""
     id: UUID
     component_id: UUID
     source_lot_id: UUID
@@ -1147,6 +1310,7 @@ class CocktailLotSourceOut(BaseModel):
 
 
 class CocktailLotCreate(BaseModel):
+    """A newly mixed cocktail batch and the reagent lots that went into it."""
     recipe_id: UUID
     lot_number: str
     vendor_barcode: str | None = None
@@ -1157,6 +1321,7 @@ class CocktailLotCreate(BaseModel):
 
 
 class CocktailLotOut(BaseModel):
+    """A cocktail batch with its expiry, QC and renewal state."""
     id: UUID
     recipe_id: UUID
     lab_id: UUID
@@ -1182,6 +1347,7 @@ class CocktailLotOut(BaseModel):
 
 
 class CocktailLotDocumentOut(BaseModel):
+    """A file attached to a cocktail batch. ``renewal_number`` ties it to the renewal it documents."""
     id: UUID
     cocktail_lot_id: UUID
     file_name: str
@@ -1198,11 +1364,13 @@ class CocktailLotDocumentOut(BaseModel):
 
 
 class CocktailLotDocumentUpdate(BaseModel):
+    """A new description for a batch file, or whether it counts as the batch's QC record."""
     description: str | None = None
     is_qc_document: bool | None = None
 
 
 class CocktailLotWithDetails(CocktailLotOut):
+    """A cocktail batch with its recipe name, sources, files and storage spot, for the cocktails page."""
     recipe_name: str | None = None
     sources: list[CocktailLotSourceOut] = []
     documents: list[CocktailLotDocumentOut] = []
@@ -1213,18 +1381,22 @@ class CocktailLotWithDetails(CocktailLotOut):
 
 
 class CocktailLotUpdateQC(BaseModel):
+    """A QC decision on a cocktail batch."""
     qc_status: QCStatus
 
 
 class CocktailLotArchiveRequest(BaseModel):
+    """Why a cocktail batch is being archived, kept in the audit log."""
     note: str | None = None
 
 
 class CocktailLotStoreRequest(BaseModel):
+    """The storage cell to put a cocktail batch in."""
     cell_id: UUID
 
 
 class CocktailRecipeWithLots(CocktailRecipeOut):
+    """A recipe with its batches and how many are still in use."""
     lots: list[CocktailLotWithDetails] = []
     active_lot_count: int = 0
 
@@ -1233,6 +1405,7 @@ class CocktailRecipeWithLots(CocktailRecipeOut):
 
 
 class CheckoutRequest(BaseModel):
+    """Where to send the lab admin after Stripe checkout, and the plan and billing interval chosen."""
     success_url: str
     cancel_url: str
     plan_tier: str | None = None
@@ -1240,14 +1413,17 @@ class CheckoutRequest(BaseModel):
 
 
 class CheckoutResponse(BaseModel):
+    """The Stripe checkout page to send the lab admin to."""
     url: str
 
 
 class PortalRequest(BaseModel):
+    """Where Stripe's billing portal should send the lab admin back to."""
     return_url: str
 
 
 class PortalResponse(BaseModel):
+    """The Stripe billing portal page to send the lab admin to."""
     url: str
 
 
@@ -1272,6 +1448,8 @@ class BillingStatusResponse(BaseModel):
 
 
 class UpgradePreviewResponse(BaseModel):
+    """What a plan upgrade would charge today, with the credit for unused time on the current plan.
+    """
     amount_due: int
     currency: str
     proration_credit: int
@@ -1281,11 +1459,13 @@ class UpgradePreviewResponse(BaseModel):
 
 
 class UpgradeConfirmResponse(BaseModel):
+    """The outcome of a plan change, with a message to show the lab admin."""
     status: str
     message: str
 
 
 class CustomerBillingInfo(BaseModel):
+    """The billing contact and address Stripe holds for the lab, used on invoices."""
     billing_email: str | None = None
     business_name: str | None = None
     phone: str | None = None
@@ -1420,11 +1600,17 @@ class BillingSupportOverview(BaseModel):
 
 
 class TryDemoRequest(BaseModel):
+    """An email asking for a demo, and where the visitor came from."""
     email: EmailStr
     source: str = "landing_page"
 
 
 class TryDemoResponse(BaseModel):
+    """Whether a demo lab was given or the request was waitlisted.
+
+    ``login_link`` and ``auto_login`` are used only where email is off (local and beta), so
+    a tester can go straight in.
+    """
     status: str  # "assigned" or "waitlisted"
     login_link: str | None = None
     expires_at: datetime | None = None
@@ -1433,6 +1619,7 @@ class TryDemoResponse(BaseModel):
 
 
 class DemoLabOut(BaseModel):
+    """A demo lab in the pool: who has it, until when, and how many times it has been reset and reused."""
     id: UUID
     name: str
     demo_status: str | None
@@ -1448,6 +1635,7 @@ class DemoLabOut(BaseModel):
 
 
 class DemoLeadOut(BaseModel):
+    """A demo request, with how often the person signed in."""
     id: UUID
     email: str
     status: str
@@ -1462,6 +1650,9 @@ class DemoLeadOut(BaseModel):
 
 
 class DemoLeadPage(BaseModel):
+    """One page of demo requests, with counts by status. ``test_count`` counts the team's
+    own test requests in the search, which are hidden unless chosen.
+    """
     items: list[DemoLeadOut]
     total: int
     status_counts: dict[str, int]
@@ -1472,15 +1663,20 @@ class DemoLeadPage(BaseModel):
 
 
 class DemoExtendRequest(BaseModel):
+    """How many hours to add to a demo."""
     hours: int = 24
 
 
 class DemoResendResponse(BaseModel):
+    """Whether the demo sign-in link was emailed again. The link itself is returned only
+    where email is off.
+    """
     login_link: str
     email_sent: bool
 
 
 class DemoGetLinkResponse(BaseModel):
+    """A fresh demo sign-in link for the super admin to send by hand."""
     login_link: str
 
 
@@ -1488,6 +1684,7 @@ class DemoGetLinkResponse(BaseModel):
 
 
 class AdminTrialSummary(BaseModel):
+    """A lab on trial, for the super admin dashboard's trial lists."""
     lab_id: UUID
     lab_name: str
     billing_status: str
@@ -1497,6 +1694,7 @@ class AdminTrialSummary(BaseModel):
 
 
 class AdminSubscriptionSummary(BaseModel):
+    """A paying lab, for the super admin dashboard's subscriber and renewal lists."""
     lab_id: UUID
     lab_name: str
     billing_status: str
@@ -1506,6 +1704,9 @@ class AdminSubscriptionSummary(BaseModel):
 
 
 class AdminDashboardStats(BaseModel):
+    """The super admin dashboard: counts and short lists for demos, trials and subscriptions
+    that may need follow-up.
+    """
     active_demos: int = 0
     demos_ending_soon: int = 0
     available_demo_labs: int = 0
@@ -1527,6 +1728,7 @@ class AdminDashboardStats(BaseModel):
 
 
 class ConversionFunnelRow(BaseModel):
+    """One person's path from demo to trial to paying, matched by email."""
     email: str
     demo_date: datetime | None = None
     demo_source: str | None = None
@@ -1541,6 +1743,7 @@ class ConversionFunnelRow(BaseModel):
 
 
 class ConversionPeriodStats(BaseModel):
+    """How many demos, trials and paid sign-ups started in one week or month."""
     period: str
     demos: int = 0
     trials: int = 0
@@ -1548,6 +1751,7 @@ class ConversionPeriodStats(BaseModel):
 
 
 class ConversionFunnelSummary(BaseModel):
+    """Demo to trial to paid conversion, in total and by week and month, with the rows behind it."""
     total_demos: int
     converted_to_trial: int
     converted_to_paid: int
@@ -1560,6 +1764,7 @@ class ConversionFunnelSummary(BaseModel):
 
 
 class TrialCohort(BaseModel):
+    """Trials that started in one month and how they ended: converted, still in trial, or expired."""
     month: str
     started: int
     converted: int
@@ -1570,6 +1775,7 @@ class TrialCohort(BaseModel):
 
 
 class TrialMetrics(BaseModel):
+    """Trial counts and conversion rate now, plus the monthly cohorts."""
     active: int
     ending_7d: int
     converted: int
@@ -1579,6 +1785,7 @@ class TrialMetrics(BaseModel):
 
 
 class PlanMix(BaseModel):
+    """How many labs pay for each plan and interval, and the monthly revenue from each."""
     plan_tier: str
     interval: str
     labs: int
@@ -1586,6 +1793,7 @@ class PlanMix(BaseModel):
 
 
 class MrrTrendPoint(BaseModel):
+    """Monthly recurring revenue at the end of one month, with what was gained and lost that month."""
     month: str
     mrr_cents: int
     paying_labs: int
@@ -1596,6 +1804,7 @@ class MrrTrendPoint(BaseModel):
 
 
 class ChurnSummary(BaseModel):
+    """Labs and revenue lost over the window, against labs and revenue gained."""
     window_days: int
     labs_at_start: int
     churned_labs: int
@@ -1607,21 +1816,25 @@ class ChurnSummary(BaseModel):
 
 
 class CancellationReasonCount(BaseModel):
+    """How many labs cancelled for one reason."""
     reason: str
     labs: int
 
 
 class RevenueAtRiskBucket(BaseModel):
+    """Labs in one risk group and the monthly revenue they bring in."""
     labs: int
     mrr_cents: int
 
 
 class RevenueAtRisk(BaseModel):
+    """Revenue from labs whose payment is overdue or that are set to cancel at renewal."""
     past_due: RevenueAtRiskBucket
     cancelling: RevenueAtRiskBucket
 
 
 class UpcomingRenewal(BaseModel):
+    """A lab renewing soon, what it will be charged, and whether it is set to cancel instead."""
     lab_id: UUID
     lab_name: str
     renews_at: datetime
@@ -1654,6 +1867,7 @@ class BillingMetrics(BaseModel):
 
 
 class SupplyCreate(BaseModel):
+    """A new general supply, such as tubes or gloves, with how it is packed and its stock rules."""
     name: str = Field(min_length=1, max_length=200)
     category: str | None = Field(default=None, max_length=100)
     vendor: str | None = Field(default=None, max_length=200)
@@ -1671,6 +1885,7 @@ class SupplyCreate(BaseModel):
 
 
 class SupplyUpdate(BaseModel):
+    """Changes to a supply. Fields left out stay as they are."""
     name: str | None = Field(default=None, min_length=1, max_length=200)
     category: str | None = Field(default=None, max_length=100)
     vendor: str | None = Field(default=None, max_length=200)
@@ -1688,6 +1903,7 @@ class SupplyUpdate(BaseModel):
 
 
 class SupplyBatchOut(BaseModel):
+    """One received batch of a supply, with its lot and expiry when the supply tracks them."""
     id: UUID
     lot_number: str | None
     expiration_date: date | None
@@ -1700,6 +1916,11 @@ class SupplyBatchOut(BaseModel):
 
 
 class SupplyOut(BaseModel):
+    """A supply with its stock on hand, alerts and batches, for the supplies page.
+
+    ``open_order`` is the status of its furthest-along open order, so a low item already on
+    order isn't requested twice.
+    """
     id: UUID
     name: str
     category: str | None
@@ -1731,6 +1952,7 @@ class SupplyOut(BaseModel):
 
 
 class SupplyReceive(BaseModel):
+    """A supply delivery. ``in_packages`` means the quantity is in packs, converted with the pack size."""
     quantity: int = Field(gt=0)
     in_packages: bool = False
     lot_number: str | None = Field(default=None, max_length=100)
@@ -1740,18 +1962,21 @@ class SupplyReceive(BaseModel):
 
 
 class SupplyUse(BaseModel):
+    """Units of a supply taken for use, from a chosen batch or soonest-expiring first."""
     quantity: int = Field(default=1, gt=0)
     batch_id: UUID | None = None
     note: str | None = None
 
 
 class SupplyDiscard(BaseModel):
+    """Units of a supply thrown away, such as an expired batch, and why."""
     batch_id: UUID
     quantity: int | None = Field(default=None, gt=0)
     reason: str = Field(min_length=1)
 
 
 class SupplyCountEntry(BaseModel):
+    """One row of a supply count: units found of a supply or one of its batches."""
     supply_id: UUID
     batch_id: UUID | None = None
     counted: int = Field(ge=0)
@@ -1768,6 +1993,11 @@ class SupplyImportRow(BaseModel):
 
 
 class SupplyImportResult(BaseModel):
+    """What a spreadsheet import did or would do, row by row.
+
+    ``applied`` is false for the preview, so a lab admin can check the rows before anything
+    is saved.
+    """
     rows: list[SupplyImportRow]
     created: int
     updated: int
@@ -1778,11 +2008,13 @@ class SupplyImportResult(BaseModel):
 
 
 class SupplyCount(BaseModel):
+    """A supply count, saved all together, with a note for the audit log."""
     entries: list[SupplyCountEntry] = Field(min_length=1)
     note: str | None = None
 
 
 class SupplyMovementOut(BaseModel):
+    """One change to a supply's count, and who made it, for its history."""
     id: UUID
     kind: str
     quantity: int
