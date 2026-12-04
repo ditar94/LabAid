@@ -122,6 +122,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 
 
 def _find_lab_by_customer(db: Session, customer_id: str) -> Lab | None:
+    """The lab whose Stripe customer sent this event, or None for a customer LabAid doesn't know."""
     return db.query(Lab).filter(Lab.stripe_customer_id == customer_id).first()
 
 
@@ -413,6 +414,12 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
 
 
 def _handle_subscription_created(db: Session, subscription: dict) -> None:
+    """Bring the lab's billing status, period and plan in line with a new subscription.
+
+    Re-reads the subscription from Stripe so a retried event can't apply stale data. An
+    invoice-paying lab stays "invoice pending" until its first invoice is paid, even though
+    Stripe already calls the subscription active.
+    """
     customer_id = subscription.get("customer")
     if not customer_id:
         return
@@ -438,6 +445,7 @@ def _handle_subscription_created(db: Session, subscription: dict) -> None:
 
 
 def _handle_subscription_updated(db: Session, subscription: dict) -> None:
+    """Same as ``_handle_subscription_created``, for plan changes, renewals and scheduled cancellations."""
     customer_id = subscription.get("customer")
     if not customer_id:
         return
@@ -463,6 +471,11 @@ def _handle_subscription_updated(db: Session, subscription: dict) -> None:
 
 
 def _extract_cancellation_reason(subscription: dict) -> str | None:
+    """Turn Stripe's cancellation reason into the one LabAid shows the lab.
+
+    Stripe gives the same reason for a trial that ran out with no card and a customer who
+    cancelled, so the cancel time is compared with the trial end to tell them apart.
+    """
     details = subscription.get("cancellation_details")
     if not details:
         return None
@@ -481,6 +494,11 @@ def _extract_cancellation_reason(subscription: dict) -> str | None:
 
 
 def _handle_subscription_deleted(db: Session, subscription: dict) -> None:
+    """Mark the lab cancelled when its current subscription ends.
+
+    Ignored for an older subscription the lab has already replaced, so deleting a finished
+    trial can't cancel a paying lab.
+    """
     customer_id = subscription.get("customer")
     if not customer_id:
         return
@@ -499,6 +517,10 @@ def _handle_subscription_deleted(db: Session, subscription: dict) -> None:
 
 
 def _handle_trial_will_end(db: Session, subscription: dict) -> None:
+    """Record in the lab's audit log that Stripe says the trial ends in about 3 days.
+
+    The entry is attributed to one of the lab's admins because audit entries need a user.
+    """
     customer_id = subscription.get("customer")
     if not customer_id:
         return
@@ -523,6 +545,11 @@ def _handle_trial_will_end(db: Session, subscription: dict) -> None:
 
 
 def _handle_dispute_created(db: Session, dispute: dict) -> None:
+    """Record a card dispute (chargeback) in the lab's audit log and the server log.
+
+    The event carries only the charge id, so the customer is looked up from the charge to
+    find the lab.
+    """
     charge_ref = dispute.get("charge")
     amount = dispute.get("amount")
     reason = dispute.get("reason", "unknown")
@@ -567,6 +594,7 @@ def _handle_dispute_created(db: Session, dispute: dict) -> None:
 
 
 def _handle_customer_updated(db: Session, customer: dict) -> None:
+    """Copy a billing email changed in Stripe's portal onto the lab, and audit the change."""
     customer_id = customer.get("id")
     if not customer_id:
         return
@@ -595,6 +623,11 @@ def cleanup_stripe_events(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
 ):
+    """Delete processed-event records older than 30 days (super admin only).
+
+    They exist only to skip duplicate deliveries, and Stripe stops retrying an event well
+    before then. The internal cron route does the same job on a schedule.
+    """
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     count = db.query(StripeEvent).filter(StripeEvent.processed_at < cutoff).delete()
     db.commit()

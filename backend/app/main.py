@@ -26,7 +26,9 @@ from app.routers import billing_support, organizations, stock_count
 
 
 class JSONFormatter(logging.Formatter):
+    """Formats each log line as one JSON object, so Render's log search can filter by level and logger."""
     def format(self, record: logging.LogRecord) -> str:
+        """One JSON line with the UTC time, level, logger, message and any traceback."""
         import json
         log = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -40,6 +42,9 @@ class JSONFormatter(logging.Formatter):
 
 
 def configure_logging() -> None:
+    """Send all logs to stdout as JSON at INFO level, and quiet the request log and the R2
+    (boto) client, which would drown out the app's own lines.
+    """
     handler = logging.StreamHandler()
     handler.setFormatter(JSONFormatter())
     root = logging.getLogger()
@@ -175,6 +180,12 @@ class SameOriginWriteMiddleware(BaseHTTPMiddleware):
         self.allowed_hosts = {urlsplit(o.strip()).netloc for o in allowed_origins if o.strip()}
 
     async def dispatch(self, request: Request, call_next):
+        """Refuse a cookie-signed write whose Origin or Referer names another site.
+
+        Reads and bearer-token calls pass, since a forged cross-site request can only ride
+        on the cookie. A request with neither header passes too; SameSite=lax cookies cover
+        that case.
+        """
         if request.method in self._SAFE_METHODS or not _is_cookie_auth(request):
             return await call_next(request)
         source = request.headers.get("origin") or request.headers.get("referer")
@@ -207,6 +218,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _MARKETING_PAGES = {"/", "/index.html", "/about", "/about.html", "/pricing", "/pricing.html"}
 
     async def dispatch(self, request: Request, call_next):
+        """Add the browser security headers to every response, plus the page CSP and cache
+        rules.
+
+        The app and the marketing pages get different script rules (see the class
+        constants); hashed build assets are cached for a year, and API responses get a CSP
+        that allows nothing, since they are never rendered as pages.
+        """
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -433,6 +451,12 @@ app.include_router(demo.router)
 
 @app.get("/api/health")
 def health():
+    """Report whether the database and file storage respond, and which commit is running.
+
+    The deploy pipeline polls this after each release and rolls back when it isn't ok.
+    Querying each core model catches a model that no longer matches the database schema,
+    which a bare connection test would miss.
+    """
     checks: dict = {}
 
     # Database connectivity + ORM schema validation

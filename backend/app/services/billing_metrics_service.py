@@ -53,10 +53,12 @@ _cache: dict[str, tuple[float, dict]] = {}
 
 
 def _ts(value: int | None) -> datetime | None:
+    """A Stripe timestamp (seconds) as a UTC datetime, or None when Stripe left it empty."""
     return datetime.fromtimestamp(value, tz=timezone.utc) if value else None
 
 
 def _items(sub: dict) -> list[dict]:
+    """The subscription's line items: the plan, plus one for extra sites when there are any."""
     return (sub.get("items") or {}).get("data") or []
 
 
@@ -81,6 +83,7 @@ def monthly_amount_cents(sub: dict) -> int:
 
 
 def _period_amount_cents(sub: dict) -> int:
+    """What one billing period charges in total across all items, before any discount."""
     return sum(
         ((item.get("price") or {}).get("unit_amount") or 0) * (item.get("quantity") or 1)
         for item in _items(sub)
@@ -130,6 +133,9 @@ def paid_window(sub: dict) -> tuple[datetime, datetime | None] | None:
 
 
 def _paying_at(window: tuple[datetime, datetime | None] | None, moment: datetime) -> bool:
+    """True when ``moment`` falls inside a lab's paying window (start included, end
+    excluded; no end means still paying).
+    """
     if window is None:
         return False
     start, end = window
@@ -137,6 +143,7 @@ def _paying_at(window: tuple[datetime, datetime | None] | None, moment: datetime
 
 
 def _month_key(moment: datetime) -> str:
+    """The ``YYYY-MM`` label used to group metrics by month."""
     return moment.strftime("%Y-%m")
 
 
