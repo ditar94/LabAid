@@ -58,6 +58,11 @@ const PrivacyModal = lazy(() => import("./PrivacyModal"));
 const PaymentChoiceModal = lazy(() => import("./PaymentChoiceModal"));
 const CURRENT_YEAR = new Date().getFullYear();
 
+/**
+ * Draw the frame for the signed-in user's role and lab, and pick the one account banner that
+ * matters most right now (demo, cancelled, suspended, past due, awaiting invoice, trial). A
+ * super admin supporting a lab sees the lab admin's menu.
+ */
 export default function Layout() {
   const { user, logout, impersonatingLab, endImpersonation, labSettings, labName, refreshUser, myLabs, switchLab } = useAuth();
   const { addToast } = useToast();

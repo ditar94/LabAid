@@ -67,6 +67,10 @@ const SSOCallbackPage = lazyPreloaded(() => import("./pages/SSOCallbackPage"));
 const ConfirmDeletionPage = lazyPreloaded(() => import("./pages/ConfirmDeletionPage"));
 const NotFoundPage = lazyPreloaded(() => import("./pages/NotFoundPage"));
 
+/**
+ * Let only signed-in users through, and first send them where they must go: to change a
+ * temporary password, then (for a new lab's admin) to the lab setup wizard.
+ */
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading, labSettings } = useAuth();
   const location = useLocation();
@@ -86,6 +90,10 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   }
   return <>{children}</>;
 }
+/**
+ * Every address in the app. Public pages come first; everything else is wrapped in
+ * ProtectedRoute and the signed-in Layout.
+ */
 function AppRoutes() {
   return (
     <Suspense fallback={<div className="page-shell" />}>
@@ -162,6 +170,7 @@ function AppRoutes() {
   );
 }
 
+/** The app root: crash catch, data cache, sign-in state, shared lab data and toasts around the routes. */
 export default function App() {
   return (
     <ErrorBoundary>

@@ -54,6 +54,10 @@ async function animationsDone(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Go to a screen and wait until it has stopped loading and animating, so the screenshot is the
+ * same on every run.
+ */
 async function open(page: Page, screen: string): Promise<void> {
   await page.goto(`/${screen}`);
   await settle(page);
