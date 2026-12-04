@@ -87,6 +87,9 @@ def _unescape(cell: str) -> str:
 
 
 def _key(heading: str) -> str:
+    """Reduce a column heading to lowercase letters and digits, so "Units per case",
+    "units_per_case" and "UNITS PER CASE " all match the same column.
+    """
     return re.sub(r"[^a-z0-9]", "", heading.lower())
 
 
@@ -118,6 +121,9 @@ def export_csv(db: Session, lab_id) -> str:
 
 @dataclass
 class _Row:
+    """One sheet row being imported: its spreadsheet row number (as Excel shows it, for
+    error messages), its cell values by field, and the problems found in it.
+    """
     number: int
     values: dict
     errors: list[str] = field(default_factory=list)
@@ -175,10 +181,14 @@ def _parse_values(row: _Row) -> dict:
 
 
 def _label(name: str) -> str:
+    """The column heading the sheet uses for a field, so errors name the column the user sees."""
     return next(label for label, n in COLUMNS if n == name)
 
 
 def _validation_messages(err: ValidationError) -> list[str]:
+    """Turn schema validation errors into one plain message per problem, naming the sheet's
+    column rather than the internal field.
+    """
     messages = []
     for e in err.errors():
         name = e["loc"][0] if e["loc"] else ""
@@ -188,6 +198,9 @@ def _validation_messages(err: ValidationError) -> list[str]:
 
 
 def _changed_fields(supply: Supply, changes: dict) -> list[str]:
+    """Which of the row's values differ from the saved supply, so the preview can say "no
+    changes" for rows re-uploaded as they were.
+    """
     return [name for name, value in changes.items() if getattr(supply, name) != value]
 
 

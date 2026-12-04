@@ -62,10 +62,14 @@ def supplies_enabled(lab: Lab | None) -> bool:
 
 
 def _today() -> date:
+    """Today's date in UTC, the day expiry is judged against."""
     return datetime.now(timezone.utc).date()
 
 
 def _is_expired(batch: SupplyBatch, today: date) -> bool:
+    """Whether a batch is past its expiry. A batch with no date never expires; one expiring
+    today still counts as usable.
+    """
     return batch.expiration_date is not None and batch.expiration_date < today
 
 
@@ -108,6 +112,7 @@ def snapshot_supply(supply: Supply) -> dict:
 
 
 def _audit(db: Session, user: User, supply: Supply, action: str, before: dict | None, note: str | None = None):
+    """Write an audit row for a supply change, with before and after snapshots including stock on hand."""
     log_audit(
         db,
         lab_id=supply.lab_id,
@@ -124,6 +129,9 @@ def _audit(db: Session, user: User, supply: Supply, action: str, before: dict | 
 
 def _move(db: Session, user: User, supply: Supply, batch: SupplyBatch | None,
           kind: SupplyMovementKind, quantity: int, note: str | None) -> None:
+    """Record one stock change in the supply's movement history, which feeds the usage
+    history and usage reports.
+    """
     db.add(SupplyMovement(
         lab_id=supply.lab_id,
         supply_id=supply.id,
@@ -159,6 +167,7 @@ def get_supply(db: Session, lab_id: UUID, supply_id: UUID, for_update: bool = Fa
 
 
 def _last_counted(db: Session, lab_id: UUID, supply_ids: list[UUID]) -> dict[UUID, datetime]:
+    """When each supply was last physically counted, for the "last counted" note on the Supplies page."""
     if not supply_ids:
         return {}
     rows = (
@@ -186,6 +195,9 @@ _OPEN_ORDER_PROGRESS = (
 
 
 def _open_orders(db: Session, lab_id: UUID, supply_ids: list[UUID]) -> dict[UUID, ReagentOrderStatus]:
+    """The furthest-along open order status for each supply, for the Requested / On order
+    tag on the Supplies page.
+    """
     if not supply_ids:
         return {}
     rows = (
@@ -240,6 +252,7 @@ def to_out(db: Session, supplies: list[Supply]) -> list[SupplyOut]:
 
 
 def list_supplies(db: Session, lab_id: UUID, include_inactive: bool = False) -> list[Supply]:
+    """The lab's supplies sorted by name, ignoring case; archived ones only when asked for."""
     q = db.query(Supply).options(selectinload(Supply.batches)).filter(Supply.lab_id == lab_id)
     if not include_inactive:
         q = q.filter(Supply.is_active.is_(True))
@@ -247,6 +260,7 @@ def list_supplies(db: Session, lab_id: UUID, include_inactive: bool = False) -> 
 
 
 def list_movements(db: Session, supply: Supply, limit: int) -> list[SupplyMovementOut]:
+    """A supply's most recent stock changes, newest first, with who made each one and which lot it touched."""
     rows = (
         db.query(SupplyMovement)
         .options(selectinload(SupplyMovement.user))
@@ -321,6 +335,9 @@ def canonical_location(db: Session, lab_id: UUID, location: str | None, exclude_
 
 
 def create_supply(db: Session, user: User, body: SupplyCreate) -> Supply:
+    """Add a supply to the lab's catalog with no stock. The location is matched to the lab's
+    existing spelling so the same shelf isn't listed twice.
+    """
     values = body.model_dump()
     check_max_stock(values["low_stock_threshold"], values["max_stock"])
     values["location"] = canonical_location(db, user.lab_id, values.get("location"))
@@ -332,6 +349,13 @@ def create_supply(db: Session, user: User, body: SupplyCreate) -> Supply:
 
 
 def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -> Supply:
+    """Edit a supply's details.
+
+    Refuses to blank the fields the stock math needs. Turning off expiry tracking is only
+    allowed while at most one lot has stock, and that lot then becomes the supply's single
+    undated batch so its stock keeps counting. Changing the maximum resets the overstock
+    alert so the next digest reports against the new limit.
+    """
     changes = body.model_dump(exclude_unset=True)
     for field in _REQUIRED_FIELDS:
         if field in changes and changes[field] is None:
@@ -363,6 +387,9 @@ def update_supply(db: Session, user: User, supply: Supply, body: SupplyUpdate) -
 
 
 def set_active(db: Session, user: User, supply: Supply, active: bool) -> Supply:
+    """Archive or restore a supply. Archived supplies keep their history but are hidden from
+    the list and can't take stock changes.
+    """
     before = snapshot_supply(supply)
     supply.is_active = active
     _audit(db, user, supply, "supply.restored" if active else "supply.archived", before)
@@ -373,6 +400,7 @@ def set_active(db: Session, user: User, supply: Supply, active: bool) -> Supply:
 
 
 def _require_active(supply: Supply):
+    """Refuse (409) a stock change on an archived supply."""
     if not supply.is_active:
         raise HTTPException(status_code=409, detail="This supply is archived. Restore it first.")
 
@@ -390,6 +418,7 @@ def _single_batch(db: Session, supply: Supply) -> SupplyBatch:
 
 
 def _get_batch(supply: Supply, batch_id: UUID) -> SupplyBatch:
+    """Find one of this supply's lots by id, or 404, so a request can't touch another supply's batch."""
     for b in supply.batches:
         if b.id == batch_id:
             return b
@@ -397,6 +426,9 @@ def _get_batch(supply: Supply, batch_id: UUID) -> SupplyBatch:
 
 
 def receive(db: Session, user: User, supply: Supply, body: SupplyReceive) -> Supply:
+    """Receive stock from the Receive button, converting cases to boxes when the tech
+    entered purchase packs.
+    """
     units = body.quantity * (supply.units_per_package if body.in_packages else 1)
     receive_units(
         db, user, supply, units, body.lot_number, body.expiration_date, body.no_expiration_date, body.note,

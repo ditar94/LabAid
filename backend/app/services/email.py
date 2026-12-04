@@ -1,3 +1,12 @@
+"""Account emails: invites, password resets, demo and trial welcomes, admin-access and
+lab-deletion notices, and support-ticket alerts to the team.
+
+Each message is built as inline-styled HTML, because email clients ignore stylesheets.
+User-supplied text (names, lab names, ticket text) is HTML-escaped in the body; subjects are
+plain text and are not escaped. Sending goes through Resend in production; with
+EMAIL_BACKEND=console (local and tests) the message is only logged.
+"""
+
 import logging
 from html import escape
 from urllib.parse import quote
@@ -30,6 +39,7 @@ def _send(subject: str, html_body: str) -> None:
 
 
 def notify_new_ticket(lab_name: str, user_name: str, subject: str, message: str) -> None:
+    """Alert the LabAid support inbox that a lab opened a support ticket."""
     _send(
         f"[LabAid] New ticket from {lab_name}: {subject}",
         f"<h3>New Support Ticket</h3>"
@@ -43,6 +53,7 @@ def notify_new_ticket(lab_name: str, user_name: str, subject: str, message: str)
 def notify_ticket_reply(
     lab_name: str, user_name: str, ticket_subject: str, reply_message: str
 ) -> None:
+    """Alert the LabAid support inbox that a lab user replied on a ticket."""
     _send(
         f"[LabAid] Reply on ticket: {ticket_subject}",
         f"<h3>New Reply on Ticket</h3>"
@@ -57,10 +68,14 @@ def notify_ticket_reply(
 
 
 def _build_link(token: str) -> str:
+    """Link to the set-password page carrying a one-time token; the token is URL-encoded so
+    it survives any characters.
+    """
     return f"{settings.APP_URL}/set-password?token={quote(token, safe='')}"
 
 
 def _invite_html(full_name: str, link: str) -> str:
+    """Body of the email inviting a new user to set their password."""
     full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
@@ -77,6 +92,7 @@ def _invite_html(full_name: str, link: str) -> str:
 
 
 def _reset_html(full_name: str, link: str) -> str:
+    """Body of the email sent when an admin resets a user's password."""
     full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
@@ -93,6 +109,9 @@ def _reset_html(full_name: str, link: str) -> str:
 
 
 def _send_via_resend(to: str, subject: str, html_body: str) -> bool:
+    """Send through Resend. Returns False instead of raising, so a mail outage never fails
+    the action that triggered the email.
+    """
     try:
         import resend
         resend.api_key = settings.RESEND_API_KEY
@@ -110,17 +129,27 @@ def _send_via_resend(to: str, subject: str, html_body: str) -> bool:
 
 
 def _send_via_console(to: str, subject: str, html_body: str) -> bool:
+    """Development backend: log the subject instead of sending, so local runs and tests never email anyone."""
     logger.info("Email (console backend, not sent): %s", subject)
     return True
 
 
 def _send_invite_or_reset(to: str, subject: str, html_body: str) -> bool:
+    """Send one email through the configured backend (Resend or console). Despite the name,
+    every account email uses it.
+    """
     if settings.EMAIL_BACKEND == "resend":
         return _send_via_resend(to, subject, html_body)
     return _send_via_console(to, subject, html_body)
 
 
 def send_invite_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
+    """Email a new user their set-password link.
+
+    Returns whether it was sent and the link itself. The caller only shows the link to the
+    admin when the console backend is in use (nothing was really sent), never in production
+    responses.
+    """
     link = _build_link(token)
     html = _invite_html(full_name, link)
     success = _send_invite_or_reset(to, "Welcome to LabAid — Set Your Password", html)
@@ -128,6 +157,9 @@ def send_invite_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
 
 
 def send_reset_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
+    """Email a user the set-password link after an admin reset their password; returns
+    (sent, link) like ``send_invite_email``.
+    """
     link = _build_link(token) + "&mode=reset"
     html = _reset_html(full_name, link)
     success = _send_invite_or_reset(to, "LabAid — Reset Your Password", html)
@@ -135,6 +167,7 @@ def send_reset_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
 
 
 def _forgot_password_html(full_name: str, link: str) -> str:
+    """Body of the self-service "forgot password" email."""
     full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
@@ -151,6 +184,9 @@ def _forgot_password_html(full_name: str, link: str) -> str:
 
 
 def send_forgot_password_email(to: str, full_name: str, token: str) -> tuple[bool, str]:
+    """Email the reset link a user asked for from the sign-in page; returns (sent, link),
+    and the caller never shows the link.
+    """
     link = _build_link(token) + "&mode=reset"
     html = _forgot_password_html(full_name, link)
     success = _send_invite_or_reset(to, "LabAid — Reset Your Password", html)
@@ -158,6 +194,7 @@ def send_forgot_password_email(to: str, full_name: str, token: str) -> tuple[boo
 
 
 def _demo_ready_html(login_link: str) -> str:
+    """Body of the email carrying a visitor's one-click sign-in link to their demo lab."""
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         "<h2>Your LabAid Demo Is Ready!</h2>"
@@ -173,6 +210,7 @@ def _demo_ready_html(login_link: str) -> str:
 
 
 def _trial_welcome_html(full_name: str, trial_end_date: str) -> str:
+    """Body of the welcome email for a new lab's free trial, naming the day it ends."""
     full_name = escape(full_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
@@ -199,11 +237,13 @@ def _trial_welcome_html(full_name: str, trial_end_date: str) -> str:
 
 
 def send_trial_welcome_email(to: str, full_name: str, trial_end_date: str) -> bool:
+    """Welcome a lab admin who just started a trial and tell them when it ends."""
     html = _trial_welcome_html(full_name, trial_end_date)
     return _send_invite_or_reset(to, "Welcome to LabAid — Your 7-Day Trial Starts Now", html)
 
 
 def _admin_access_changed_html(full_name: str, actor_name: str, change: str) -> str:
+    """Body of the notice to a lab admin whose admin access another admin removed."""
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
         f"<p>Hi {escape(full_name)},</p>"
@@ -220,11 +260,15 @@ def send_admin_access_changed_email(to: str, full_name: str, actor_name: str, ch
 
 
 def send_demo_ready_email(to: str, login_link: str) -> bool:
+    """Send a demo visitor the sign-in link to their demo lab."""
     html = _demo_ready_html(login_link)
     return _send_invite_or_reset(to, "Your LabAid Demo Is Ready", html)
 
 
 def _deletion_request_html(lab_name: str) -> str:
+    """Body of the email asking a lab admin to confirm deleting their lab's data, linking to
+    the confirmation page.
+    """
     confirm_link = f"{settings.APP_URL}/confirm-deletion"
     lab_name = escape(lab_name)
     return (
@@ -255,11 +299,15 @@ def _deletion_request_html(lab_name: str) -> str:
 
 
 def send_deletion_request_email(to: str, lab_name: str) -> bool:
+    """Ask the lab admin to confirm a data deletion request; nothing is deleted until they confirm."""
     html = _deletion_request_html(lab_name)
     return _send_invite_or_reset(to, f"LabAid — Action Required: Confirm Data Deletion for {lab_name}", html)
 
 
 def _deletion_confirmation_html(lab_name: str, deleted_date: str) -> str:
+    """Body of the notice that a lab's data was deleted, explaining which minimal records
+    are kept for traceability.
+    """
     lab_name = escape(lab_name)
     return (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
@@ -286,5 +334,6 @@ def _deletion_confirmation_html(lab_name: str, deleted_date: str) -> str:
 
 
 def send_deletion_confirmation_email(to: str, lab_name: str, deleted_date: str) -> bool:
+    """Tell the lab admin their lab's data was deleted."""
     html = _deletion_confirmation_html(lab_name, deleted_date)
     return _send_invite_or_reset(to, f"LabAid — Your account data for {lab_name} has been deleted", html)

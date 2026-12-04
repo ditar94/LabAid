@@ -31,6 +31,9 @@ from app.services.audit import log_audit
 
 
 def _snapshot_cocktail_lot(lot: CocktailLot) -> dict:
+    """Audit snapshot of a cocktail batch. Same as ``audit.snapshot_cocktail_lot`` plus the
+    test count, which logging tests on a batch changes.
+    """
     return {
         "id": str(lot.id),
         "lot_number": lot.lot_number,

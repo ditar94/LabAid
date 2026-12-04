@@ -390,6 +390,9 @@ def snapshot_vial(vial, *, db=None) -> dict:
 
 
 def snapshot_user(user) -> dict:
+    """Audit snapshot of a user's identity, role and active flag; enough to show who gained
+    or lost access, with no password data.
+    """
     return {
         "id": str(user.id),
         "email": user.email,
@@ -402,6 +405,9 @@ def snapshot_user(user) -> dict:
 
 
 def snapshot_lab(lab) -> dict:
+    """Audit snapshot of a lab's status, billing state, deletion dates and settings, so a
+    settings or billing change shows exactly what moved.
+    """
     return {
         "id": str(lab.id),
         "name": lab.name,
@@ -421,6 +427,7 @@ def snapshot_lab(lab) -> dict:
 
 
 def snapshot_fluorochrome(fluoro) -> dict:
+    """Audit snapshot of a lab's fluorochrome (name and display color)."""
     return {
         "id": str(fluoro.id),
         "name": fluoro.name,
@@ -431,6 +438,9 @@ def snapshot_fluorochrome(fluoro) -> dict:
 
 
 def snapshot_antibody(ab) -> dict:
+    """Audit snapshot of a reagent's identity, stability and stock thresholds, including kit
+    components, so a later reader can see what a lot was registered against.
+    """
     return {
         "id": str(ab.id),
         "target": ab.target,
@@ -454,6 +464,7 @@ def snapshot_antibody(ab) -> dict:
 
 
 def snapshot_lot(lot) -> dict:
+    """Audit snapshot of a lot's QC state and archive flag, the fields lot changes actually move."""
     return {
         "id": str(lot.id),
         "lot_number": lot.lot_number,
@@ -464,6 +475,9 @@ def snapshot_lot(lot) -> dict:
 
 
 def snapshot_cocktail_recipe(recipe) -> dict:
+    """Audit snapshot of a cocktail recipe: shelf life, renewals allowed and the antibodies
+    and volumes it calls for.
+    """
     return {
         "id": str(recipe.id),
         "name": recipe.name,
@@ -478,6 +492,7 @@ def snapshot_cocktail_recipe(recipe) -> dict:
 
 
 def snapshot_cocktail_lot(lot) -> dict:
+    """Audit snapshot of a prepared cocktail batch: expiry, status, QC, renewals and where it is stored."""
     return {
         "id": str(lot.id),
         "lot_number": lot.lot_number,
@@ -492,6 +507,9 @@ def snapshot_cocktail_lot(lot) -> dict:
 
 
 def snapshot_reagent_order(order) -> dict:
+    """Audit snapshot of an order's item, quantities, price, purchasing details and status,
+    so the history shows each stage and who moved it.
+    """
     def _id(value):
         return str(value) if value else None
 

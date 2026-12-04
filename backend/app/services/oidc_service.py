@@ -1,3 +1,11 @@
+"""Single sign-on with Microsoft Entra ID and Google Workspace over OpenID Connect.
+
+Builds the provider's sign-in URL, trades the returned code for tokens, and checks the
+id_token's signature, audience, issuer, nonce and provider-specific claims (Google's
+verified email and hosted domain, Microsoft's tenant) before the router signs anyone in.
+Each lab's client secret is stored encrypted with a key derived from SSO_SECRET_KEY.
+"""
+
 import base64
 import hashlib
 import logging
@@ -39,6 +47,9 @@ _JWKS_TTL = 3600  # 1 hour
 
 
 def _get_endpoints(provider: LabAuthProvider) -> dict[str, str]:
+    """The provider's authorize, token, key-set and issuer URLs, with the lab's Microsoft
+    tenant filled in ("common" when none is set).
+    """
     base = _PROVIDER_ENDPOINTS[provider.provider_type]
     tenant_id = provider.config.get("tenant_id", "common")
     return {k: v.format(tenant_id=tenant_id) for k, v in base.items()}
@@ -50,6 +61,9 @@ _ENC_PREFIX = "enc:v1:"
 
 
 def _fernet():
+    """The cipher for stored client secrets, keyed from SSO_SECRET_KEY. Fails loudly when
+    the key is missing so a secret is never stored in the clear.
+    """
     from app.core.config import settings
     if not settings.SSO_SECRET_KEY:
         raise ValueError("SSO_SECRET_KEY not configured — cannot store secrets")
@@ -58,10 +72,19 @@ def _fernet():
 
 
 def store_secret(lab_id: str, provider_type: str, raw_secret: str) -> str:
+    """Encrypt a lab's SSO client secret for storage in its provider config. The ``enc:v1:``
+    prefix lets the format change later without guessing.
+    """
     return _ENC_PREFIX + _fernet().encrypt(raw_secret.encode("UTF-8")).decode("ascii")
 
 
 def resolve_secret(provider: LabAuthProvider) -> str | None:
+    """The lab's SSO client secret in plain text, or None if it can't be decrypted (for
+    example after SSO_SECRET_KEY changed).
+
+    Falls back to an unencrypted ``client_secret`` for providers configured before secrets
+    were encrypted.
+    """
     config = provider.config
     ref = config.get("client_secret_ref")
     if ref and ref.startswith(_ENC_PREFIX):
@@ -76,6 +99,7 @@ def resolve_secret(provider: LabAuthProvider) -> str | None:
 # ── JWKS fetching ─────────────────────────────────────────────────────────
 
 async def _fetch_jwks(jwks_uri: str) -> dict:
+    """The provider's public signing keys, cached for an hour so each sign-in doesn't fetch them again."""
     now = time.time()
     cached = _jwks_cache.get(jwks_uri)
     if cached and (now - cached[1]) < _JWKS_TTL:
@@ -99,6 +123,12 @@ def get_authorize_url(
     nonce: str,
     login_hint: str | None = None,
 ) -> str:
+    """URL that sends the user to the provider's sign-in page.
+
+    ``state`` ties the callback to this browser and ``nonce`` ties the id_token to this
+    attempt. With a known email the provider pre-fills it; otherwise it asks which account
+    to use, so a shared bench computer doesn't silently reuse someone else's session.
+    """
     endpoints = _get_endpoints(provider)
     params = {
         "client_id": provider.config["client_id"],
@@ -122,6 +152,9 @@ async def exchange_code(
     code: str,
     redirect_uri: str,
 ) -> dict:
+    """Trade the one-time code from the provider's callback for tokens. Only the HTTP status
+    is logged on failure, never the response, which can hold tokens.
+    """
     endpoints = _get_endpoints(provider)
     client_secret = resolve_secret(provider)
     if not client_secret:
@@ -150,6 +183,13 @@ async def validate_id_token(
     id_token: str,
     nonce: str,
 ) -> dict:
+    """Verify the id_token and return its claims, raising ValueError on anything wrong.
+
+    Checks the RS256 signature against the provider's keys, the audience (this lab's client
+    id), the issuer and the nonce. Google accounts must have a verified email in the lab's
+    hosted domain, since a personal Google account can claim any address. A Microsoft token
+    must come from the lab's own tenant unless the lab is configured for any tenant.
+    """
     endpoints = _get_endpoints(provider)
     jwks = await _fetch_jwks(endpoints["jwks"])
 
