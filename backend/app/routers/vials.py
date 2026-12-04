@@ -56,6 +56,7 @@ def list_vials(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's vials, optionally for one lot, status or storage unit, paged (500 at a time by default)."""
     q = db.query(Vial)
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         q = q.filter(Vial.lab_id == lab_id)
@@ -84,6 +85,7 @@ def intake_vials(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Receive 1 to 100 sealed vials into a lot, placed in the chosen storage unit (or temporary storage)."""
     if body.quantity < 1 or body.quantity > 100:
         raise HTTPException(status_code=400, detail="Quantity must be between 1 and 100")
     return receive_vials(
@@ -105,6 +107,13 @@ def open_vial_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Open a sealed vial from the cell the tech picked on the grid, then request a reorder
+    if sealed stock fell below the reorder point.
+
+    ``force`` with a reason opens a vial from a lot pending QC or past expiry;
+    ``skip_older_lot_note`` records why a newer lot was used before an older one. Both go
+    into the audit note.
+    """
     vial = open_vial(
         db,
         vial_id=vial_id,
@@ -124,6 +133,7 @@ def deplete_vial_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Mark an opened vial as used up."""
     return deplete_vial(db, vial_id=vial_id, user=current_user)
 
 
@@ -134,6 +144,9 @@ def bulk_open_vials(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Open the vials in several selected cells at once, with the same QC and expiry rules
+    as opening one, then request reorders where stock fell low.
+    """
     vials = open_vials_bulk(
         db,
         cell_ids=body.cell_ids,
@@ -152,6 +165,7 @@ def bulk_deplete_vials(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Mark several opened vials as used up at once."""
     return deplete_vials_bulk(db, vial_ids=body.vial_ids, user=current_user)
 
 
@@ -162,6 +176,7 @@ def return_to_storage_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Put an opened vial back in a storage cell, for labs that keep open vials in the fridge between runs."""
     return return_to_storage(db, vial_id=vial_id, cell_id=body.cell_id, user=current_user)
 
 

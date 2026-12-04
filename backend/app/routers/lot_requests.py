@@ -1,3 +1,11 @@
+"""Lot requests: how a tech adds stock for a reagent the lab doesn't have in LabAid yet.
+
+When a scanned barcode matches nothing, a tech (who can't add reagents) files a request with
+the reagent and lot details. A supervisor or admin reviews it, can correct the details, and
+approving it creates the reagent (or uses an existing one), the lot and its vials in one
+step. Techs see only their own requests.
+"""
+
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -43,6 +51,9 @@ def _enrich_request(
     users: dict[UUID, User],
     units: dict[UUID, StorageUnit],
 ) -> LotRequestOut:
+    """API form of a request with the submitter's and reviewer's names and the storage
+    unit's name, from maps loaded once for the list.
+    """
     submitter = users.get(req.user_id)
     reviewer = users.get(req.reviewed_by) if req.reviewed_by else None
     unit = units.get(req.storage_unit_id) if req.storage_unit_id else None
@@ -117,6 +128,7 @@ def list_lot_requests(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Lot requests newest first; techs see only their own."""
     q = db.query(LotRequest).filter(LotRequest.lab_id == current_user.lab_id)
 
     # Techs only see their own requests
@@ -135,6 +147,7 @@ def pending_count(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
+    """Number of requests waiting for review, for the badge on the reviewer's menu."""
     count = (
         db.query(func.count(LotRequest.id))
         .filter(
@@ -154,6 +167,10 @@ def submit_lot_request(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH
     )),
 ):
+    """File a request to add a new reagent lot from a scanned barcode. A second pending
+    request for the same barcode is refused, so two techs scanning the same new box don't
+    get the lot added twice.
+    """
     require_expiration_date(body.expiration_date, body.no_expiration_date)
     # Two techs scanning the same new box would otherwise each file a request,
     # and approving both would add the reagent and lot twice.
@@ -215,6 +232,9 @@ def approve_lot_request(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
+    """Approve a request: apply the reviewer's corrections, then create the reagent if
+    needed, the lot and its vials in the chosen storage, all audited.
+    """
     req = (
         db.query(LotRequest)
         .filter(
@@ -397,6 +417,7 @@ def reject_lot_request(
         UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR
     )),
 ):
+    """Reject a request with a note the tech sees."""
     req = (
         db.query(LotRequest)
         .filter(

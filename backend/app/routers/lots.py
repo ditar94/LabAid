@@ -188,6 +188,12 @@ def create_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR, UserRole.TECH)),
 ):
+    """Register a new lot of a reagent; its vials are received separately.
+
+    The lot's expiry is required (or "no expiry printed" must be ticked). When it was
+    scanned, the barcode's product details are saved to the shared catalog so the next lab
+    scanning that product gets the fields filled in.
+    """
     target_lab_id = current_user.lab_id
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
@@ -489,6 +495,7 @@ def get_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One lot from the user's lab."""
     q = db.query(Lot).filter(Lot.id == lot_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Lot.lab_id == current_user.lab_id)
