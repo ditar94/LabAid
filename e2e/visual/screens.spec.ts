@@ -194,6 +194,28 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "order-documents");
     });
 
+    // The reagent-lot and cocktail-lot document popups share their rows,
+    // upload fields and delete prompt, so photograph both.
+    if (role === "lab_admin") test("lot documents", async ({ page }) => {
+      await open(page, "inventory");
+      await page.locator(".inventory-card-header").first().click();
+      await page.locator(".action-menu-trigger").first().click();
+      await page.locator(".action-menu-item").filter({ hasText: "Docs" }).first().click();
+      await expect(page.getByRole("heading", { name: /Documents for Lot/ })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "lot-documents");
+    });
+
+    if (role === "lab_admin") test("cocktail documents", async ({ page }) => {
+      await open(page, "cocktails");
+      await page.getByText("T-Cell Panel").first().click();
+      await page.getByText("CK-2026-001").first().click();
+      await page.getByRole("button", { name: /^Documents/ }).first().click();
+      await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "cocktail-documents");
+    });
+
     test("supply detail", async ({ page }) => {
       await open(page, "supplies");
       await page.getByText("10 mL serological pipettes").first().click();
