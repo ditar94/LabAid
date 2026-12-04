@@ -21,6 +21,7 @@ from app.core.database import get_db
 from app.middleware.auth import require_role
 from app.core.cache import suspension_cache
 from app.models.models import BillingStatus, Lab, StripeEvent, User, UserRole
+from app.services import lab_seat_service
 from app.services.audit import log_audit
 from app.services.sso_service import include_sso_with_enterprise
 from app.services.stripe_service import (
@@ -389,6 +390,7 @@ def _latest_invoice_paid(subscription_id: str | None) -> bool:
 
 
 def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
+    """Match the lab's plan tier to its Stripe price, then carry the change (and Enterprise SSO) to its sites."""
     price_id = subscription.get("price_id")
     if not price_id:
         return
@@ -407,6 +409,7 @@ def _sync_plan_tier(db: Session, lab: Lab, subscription: dict) -> None:
                 note=f"Plan tier: {old_tier} → {new_tier}",
             )
         include_sso_with_enterprise(db, lab, lab_admin.id if lab_admin else None)
+        lab_seat_service.sync_sites_plan_tier(db, lab, lab_admin.id if lab_admin else None)
 
 
 def _handle_subscription_created(db: Session, subscription: dict) -> None:

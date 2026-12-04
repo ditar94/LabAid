@@ -1,4 +1,7 @@
 fastapi==0.165.0
+# FastAPI 0.165 telemetry calls opentelemetry-api's get_logger with arguments that 1.46.0
+# no longer accepts, so every request fails. Pin until FastAPI supports 1.46.
+opentelemetry-api==1.45.3
 uvicorn[standard]==0.30.0
 sqlalchemy==2.0.36
 psycopg2-binary==2.9.11

@@ -2300,6 +2300,10 @@ td.action-btns > * {
   min-width: 0;
 }
 
+.setting-desc a {
+  color: var(--primary);
+}
+
 .lab-name-actions {
   display: flex;
   gap: var(--space-sm);
@@ -9254,6 +9258,12 @@ textarea:focus-visible {
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
+}
+
+/* Lab names can be long, so a heading that carries one wraps instead of overflowing. */
+.billing-plan-name--wrap {
+  white-space: normal;
+  flex-wrap: wrap;
 }
 
 .billing-plan-price {

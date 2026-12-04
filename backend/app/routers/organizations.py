@@ -1,17 +1,32 @@
-"""Organizations: groups of labs that share people (super admin setup)."""
+"""Organizations: groups of labs that share people.
 
+Super admins group existing labs; a lab admin can open a new sister site.
+"""
+
+import logging
 from datetime import datetime, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
+from stripe._error import StripeError
 
 from app.core.database import get_db
 from app.middleware.auth import get_current_user, require_role
 from app.models.models import Lab, Organization, User, UserRole
-from app.schemas.schemas import LabOrganizationUpdate, LabOverviewRow, OrganizationCreate, OrganizationOut
-from app.services import lab_seat_service, organization_overview_service
+from app.routers.auth import limiter
+from app.schemas.schemas import (
+    LabOrganizationUpdate,
+    LabOverviewRow,
+    OrganizationCreate,
+    OrganizationOut,
+    SiteCreate,
+    SiteOut,
+)
+from app.services import lab_seat_service, organization_overview_service, stripe_service
+
+logger = logging.getLogger("labaid")
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations"])
 
@@ -42,6 +57,36 @@ def organization_overview(
         zone = timezone.utc
     today = datetime.now(zone).date()
     return organization_overview_service.organization_overview(db, current_user, today, tz)
+
+
+@router.post("/sites", response_model=SiteOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/minute")
+def add_site(
+    request: Request,
+    body: SiteCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.LAB_ADMIN)),
+):
+    """Open a sister site of the current lab, with the caller as its lab admin."""
+    lab = db.get(Lab, current_user.lab_id)
+    site = lab_seat_service.add_sister_lab(db, lab, body.name, current_user)
+    payer = lab_seat_service.paying_lab(db, site)
+    # Bill the site before committing, so a declined card or a Stripe outage
+    # leaves no unpaid site behind.
+    try:
+        stripe_service.sync_site_items(payer, lab_seat_service.billed_site_count(db, payer))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except StripeError as exc:
+        db.rollback()
+        logger.error("Stripe error adding a site for lab %s: %s", payer.id, type(exc).__name__)
+        raise HTTPException(
+            status_code=402,
+            detail=str(getattr(exc, "user_message", None) or "The site couldn't be billed. Please check your payment method."),
+        )
+    db.commit()
+    return SiteOut(lab_id=site.id, lab_name=site.name)
 
 
 @router.get("/", response_model=list[OrganizationOut])

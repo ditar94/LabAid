@@ -1,4 +1,4 @@
-"""LabAid API application: settings, middleware (security headers, rate limits, lab suspension) and routers."""
+"""FastAPI app: middleware (security headers, lab suspension), routers and the built frontend."""
 
 import logging
 import os
@@ -102,6 +102,7 @@ class SlidingWindowMiddleware(BaseHTTPMiddleware):
     """Extend session by reissuing JWT cookie when past 50% of lifetime."""
 
     async def dispatch(self, request: Request, call_next):
+        """Reissue the session cookie with a fresh expiry once it is past half its lifetime."""
         response = await call_next(request)
 
         if not _is_cookie_auth(request):
@@ -294,7 +295,7 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
     """Block write operations for suspended labs. Read-only access is preserved."""
 
     async def dispatch(self, request: Request, call_next):
-        """Return 403 for writes from a lab that is suspended or whose trial has run out."""
+        """Refuse writes when the lab, or the lab paying for it, is suspended, cancelled or past its trial."""
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return await call_next(request)
 
@@ -330,11 +331,14 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
             db = SessionLocal()
             try:
                 lab = db.query(Lab).filter(Lab.id == lab_uuid).first()
-                is_active = lab.is_active if lab else True
-                billing_status = lab.billing_status if lab else None
-                trial_ends_at = lab.trial_ends_at if lab else None
-                stripe_subscription_id = lab.stripe_subscription_id if lab else None
-                if lab and lab.suspended_by_admin:
+                # A sister site runs on the subscription of the lab that pays for it.
+                payer = db.get(Lab, lab.billed_with_lab_id) if lab and lab.billed_with_lab_id else None
+                billing = payer or lab
+                is_active = (lab.is_active and (payer is None or payer.is_active)) if lab else True
+                billing_status = billing.billing_status if billing else None
+                trial_ends_at = billing.trial_ends_at if billing else None
+                stripe_subscription_id = billing.stripe_subscription_id if billing else None
+                if billing and (lab.suspended_by_admin or billing.suspended_by_admin):
                     # The Stripe check below only covers a missed webhook; it
                     # must never lift a super admin's suspension.
                     stripe_subscription_id = None

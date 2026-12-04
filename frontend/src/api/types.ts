@@ -1,4 +1,5 @@
-/** Types for the LabAid API's requests and responses, mirroring the backend's Pydantic schemas. */
+/** Shapes of the data the backend API sends and receives, shared by every page. */
+
 export type UserRole = "super_admin" | "lab_admin" | "supervisor" | "tech" | "read_only";
 export type QCStatus = "pending" | "approved" | "failed";
 export type VialStatus = "sealed" | "opened" | "depleted" | "archived";
@@ -81,6 +82,7 @@ export interface LabSettings {
   daily_alert_email?: boolean;
   monthly_spend_email?: boolean;
   supplies_enabled?: boolean;
+  billed_with_lab_name?: string | null;
 }
 
 export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "invoice_pending";

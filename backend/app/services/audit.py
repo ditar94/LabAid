@@ -421,6 +421,7 @@ def snapshot_lab(lab) -> dict:
         "cancellation_reason": getattr(lab, "cancellation_reason", None),
         "plan_tier": getattr(lab, "plan_tier", "standard"),
         "organization_id": str(lab.organization_id) if getattr(lab, "organization_id", None) else None,
+        "billed_with_lab_id": str(lab.billed_with_lab_id) if getattr(lab, "billed_with_lab_id", None) else None,
         "deleted_at": str(lab.deleted_at) if getattr(lab, "deleted_at", None) else None,
         "deletion_requested_at": str(lab.deletion_requested_at) if getattr(lab, "deletion_requested_at", None) else None,
         "settings": lab.settings or {},

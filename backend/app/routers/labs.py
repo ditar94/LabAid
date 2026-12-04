@@ -1,4 +1,4 @@
-"""Lab endpoints: creating and managing labs, lab settings, the lab's own billing (checkout, portal, invoices) and lab deletion."""
+"""Lab settings, billing (Stripe checkout, invoices, upgrades) and lab deletion endpoints."""
 
 import logging
 import os
@@ -21,8 +21,8 @@ from app.middleware.auth import get_current_user, require_role
 from app.core.cache import suspension_cache
 from app.core.config import settings as app_settings
 from app.services.audit import log_audit, snapshot_lab
+from app.services import lab_seat_service, lab_service
 from app.services.sso_service import include_sso_with_enterprise
-from app.services import lab_service
 from app.services.data_export_service import export_lab_data
 from app.services.object_storage import object_storage
 from app.services.order_service import delete_lab_orders
@@ -41,6 +41,17 @@ def _plan_display_name(lab):
     if not lab.stripe_subscription_id:
         return "Free Trial"
     return _PLAN_NAMES.get(lab.plan_tier, "LabAid Standard")
+
+
+def _refuse_billed_site(db: Session, lab: models.Lab) -> None:
+    """Stop billing changes in a sister site: its lab admin manages them in the paying lab."""
+    if lab.billed_with_lab_id:
+        payer = db.get(models.Lab, lab.billed_with_lab_id)
+        name = payer.name if payer else "your main lab"
+        raise HTTPException(
+            status_code=409,
+            detail=f"This site is billed with {name}. Switch to {name} to manage billing.",
+        )
 
 
 router = APIRouter(
@@ -116,16 +127,18 @@ def get_my_lab_settings(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """The signed-in lab's settings. A site reports its paying lab's billing status."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    payer = lab_seat_service.paying_lab(db, lab)
     return {
         **(lab.settings or {}),
-        "billing_status": lab.billing_status,
-        "is_active": lab.is_active,
-        "trial_ends_at": lab.trial_ends_at.isoformat() if lab.trial_ends_at else None,
+        "billing_status": payer.billing_status,
+        "is_active": lab.is_active and payer.is_active,
+        "trial_ends_at": payer.trial_ends_at.isoformat() if payer.trial_ends_at else None,
         "is_demo": lab.is_demo,
         "deletion_requested_at": lab.deletion_requested_at.isoformat() if lab.deletion_requested_at else None,
     }
@@ -390,6 +403,7 @@ def billing_checkout(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Start a Stripe Checkout for a card subscription, including any extra sites. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -397,6 +411,7 @@ def billing_checkout(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
 
     from app.services.stripe_service import create_checkout_session, _resolve_price_id
     from stripe._error import StripeError
@@ -412,7 +427,10 @@ def billing_checkout(
             # Clear stale subscription ID for cancelled/expired labs resubscribing
             lab.stripe_subscription_id = None
             db.flush()
-        url = create_checkout_session(db, lab, body.success_url, body.cancel_url, price_id=price_id, cancel_trial_sub=old_trial_sub)
+        url = create_checkout_session(
+            db, lab, body.success_url, body.cancel_url, price_id=price_id, cancel_trial_sub=old_trial_sub,
+            site_count=lab_seat_service.billed_site_count(db, lab),
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except StripeError as e:
@@ -430,6 +448,7 @@ def billing_portal(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Open the Stripe customer portal for the paying lab. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -437,6 +456,7 @@ def billing_portal(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
     if not lab.stripe_customer_id:
         raise HTTPException(status_code=400, detail="No billing account found. Please subscribe first.")
 
@@ -457,11 +477,15 @@ def billing_status(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Plan, period and payment method for the Billing page. A site shows its paying lab's plan."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    # A sister site shows the subscription of the lab that pays for it.
+    site = lab
+    lab = lab_seat_service.paying_lab(db, site)
     result = {
         "billing_status": lab.billing_status,
         "trial_ends_at": lab.trial_ends_at,
@@ -496,6 +520,12 @@ def billing_status(
             result["subscribed_at"] = int(lab.billing_updated_at.timestamp())
         result["cancel_at_period_end"] = lab.cancel_at_period_end
     result["cancellation_reason"] = lab.cancellation_reason
+    result["billed_with_lab_name"] = lab.name if lab.id != site.id else None
+    result["extra_sites"] = [
+        row.name for row in db.query(models.Lab.name)
+        .filter(models.Lab.billed_with_lab_id == lab.id, models.Lab.deleted_at.is_(None))
+        .order_by(models.Lab.name)
+    ]
     return result
 
 
@@ -541,6 +571,7 @@ def create_stripe_customer(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Create the lab's Stripe customer ahead of billing, so a super admin can set it up in Stripe first."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Stripe is not configured")
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
@@ -569,7 +600,7 @@ def billing_invoice(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
-    """Let a lab admin start invoice billing (purchase orders, checks), converting a running trial or replacing a cancelled plan."""
+    """Start a subscription paid by invoice (purchase order labs), including any extra sites."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -577,6 +608,7 @@ def billing_invoice(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
     if body.billing_email:
         lab.billing_email = body.billing_email
         db.flush()
@@ -625,7 +657,9 @@ def billing_invoice(
         if lab.stripe_subscription_id and lab.billing_status == "trial":
             subscription_id = convert_trial_to_invoice(db, lab, price_id=price_id)
         else:
-            subscription_id = create_invoice_subscription(db, lab, price_id=price_id)
+            subscription_id = create_invoice_subscription(
+                db, lab, price_id=price_id, site_count=lab_seat_service.billed_site_count(db, lab),
+            )
 
         client = get_stripe_client()
         sub = client.subscriptions.retrieve(subscription_id)
@@ -640,6 +674,7 @@ def billing_invoice(
         if body.plan_tier:
             lab.plan_tier = body.plan_tier
             include_sso_with_enterprise(db, lab, current_user.id)
+            lab_seat_service.sync_sites_plan_tier(db, lab, current_user.id)
         _, period_end = _get_item_period(sub)
         if period_end:
             lab.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)
@@ -669,6 +704,7 @@ def switch_payment_method(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Move an active subscription between card and invoice billing. Refused inside a site."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -676,6 +712,7 @@ def switch_payment_method(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
     if lab.billing_status not in (BillingStatus.ACTIVE.value, BillingStatus.INVOICE_PENDING.value):
         raise HTTPException(status_code=409, detail="Can only switch payment method on active subscriptions")
     if not lab.stripe_subscription_id:
@@ -735,6 +772,7 @@ def switch_billing_to_annual(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
 
     from app.services.stripe_service import switch_to_annual
     from stripe._error import StripeError
@@ -761,6 +799,7 @@ def upgrade_preview(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Show the prorated cost of moving an active subscription to Enterprise, before charging."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     if not current_user.lab_id:
@@ -768,6 +807,7 @@ def upgrade_preview(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
     if lab.billing_status not in (BillingStatus.ACTIVE.value, BillingStatus.INVOICE_PENDING.value):
         raise HTTPException(status_code=409, detail="Upgrade is only available for active subscriptions")
     if lab.plan_tier == "enterprise":
@@ -795,6 +835,7 @@ def upgrade_confirm(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Move an active subscription to Enterprise and charge the prorated difference."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     if not current_user.lab_id:
@@ -802,6 +843,7 @@ def upgrade_confirm(
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
+    _refuse_billed_site(db, lab)
     if lab.billing_status not in (BillingStatus.ACTIVE.value, BillingStatus.INVOICE_PENDING.value):
         raise HTTPException(status_code=409, detail="Upgrade is only available for active subscriptions")
     if lab.plan_tier == "enterprise":
@@ -830,6 +872,7 @@ def admin_upgrade_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Move a lab's subscription to the Enterprise plan on the super admin's say, prorated by Stripe."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
@@ -1074,6 +1117,7 @@ def request_deletion(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Super admin starts deleting a cancelled lab; its admins are emailed and must confirm."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -1110,6 +1154,21 @@ def request_deletion(
     return {"detail": "Deletion request sent to lab administrators for confirmation"}
 
 
+def _stop_billing_site(db: Session, site: models.Lab) -> None:
+    """Take a deleted sister site off its paying lab's subscription, crediting unused time.
+
+    Best effort: the deletion has already happened, so a Stripe failure is
+    logged for support to fix by hand rather than raised.
+    """
+    from app.services.stripe_service import sync_site_items
+    payer = lab_seat_service.paying_lab(db, site)
+    try:
+        sync_site_items(payer, lab_seat_service.billed_site_count(db, payer))
+    except Exception as exc:
+        logger.error("Could not remove deleted site %s from lab %s's subscription: %s",
+                     site.id, payer.id, type(exc).__name__)
+
+
 @router.post("/confirm-deletion")
 def confirm_deletion(
     db: Session = Depends(get_db),
@@ -1117,6 +1176,7 @@ def confirm_deletion(
         models.UserRole.LAB_ADMIN,
     )),
 ):
+    """Delete the lab's data after a pending deletion request. A lab still paying for sites is refused; a site stops being billed."""
     if not current_user.lab_id:
         raise HTTPException(status_code=400, detail="User has no lab")
     lab = db.query(models.Lab).filter(models.Lab.id == current_user.lab_id).first()
@@ -1126,6 +1186,8 @@ def confirm_deletion(
         raise HTTPException(status_code=400, detail="Lab is already deleted")
     if not lab.deletion_requested_at:
         raise HTTPException(status_code=400, detail="No pending deletion request for this lab")
+
+    lab_seat_service.refuse_deleting_a_paying_lab(db, lab)
 
     lab_name = lab.name
     admin_emails = _collect_admin_emails(db, lab.id)
@@ -1140,6 +1202,8 @@ def confirm_deletion(
     _cancel_stripe(lab, lab.id)
     _soft_delete_lab(db, lab)
     db.commit()
+    if lab.billed_with_lab_id:
+        _stop_billing_site(db, lab)
 
     _send_post_deletion_emails(admin_emails, lab_name)
     logger.info("Lab deleted (confirmed): %s (%s) by user %s", lab_name, lab.id, current_user.id)
@@ -1152,6 +1216,7 @@ def force_delete_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Super admin deletes a cancelled lab right away. A lab still paying for sites is refused."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -1164,6 +1229,8 @@ def force_delete_lab(
             status_code=400,
             detail="Only cancelled labs can be deleted. Cancel the subscription first.",
         )
+
+    lab_seat_service.refuse_deleting_a_paying_lab(db, lab)
 
     lab_name = lab.name
     admin_emails = _collect_admin_emails(db, lab.id)

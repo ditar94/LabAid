@@ -1,4 +1,4 @@
-"""Pydantic request and response models for the LabAid API."""
+"""Pydantic request and response shapes for the API."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -84,6 +84,17 @@ class OrganizationOut(BaseModel):
     id: UUID
     name: str
     lab_ids: list[UUID]
+
+
+class SiteCreate(BaseModel):
+    """Name for a new sister site."""
+    name: str = Field(min_length=1, max_length=200)
+
+
+class SiteOut(BaseModel):
+    """The site just added, so the frontend can switch into it."""
+    lab_id: UUID
+    lab_name: str
 
 
 class LabOrganizationUpdate(BaseModel):
@@ -176,6 +187,7 @@ class DiscoverRequest(BaseModel):
 
 
 class DiscoverResponse(BaseModel):
+    """Which sign-in methods (password, SSO providers) the email's lab offers, for the two-step login."""
     providers: list[str]
 
 
@@ -1240,6 +1252,7 @@ class PortalResponse(BaseModel):
 
 
 class BillingStatusResponse(BaseModel):
+    """What the Billing page shows. billed_with_lab_name is set when a site is billed with another lab."""
     billing_status: str
     trial_ends_at: datetime | None
     has_subscription: bool
@@ -1254,6 +1267,8 @@ class BillingStatusResponse(BaseModel):
     cancellation_reason: str | None = None
     plan_tier: str = "standard"
     billing_interval: str = "year"
+    billed_with_lab_name: str | None = None
+    extra_sites: list[str] = []
 
 
 class UpgradePreviewResponse(BaseModel):
@@ -1283,6 +1298,7 @@ class CustomerBillingInfo(BaseModel):
 
 
 class InvoiceSubscriptionRequest(BaseModel):
+    """A lab admin's request to pay by invoice: plan and the billing contact printed on the invoices."""
     billing_email: EmailStr | None = None
     plan_tier: str | None = None
     business_name: str | None = None
@@ -1296,6 +1312,7 @@ class InvoiceSubscriptionRequest(BaseModel):
 
 
 class InvoiceSubscriptionResponse(BaseModel):
+    """The new invoice subscription and a message for the lab admin about the emailed first invoice."""
     subscription_id: str
     message: str
 

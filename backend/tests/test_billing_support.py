@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 from app.core.cache import suspension_cache
-from app.models.models import AuditLog
+from app.models.models import AuditLog, Lab
 from app.services.billing_metrics_service import compute_metrics, is_signup_trial
 from app.services.stripe_service import apply_subscription_status, effective_status, is_paid_free_period
 from tests.test_billing_metrics import LABS, NOW, sub as metrics_sub, ts
@@ -157,6 +157,21 @@ class TestAdminSuspension:
             res = _write(client, auth_headers)
         assert res.status_code == 403
         assert "suspended" in res.json()["detail"]
+
+    def test_suspended_payer_blocks_its_sister_site_even_when_stripe_says_active(
+        self, client, db, lab, admin_user, auth_headers,
+    ):
+        """A sister site runs on the payer's subscription, so the payer's suspension must hold for it too."""
+        payer = Lab(name="Paying Lab", stripe_subscription_id="sub_payer", billing_status="active",
+                    is_active=False, suspended_by_admin=True)
+        db.add(payer)
+        db.flush()
+        lab.billed_with_lab_id = payer.id
+        db.commit()
+        suspension_cache.clear()
+        with patch("app.main._stripe_says_active", return_value=True):
+            res = _write(client, auth_headers)
+        assert res.status_code == 403
 
     def test_stripe_update_does_not_lift_suspension(self, db, lab, admin_user):
         _paid_stripe_lab(db, lab)
@@ -572,6 +587,14 @@ class TestRestartBilling:
         stripe_client.invoices.update.assert_not_called()
         stripe_client.invoices.pay.assert_not_called()
         assert not _audit(db, lab, "lab.admin_subscribed")
+
+    def test_restart_bills_the_labs_sister_sites(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab, "cancelled")
+        db.add(Lab(name="Sister Site", billed_with_lab_id=lab.id))
+        db.commit()
+        res, create = self._restart(client, db, lab, super_token, _panel_stripe(), {"plan_tier": "standard"})
+        assert res.status_code == 200, res.text
+        assert create.call_args.kwargs["site_count"] == 1
 
     def test_unpaid_restart_emails_invoice(self, client, db, lab, admin_user, super_token):
         _panel_lab(db, lab, "cancelled")

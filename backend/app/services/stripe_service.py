@@ -126,28 +126,107 @@ def _resolve_price_id(plan_tier: str | None, billing_interval: str = "year") -> 
     return settings.STRIPE_PRICE_ID
 
 
-def _get_subscription_item_and_price(sub) -> tuple[str | None, str | None]:
-    """Return (item_id, price_id) of the subscription's single line item.
+def _site_price_ids() -> set[str]:
+    """Prices of the extra-site line item, which sits beside the plan item."""
+    return {p for p in (settings.STRIPE_SITE_PRICE_ID, settings.STRIPE_SITE_MONTHLY_PRICE_ID) if p}
 
-    Accepts both SDK objects and plain dicts (webhook payloads). See
-    ``_get_item_period`` for why ``sub["items"]`` is used.
-    """
+
+def _field(obj, name):
+    """Read a field from an SDK object or a webhook dict alike."""
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _subscription_items(sub) -> list:
+    """The subscription's line items. See ``_get_item_period`` for why ``sub["items"]`` is used."""
     try:
         items = sub["items"] if not isinstance(sub, dict) else sub.get("items")
     except (KeyError, TypeError):
         items = None
-    if items:
-        data = items.data if hasattr(items, "data") else items.get("data", []) if isinstance(items, dict) else []
-        if data and len(data) > 0:
-            item = data[0]
-            item_id = getattr(item, "id", None) if not isinstance(item, dict) else item.get("id")
-            price = getattr(item, "price", None) if not isinstance(item, dict) else item.get("price")
-            if price:
-                price_id = getattr(price, "id", None) if not isinstance(price, dict) else price.get("id")
-            else:
-                price_id = None
-            return item_id, price_id
+    if not items:
+        return []
+    if hasattr(items, "data"):
+        return list(items.data or [])
+    return list(items.get("data", [])) if isinstance(items, dict) else []
+
+
+def _item_price_id(item) -> str | None:
+    """Price id of a subscription item, whether Stripe gave an object or a dict."""
+    price = _field(item, "price")
+    return _field(price, "id") if price else None
+
+
+def _get_subscription_item_and_price(sub) -> tuple[str | None, str | None]:
+    """Return (item_id, price_id) of the subscription's plan item.
+
+    A lab with sister sites also has an extra-site item; it is skipped so
+    plan changes and plan lookups always act on the plan itself.
+    """
+    site_prices = _site_price_ids()
+    for item in _subscription_items(sub):
+        price_id = _item_price_id(item)
+        if price_id not in site_prices:
+            return _field(item, "id"), price_id
     return None, None
+
+
+def _get_site_item(sub) -> tuple[str | None, str | None, int]:
+    """Return (item_id, price_id, quantity) of the extra-site item, or (None, None, 0)."""
+    site_prices = _site_price_ids()
+    for item in _subscription_items(sub):
+        price_id = _item_price_id(item)
+        if price_id in site_prices:
+            return _field(item, "id"), price_id, int(_field(item, "quantity") or 0)
+    return None, None, 0
+
+
+def site_price_id(billing_interval: str) -> str:
+    """The extra-site price that matches the plan's billing interval."""
+    price = settings.STRIPE_SITE_MONTHLY_PRICE_ID if billing_interval == "month" else settings.STRIPE_SITE_PRICE_ID
+    if not price:
+        raise ValueError("Extra-site billing is not configured")
+    return price
+
+
+def site_line_items(site_count: int, plan_price_id: str | None) -> list[dict]:
+    """Line items to add beside the plan when a lab already pays for sister sites."""
+    if site_count <= 0:
+        return []
+    return [{"price": site_price_id(_resolve_billing_interval(plan_price_id)), "quantity": site_count}]
+
+
+def sync_site_items(lab: Lab, site_count: int) -> None:
+    """Make the lab's subscription bill exactly ``site_count`` extra sites.
+
+    A paid subscription is billed for a new site at once, prorated to its
+    renewal date (``always_invoice``, like plan upgrades); a trial adds the
+    item without charge so it is billed when the trial converts. Removing a
+    site credits the unused time.
+    """
+    if not lab.stripe_subscription_id or not settings.STRIPE_SECRET_KEY:
+        return
+    client = get_stripe_client()
+    sub = client.subscriptions.retrieve(lab.stripe_subscription_id)
+    item_id, price_id, quantity = _get_site_item(sub)
+    if quantity == site_count:
+        return
+    _, plan_price = _get_subscription_item_and_price(sub)
+    if site_count <= 0:
+        items = [{"id": item_id, "deleted": True}]
+    elif item_id:
+        items = [{"id": item_id, "quantity": site_count}]
+    else:
+        items = [{"price": site_price_id(_resolve_billing_interval(plan_price)), "quantity": site_count}]
+    trialing = _field(sub, "status") == "trialing"
+    params: dict = {"items": items, "proration_behavior": "none" if trialing else "always_invoice"}
+    if not trialing and _field(sub, "collection_method") == "charge_automatically":
+        # A declined card refuses the new site instead of leaving the lab past due.
+        params["payment_behavior"] = "error_if_incomplete"
+    # No time-bucketed idempotency key: removing and re-adding a site within
+    # minutes is a real change, and a reused key would silently skip it.
+    client.subscriptions.update(lab.stripe_subscription_id, params=params)
+    if not trialing and _field(sub, "collection_method") == "send_invoice":
+        updated = client.subscriptions.retrieve(lab.stripe_subscription_id, params={"expand": ["latest_invoice"]})
+        _finalize_latest_invoice(client, updated.latest_invoice, lab.id)
 
 
 def get_stripe_client() -> StripeClient:
@@ -293,7 +372,7 @@ def get_or_create_customer(db: Session, lab: Lab) -> str:
     return customer.id
 
 
-def create_checkout_session(db: Session, lab: Lab, success_url: str, cancel_url: str, price_id: str | None = None, cancel_trial_sub: str | None = None) -> str:
+def create_checkout_session(db: Session, lab: Lab, success_url: str, cancel_url: str, price_id: str | None = None, cancel_trial_sub: str | None = None, site_count: int = 0) -> str:
     """Start a card subscription in Stripe Checkout and return its URL.
 
     ``cancel_trial_sub`` is stored in session metadata so the checkout webhook
@@ -308,7 +387,10 @@ def create_checkout_session(db: Session, lab: Lab, success_url: str, cancel_url:
         "client_reference_id": str(lab.id),
         "mode": "subscription",
         "currency": "usd",
-        "line_items": [{"price": price_id or settings.STRIPE_PRICE_ID, "quantity": 1}],
+        "line_items": [
+            {"price": price_id or settings.STRIPE_PRICE_ID, "quantity": 1},
+            *site_line_items(site_count, price_id or settings.STRIPE_PRICE_ID),
+        ],
         "success_url": success_url,
         "cancel_url": cancel_url,
         "billing_address_collection": "required",
@@ -338,8 +420,10 @@ def create_portal_session(lab: Lab, return_url: str) -> str:
     return session.url
 
 
-def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = None, send: bool = True) -> str:
-    """Start an invoice-billed subscription (30 days to pay) and send the first invoice.
+def create_invoice_subscription(
+    db: Session, lab: Lab, price_id: str | None = None, site_count: int = 0, send: bool = True,
+) -> str:
+    """Start an invoice-billed subscription (30 days to pay), including any extra sites, and send the first invoice.
 
     ``send=False`` finalizes the first invoice without emailing it.
     """
@@ -358,7 +442,10 @@ def create_invoice_subscription(db: Session, lab: Lab, price_id: str | None = No
             "collection_method": "send_invoice",
             "days_until_due": 30,
             "payment_settings": INVOICE_PAYMENT_SETTINGS,
-            "items": [{"price": price_id or settings.STRIPE_PRICE_ID}],
+            "items": [
+                {"price": price_id or settings.STRIPE_PRICE_ID},
+                *site_line_items(site_count, price_id or settings.STRIPE_PRICE_ID),
+            ],
             "description": description,
             "metadata": {"lab_id": str(lab.id), "lab_name": lab.name},
         },
@@ -678,10 +765,15 @@ def switch_to_annual(lab: Lab) -> str:
     if _resolve_billing_interval(price_id) != "month":
         raise ValueError("Subscription is already billed annually")
 
+    items = [{"id": item_id, "price": settings.STRIPE_PRICE_ID}]
+    site_item_id, _, site_quantity = _get_site_item(sub)
+    if site_item_id:
+        # Every item on a subscription shares one interval, so sites move too.
+        items.append({"id": site_item_id, "price": site_price_id("year"), "quantity": site_quantity})
     client.subscriptions.update(
         lab.stripe_subscription_id,
         params={
-            "items": [{"id": item_id, "price": settings.STRIPE_PRICE_ID}],
+            "items": items,
             "proration_behavior": "always_invoice",
             "payment_behavior": "error_if_incomplete",
         },

@@ -32,7 +32,9 @@ from app.core.config import settings
 from app.models.models import BillingStatus, Lab, User
 from app.services.audit import log_audit, snapshot_lab
 from app.services.sso_service import include_sso_with_enterprise
+from app.services.lab_seat_service import billed_site_count
 from app.services.stripe_service import (
+    _field,
     _get_item_period,
     _resolve_billing_interval,
     _resolve_plan_tier,
@@ -60,11 +62,6 @@ _PAYMENT_LIMIT = 12
 
 class BillingSupportError(ValueError):
     """An action the lab's current billing state doesn't allow. The message is shown to the super admin."""
-
-
-def _field(obj, name):
-    """Read a field from an SDK object or a plain dict alike."""
-    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
 def _customer_id(obj) -> str | None:
@@ -348,7 +345,8 @@ def restart_subscription(
     lab.cancellation_reason = None
     lab.stripe_subscription_id = None
     db.flush()
-    subscription_id = create_invoice_subscription(db, lab, price_id=price_id, send=not paid)
+    subscription_id = create_invoice_subscription(
+        db, lab, price_id=price_id, site_count=billed_site_count(db, lab), send=not paid)
     client = get_stripe_client()
     sub = client.subscriptions.retrieve(subscription_id)
     lab.stripe_subscription_id = subscription_id

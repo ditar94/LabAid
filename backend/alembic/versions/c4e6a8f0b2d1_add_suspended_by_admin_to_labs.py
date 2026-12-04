@@ -6,7 +6,7 @@ Existing labs start unsuspended: before this column a suspension of a
 Stripe-billed lab was overwritten by the next webhook anyway.
 
 Revision ID: c4e6a8f0b2d1
-Revises: a7c3e9f1b2d4
+Revises: f6a8b0c2d4e6
 Create Date: 2026-12-04 03:00:00.000000
 """
 from typing import Sequence, Union
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'c4e6a8f0b2d1'
-down_revision: Union[str, None] = 'a7c3e9f1b2d4'
+down_revision: Union[str, None] = 'f6a8b0c2d4e6'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
