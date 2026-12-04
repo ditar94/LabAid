@@ -31,6 +31,7 @@ from app.core.database import Base
 
 
 class UserRole(str, enum.Enum):
+    """A person's role in a lab, from most to least access. Super admin is LabAid staff, not a lab member."""
     SUPER_ADMIN = "super_admin"
     LAB_ADMIN = "lab_admin"
     SUPERVISOR = "supervisor"
@@ -39,12 +40,14 @@ class UserRole(str, enum.Enum):
 
 
 class QCStatus(str, enum.Enum):
+    """Where a lot (or cocktail lot) stands on its QC check. Only approved lots count as usable stock."""
     PENDING = "pending"
     APPROVED = "approved"
     FAILED = "failed"
 
 
 class VialStatus(str, enum.Enum):
+    """A vial's lifecycle: sealed, then opened, then used up. Nothing sets ``ARCHIVED`` today."""
     SEALED = "sealed"
     OPENED = "opened"
     DEPLETED = "depleted"
@@ -52,6 +55,7 @@ class VialStatus(str, enum.Enum):
 
 
 class TicketStatus(str, enum.Enum):
+    """Where a support ticket stands, from first message to closed."""
     OPEN = "open"
     IN_PROGRESS = "in_progress"
     RESOLVED = "resolved"
@@ -59,12 +63,16 @@ class TicketStatus(str, enum.Enum):
 
 
 class LotRequestStatus(str, enum.Enum):
+    """Where a tech's request to add an unknown reagent lot stands; a supervisor approves or rejects it."""
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
 
 
 class ReagentOrderStatus(str, enum.Enum):
+    """An order's progress from request through approval and purchase to delivery, or its
+    end by rejection or cancellation.
+    """
     REQUESTED = "requested"
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -75,12 +83,18 @@ class ReagentOrderStatus(str, enum.Enum):
 
 
 class Designation(str, enum.Enum):
+    """The reagent's regulatory label: IVD (cleared for diagnostic use), RUO (research use
+    only) or ASR (analyte-specific reagent).
+    """
     IVD = "ivd"
     RUO = "ruo"
     ASR = "asr"
 
 
 class BillingStatus(str, enum.Enum):
+    """Where the lab stands with LabAid billing. Invoice pending means an invoice was sent
+    and isn't paid yet.
+    """
     TRIAL = "trial"
     ACTIVE = "active"
     PAST_DUE = "past_due"
@@ -89,6 +103,10 @@ class BillingStatus(str, enum.Enum):
 
 
 class AuthProviderType(str, enum.Enum):
+    """How a lab's people can sign in.
+
+    SAML settings can be saved, but only password, Microsoft and Google sign-in work today.
+    """
     PASSWORD = "password"
     OIDC_MICROSOFT = "oidc_microsoft"
     OIDC_GOOGLE = "oidc_google"
@@ -96,6 +114,7 @@ class AuthProviderType(str, enum.Enum):
 
 
 class CocktailLotStatus(str, enum.Enum):
+    """A mixed cocktail batch's lifecycle: in use, used up, or archived."""
     ACTIVE = "active"
     DEPLETED = "depleted"
     ARCHIVED = "archived"
@@ -175,6 +194,7 @@ class Lab(Base):
 
 
 class Fluorochrome(Base):
+    """A dye the lab uses, with the color it is shown in across the app. Each lab keeps its own list."""
     __tablename__ = "fluorochromes"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -244,6 +264,11 @@ class RevokedSession(Base):
 
 
 class LabAuthProvider(Base):
+    """One sign-in method a lab has set up (at most one of each type).
+
+    ``config`` holds the SSO client settings, with the client secret encrypted.
+    ``email_domain`` decides which people see the SSO button.
+    """
     __tablename__ = "lab_auth_providers"
     __table_args__ = (
         UniqueConstraint("lab_id", "provider_type", name="uq_lab_auth_provider_type"),
@@ -264,6 +289,9 @@ class LabAuthProvider(Base):
 
 
 class ExternalIdentity(Base):
+    """Links a LabAid user to their account at Microsoft or Google, by the provider's stable
+    subject id rather than the email, which can change.
+    """
     __tablename__ = "external_identities"
     __table_args__ = (
         UniqueConstraint("provider_type", "provider_subject", name="uq_external_identity_provider_subject"),
@@ -280,6 +308,13 @@ class ExternalIdentity(Base):
 
 
 class Antibody(Base):
+    """A reagent the lab stocks: an antibody, or an IVD kit with several components.
+
+    Holds the stock rules that drive alerts and order requests: the low-stock and
+    QC-approved low-stock levels, how many vials to request, and the overstock limit. The
+    ``*_normalized`` columns let the same reagent be matched across labs despite spelling
+    differences.
+    """
     __tablename__ = "antibodies"
     __table_args__ = (
         Index('idx_antibody_normalized', 'lab_id', 'target_normalized', 'fluorochrome_normalized'),
@@ -319,6 +354,7 @@ class Antibody(Base):
 
 
 class ReagentComponent(Base):
+    """One target and dye inside a multi-color IVD kit, in the order the kit lists them."""
     __tablename__ = "reagent_components"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -332,6 +368,12 @@ class ReagentComponent(Base):
 
 
 class Lot(Base):
+    """One manufacturer lot of a reagent, with its expiry and QC status. Its vials are the
+    physical stock.
+
+    ``vendor_barcode`` is what a scan matches against. The alert timestamps stop the daily
+    email from reporting the same lot twice.
+    """
     __tablename__ = "lots"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -360,6 +402,11 @@ class Lot(Base):
 
 
 class LotDocument(Base):
+    """A file attached to a lot, such as a QC record or certificate of analysis.
+
+    Deleting only marks it deleted, so QC history stays. ``storage_class`` follows whether
+    the lab is active, so files of a cancelled lab move to cheaper archive storage.
+    """
     __tablename__ = "lot_documents"
     __table_args__ = (
         Index('ix_lot_documents_lot_id_not_deleted', 'lot_id', postgresql_where=text("is_deleted = false")),
@@ -387,6 +434,11 @@ class LotDocument(Base):
 
 
 class Vial(Base):
+    """One physical tube from a lot, and where it sits in storage.
+
+    A sealed vial holds one storage cell (enforced by a unique index); opening it frees the
+    cell. ``open_expiration`` is the earlier expiry that starts when the vial is opened.
+    """
     __tablename__ = "vials"
     __table_args__ = (
         Index('ix_vials_location_cell_unique', 'location_cell_id', unique=True, postgresql_where=text("location_cell_id IS NOT NULL")),
@@ -414,6 +466,10 @@ class Vial(Base):
 
 
 class StorageUnit(Base):
+    """A box or rack with a grid of cells where vials are kept.
+
+    Each lab has one temporary unit that holds vials not yet placed in a real box.
+    """
     __tablename__ = "storage_units"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -433,6 +489,7 @@ class StorageUnit(Base):
 
 
 class StorageCell(Base):
+    """One position in a storage grid, holding at most one vial or cocktail lot."""
     __tablename__ = "storage_cells"
     __table_args__ = (
         Index('ix_storage_cells_unit_id', 'storage_unit_id'),
@@ -451,6 +508,12 @@ class StorageCell(Base):
 
 
 class AuditLog(Base):
+    """Append-only record of every change in a lab: who did what, and the record before and
+    after.
+
+    Rows are never edited or deleted. ``is_support_action`` marks changes LabAid staff made
+    while helping the lab.
+    """
     __tablename__ = "audit_log"
     __table_args__ = (
         Index("ix_audit_log_lab_created", "lab_id", "created_at"),
@@ -474,6 +537,7 @@ class AuditLog(Base):
 
 
 class SupportTicket(Base):
+    """A question or problem a lab member sent to LabAid support."""
     __tablename__ = "support_tickets"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -495,6 +559,7 @@ class SupportTicket(Base):
 
 
 class TicketReply(Base):
+    """One reply on a support ticket, from the lab or from LabAid support."""
     __tablename__ = "ticket_replies"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -508,6 +573,12 @@ class TicketReply(Base):
 
 
 class LotRequest(Base):
+    """A tech's request to add stock of a reagent that isn't in LabAid yet, filed when a
+    scanned barcode matches nothing.
+
+    A supervisor reviews it, can correct the details, and approving it creates the reagent,
+    lot and vials in one step.
+    """
     __tablename__ = "lot_requests"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -541,6 +612,12 @@ class LotRequest(Base):
 
 
 class ReagentOrder(Base):
+    """An order for a reagent, a supply, or a free-text product not yet in inventory, from
+    request to delivery.
+
+    Low stock creates these automatically as requests. ``quantity_received`` grows with each
+    partial delivery (see ``receipts``).
+    """
     __tablename__ = "reagent_orders"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -585,6 +662,9 @@ class ReagentOrder(Base):
 
 
 class ReagentOrderReceipt(Base):
+    """One delivery against an order, which may arrive in several parts. Records which lot
+    or supply batch it went into.
+    """
     __tablename__ = "reagent_order_receipts"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -626,6 +706,9 @@ class ReagentOrderDocument(Base):
 
 
 class CocktailRecipe(Base):
+    """A lab's recipe for mixing several antibodies into one cocktail, with how long a batch
+    lasts and how often it may be renewed.
+    """
     __tablename__ = "cocktail_recipes"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -646,6 +729,7 @@ class CocktailRecipe(Base):
 
 
 class CocktailRecipeComponent(Base):
+    """One ingredient of a cocktail recipe: a reagent from inventory or a free-text item, with its volume."""
     __tablename__ = "cocktail_recipe_components"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -660,6 +744,12 @@ class CocktailRecipeComponent(Base):
 
 
 class CocktailLot(Base):
+    """One batch mixed from a cocktail recipe, with its own expiry, QC status and storage
+    spot.
+
+    Renewing extends the expiry up to the recipe's limit, and each renewal needs its own QC
+    sign-off.
+    """
     __tablename__ = "cocktail_lots"
     __table_args__ = (
         Index("ix_cocktail_lots_lab_recipe", "lab_id", "recipe_id"),
@@ -704,6 +794,9 @@ class CocktailLot(Base):
 
 
 class CocktailLotSource(Base):
+    """Which reagent lot went into each ingredient of a cocktail batch, so a bad lot can be
+    traced to every batch that used it.
+    """
     __tablename__ = "cocktail_lot_sources"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -717,6 +810,9 @@ class CocktailLotSource(Base):
 
 
 class CocktailLotDocument(Base):
+    """A file attached to a cocktail batch, such as its QC record. ``renewal_number`` ties
+    it to the renewal it documents.
+    """
     __tablename__ = "cocktail_lot_documents"
     __table_args__ = (
         Index('ix_cocktail_lot_documents_lot_id_not_deleted', 'cocktail_lot_id', postgresql_where=text("is_deleted = false")),
@@ -748,6 +844,11 @@ class CocktailLotDocument(Base):
 
 
 class DemoLead(Base):
+    """Someone who asked to try LabAid, and the demo lab they were given.
+
+    ``status`` tracks the request, for example waitlisted, notified, active once they sign
+    in, and completed. Login counts show the super admin who actually used the demo.
+    """
     __tablename__ = "demo_leads"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -768,6 +869,9 @@ class DemoLead(Base):
 
 
 class StripeEvent(Base):
+    """Ids of Stripe webhook events already processed, so a repeated delivery is skipped.
+    Rows older than 30 days are deleted.
+    """
     __tablename__ = "stripe_events"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -837,6 +941,7 @@ class VendorCatalog(Base):
 
 
 class SupplyMovementKind(str, enum.Enum):
+    """Why a supply's count changed: a delivery, use, a stock count, or a discard."""
     RECEIVED = "received"
     USED = "used"
     COUNTED = "counted"
