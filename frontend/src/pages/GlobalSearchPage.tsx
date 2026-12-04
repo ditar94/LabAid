@@ -67,7 +67,7 @@ export default function GlobalSearchPage() {
         <h1>Global Search</h1>
       </div>
       <p className="page-desc">
-        Search across all labs for labs, antibodies, and lots.
+        Search across all labs for labs, reagents, and lots.
       </p>
 
       <div className="guide-search-wrapper" style={{ maxWidth: 600 }}>
@@ -75,7 +75,7 @@ export default function GlobalSearchPage() {
         <input
           type="text"
           className="guide-search"
-          placeholder="Search by lab name, antibody target, lot number, catalog #..."
+          placeholder="Search by lab name, reagent, lot number, catalog #..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
@@ -132,7 +132,7 @@ export default function GlobalSearchPage() {
         <div style={{ marginBottom: "var(--space-xl)" }}>
           <h3 className="section-heading">
             <FlaskConical size={16} style={{ marginRight: 6, verticalAlign: -2 }} />
-            Antibodies ({results.antibodies.length})
+            Reagents ({results.antibodies.length})
           </h3>
           <table>
             <thead>
