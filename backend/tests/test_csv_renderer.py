@@ -1,3 +1,7 @@
+"""Tests that CSV exports neutralize spreadsheet formulas in any text a user typed (formula
+injection), and leave plain values alone.
+"""
+
 import csv
 import io
 import uuid
@@ -10,6 +14,7 @@ from app.services.csv_renderer import _render, render_admin_activity_csv, safe_c
 
 
 def _rows(data: bytes) -> list[list[str]]:
+    """Parse CSV bytes into rows."""
     return list(csv.reader(io.StringIO(data.decode("utf-8"), newline="")))
 
 

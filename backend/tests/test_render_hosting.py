@@ -1,3 +1,8 @@
+"""Tests for running on Render: encrypted SSO secrets, the cron secret, security headers,
+the trusted proxy, serving the built frontend, R2 object tags, and the least-privilege
+database user.
+"""
+
 import importlib.util
 import uuid
 from pathlib import Path
@@ -12,6 +17,7 @@ from app.services.oidc_service import resolve_secret, store_secret
 
 
 def _provider(config):
+    """An unsaved Microsoft SSO provider with the given config."""
     return LabAuthProvider(
         id=uuid.uuid4(), lab_id=uuid.uuid4(),
         provider_type=AuthProviderType.OIDC_MICROSOFT, config=config,
@@ -19,6 +25,9 @@ def _provider(config):
 
 
 class TestSsoSecretEncryption:
+    """SSO client secrets are stored encrypted, can't be read with the wrong key, and older
+    plain secrets still work.
+    """
     def test_round_trip(self):
         with patch.object(settings, "SSO_SECRET_KEY", "k" * 40):
             ref = store_secret("lab", "oidc_microsoft", "my-client-secret")
@@ -45,6 +54,7 @@ class TestSsoSecretEncryption:
 
 
 class TestInternalCronSecret:
+    """The internal cron endpoints run only with the right shared secret, and are off when none is set."""
     def test_disabled_without_secret(self, client):
         with patch.object(settings, "INTERNAL_CRON_SECRET", None):
             res = client.post("/api/internal/stripe-cleanup", headers={"Authorization": "Bearer x"})
@@ -68,14 +78,21 @@ class TestInternalCronSecret:
 
 
 class TestSecurityHeaders:
+    """API responses keep the strict Content Security Policy."""
     def test_api_keeps_strict_csp(self, client):
         res = client.get("/api/health")
         assert res.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
 
 
 class TestTrustedProxyMiddleware:
+    """The client IP is taken from the entry Render's proxy appended, never from entries the
+    client sent, so rate limits can't be dodged.
+    """
     @staticmethod
     def _client_seen(hops, forwarded):
+        """The client address the app sees for a request with the given forwarded headers,
+        behind `hops` proxies.
+        """
         import asyncio
         from app.main import TrustedProxyMiddleware
 
@@ -110,6 +127,7 @@ class TestTrustedProxyMiddleware:
 
 @pytest.fixture()
 def frontend_client(tmp_path):
+    """A test app serving a fake built frontend from a temporary folder."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.main import SecurityHeadersMiddleware, mount_frontend
@@ -139,6 +157,9 @@ def frontend_client(tmp_path):
 
 
 class TestFrontendRoute:
+    """Serving the built frontend: real files, the app for other paths, never for /api or
+    outside the build folder.
+    """
     @pytest.mark.parametrize("path,body", [
         ("/", "landing"),
         ("/pricing", "pricing"),
@@ -177,6 +198,7 @@ class TestFrontendRoute:
 
 
 class TestFrontendHeaders:
+    """Caching and CSP headers for pages, hashed assets and screenshots."""
     def test_pages_get_frontend_csp_and_no_cache(self, frontend_client):
         res = frontend_client.get("/dashboard")
         assert "default-src 'self'" in res.headers["Content-Security-Policy"]
@@ -199,6 +221,7 @@ class TestFrontendHeaders:
 
 
 class TestIsProduction:
+    """Which ENVIRONMENT values count as production."""
     @pytest.mark.parametrize("environment,expected", [
         ("development", False),
         ("staging", True),
@@ -211,8 +234,10 @@ class TestIsProduction:
 
 
 class TestObjectTagging:
+    """Tags on uploaded files in R2 are sent only when tagging is turned on."""
     @staticmethod
     def _service():
+        """An object storage service with a mocked client, built without connecting."""
         from unittest.mock import MagicMock
         from app.services.object_storage import ObjectStorageService
 
@@ -255,6 +280,7 @@ class TestLeastPrivilegeDatabaseUser:
     ROOT = Path(__file__).resolve().parents[2]
 
     def _web_services(self):
+        """The web services declared in render.yaml."""
         blueprint = yaml.safe_load((self.ROOT / "render.yaml").read_text())
         return [s for s in blueprint["services"] if s["type"] == "web"]
 
@@ -275,6 +301,7 @@ class TestLeastPrivilegeDatabaseUser:
 
 
 def _load_setup_app_role():
+    """Load scripts/setup_app_role.py as a module, since scripts/ isn't a package."""
     spec = importlib.util.spec_from_file_location(
         "setup_app_role", Path(__file__).resolve().parents[1] / "scripts" / "setup_app_role.py"
     )
@@ -284,10 +311,14 @@ def _load_setup_app_role():
 
 
 class TestSetupAppRole:
+    """The deploy step that creates the app's database role: does nothing until needed,
+    grants only data access, and never prints the password.
+    """
     OWNER = "postgresql://labaid:owner@db/labaid"
     APP = "postgresql://labaid_app:s3cret@db/labaid"
 
     def _run(self, monkeypatch, *, can_connect, scalars=None, execute_error=None):
+        """Run the script against mocked databases; return its exit code and the SQL statements and parameters it sent."""
         module = _load_setup_app_role()
         monkeypatch.setenv("DATABASE_URL_MIGRATE", self.OWNER)
         monkeypatch.setenv("DATABASE_URL", self.APP)

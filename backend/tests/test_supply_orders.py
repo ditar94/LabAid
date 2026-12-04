@@ -33,11 +33,13 @@ def sent(monkeypatch):
 
 @pytest.fixture()
 def tech_headers(db, lab):
+    """Auth headers for a tech in the test lab."""
     return _headers(_make_user(db, lab, UserRole.TECH, "tech@test.com"))
 
 
 @pytest.fixture()
 def other_headers(db):
+    """Auth headers for the admin of a second lab."""
     other = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(other)
     db.commit()
@@ -45,6 +47,7 @@ def other_headers(db):
 
 
 def _supply(db, lab, *, stock=0, threshold=None, reorder=None, tracks_expiry=False, pack="case", per_pack=10):
+    """Add a supply with the given stock, reorder level, order quantity, pack size and expiry tracking."""
     supply = Supply(
         lab_id=lab.id, name="Nitrile gloves, M", vendor="Fisher", catalog_number="19-130",
         unit_name="box", package_name=pack, units_per_package=per_pack,
@@ -59,16 +62,19 @@ def _supply(db, lab, *, stock=0, threshold=None, reorder=None, tracks_expiry=Fal
 
 
 def _order(client, headers, supply, quantity=2, **extra):
+    """Order a supply through the API and return the order."""
     res = client.post("/api/orders/", json={"supply_id": str(supply.id), "quantity": quantity, **extra}, headers=headers)
     assert res.status_code == 200, res.text
     return res.json()
 
 
 def _deliver(client, headers, order_id, **body):
+    """Receive a delivery against a supply order."""
     return client.post(f"/api/orders/{order_id}/deliveries", json=body, headers=headers)
 
 
 def _open_orders(db, supply):
+    """A supply's orders that are still open."""
     return db.query(ReagentOrder).filter(
         ReagentOrder.supply_id == supply.id, ReagentOrder.status.in_(order_service.OPEN_STATUSES),
     ).all()

@@ -18,6 +18,7 @@ def _kit(db, lab):
 
 
 def _log(db, lab, user, entity_type, entity_id):
+    """Add an audit row about one record, so its display label can be checked."""
     row = AuditLog(id=uuid.uuid4(), lab_id=lab.id, user_id=user.id, action="test", entity_type=entity_type, entity_id=entity_id)
     db.add(row)
     db.commit()
@@ -25,6 +26,7 @@ def _log(db, lab, user, entity_type, entity_id):
 
 
 class TestAntibodyLabel:
+    """How a reagent is named: an IVD kit's product name first, else target and fluorochrome."""
     def test_kit_name_wins(self):
         assert antibody_label(SimpleNamespace(name="Multitest", target=None, fluorochrome=None)) == "Multitest"
 
@@ -37,6 +39,7 @@ class TestAntibodyLabel:
 
 
 class TestAuditLabels:
+    """The audit log names kit lots and vials by the kit's name, and names orders and supplies."""
     def test_kit_lot_and_vial_use_the_kit_name(self, db, lab, admin_user):
         kit = _kit(db, lab)
         lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=kit.id, lot_number="530289", qc_status=QCStatus.APPROVED)
@@ -76,6 +79,7 @@ class TestAuditLabels:
 
 
 class TestCountSheet:
+    """Kit rows on the count sheet show the kit's name."""
     def test_kit_rows_show_the_kit_name(self, client, db, lab, admin_user):
         kit = _kit(db, lab)
         lot = Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=kit.id, lot_number="K-1", qc_status=QCStatus.APPROVED)

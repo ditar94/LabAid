@@ -11,6 +11,9 @@ from app.middleware.auth import COOKIE_NAME
 
 @pytest.fixture()
 def cookie_client(client, admin_token):
+    """A test client signed in the way the browser is, with the session cookie, so the
+    same-origin check applies.
+    """
     client.cookies.set(COOKIE_NAME, admin_token)
     return client
 
@@ -18,6 +21,7 @@ def cookie_client(client, admin_token):
 def _write(client, **headers):
     # Any cookie-authenticated write will do; a password change with the wrong
     # current password returns 400 once it gets past the middleware.
+    """Send a cookie-authenticated write with the given headers (Origin, Referer)."""
     return client.post(
         "/api/auth/change-password",
         json={"current_password": "wrong", "new_password": "NewPass1234"},
@@ -26,6 +30,9 @@ def _write(client, **headers):
 
 
 class TestSameOriginWrites:
+    """Writes signed in by cookie must come from LabAid's own site or a configured frontend,
+    so another site can't act as the user. Bearer-token writes and reads aren't checked.
+    """
     def test_write_from_another_site_is_blocked(self, cookie_client):
         res = _write(cookie_client, origin="https://evil.example")
         assert res.status_code == 403
@@ -58,6 +65,9 @@ class TestSameOriginWrites:
 
 
 class TestSecurityHeaders:
+    """Content Security Policy and other security headers for app pages, marketing pages,
+    API responses and blocked writes.
+    """
     def test_app_pages_allow_no_inline_script(self, client):
         csp = client.get("/dashboard").headers["content-security-policy"]
         script_src = next(d for d in csp.split("; ") if d.startswith("script-src"))

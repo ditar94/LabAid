@@ -19,6 +19,9 @@ from app.services.stripe_service import (
 
 
 class TestApplySubscriptionStatus:
+    """Mapping Stripe's subscription status (active, canceled, past_due, trialing) onto the
+    lab's billing status, ignoring statuses LabAid doesn't know.
+    """
     def test_active_status(self, db, lab, admin_user):
         lab.billing_status = "trial"
         lab.is_active = True
@@ -82,7 +85,11 @@ class TestApplySubscriptionStatus:
 
 
 class TestWebhookEndpoint:
+    """The Stripe webhook: signature checks, duplicate events, checkout, cancellation and
+    invoice events in both the current and older Stripe API shapes.
+    """
     def _make_event(self, event_type, data, event_id=None):
+        """A minimal Stripe event wrapping `data`, with a random id unless one is given."""
         return {
             "id": event_id or f"evt_{uuid.uuid4().hex[:24]}",
             "type": event_type,
@@ -257,6 +264,7 @@ class TestWebhookEndpoint:
         }
 
     def _post(self, client, mock_construct, event):
+        """Post an event to the webhook with signature checking mocked to accept it."""
         mock_construct.return_value = event
         return client.post(
             "/api/stripe/webhook",
@@ -394,6 +402,9 @@ class TestWebhookEndpoint:
 
 
 class TestBillingEndpoints:
+    """The billing status, checkout and customer portal endpoints refuse callers or labs
+    that can't use them.
+    """
     def test_billing_status_requires_auth(self, client):
         res = client.get("/api/labs/billing/status")
         assert res.status_code == 401
@@ -424,6 +435,7 @@ class TestBillingEndpoints:
 
 
 class TestEventCleanup:
+    """Clearing old processed webhook events: super admin only, and only events past the retention period."""
     def test_cleanup_requires_super_admin(self, client, auth_headers):
         res = client.delete("/api/stripe/events/cleanup", headers=auth_headers)
         assert res.status_code == 403
@@ -455,6 +467,7 @@ class TestEventCleanup:
 
 
 class TestTrialExpiration:
+    """A lab whose trial has ended is read-only; one still in trial can make changes."""
     def test_expired_trial_blocks_writes(self, client, auth_headers, lab, db):
         lab.billing_status = "trial"
         lab.trial_ends_at = datetime.now(timezone.utc) - timedelta(days=1)
@@ -491,6 +504,9 @@ class TestTrialExpiration:
 
 
 class TestCreateTrialSubscription:
+    """Creating the Stripe trial subscription at sign-up, and leaving the lab without one,
+    instead of failing, when Stripe is down.
+    """
     @patch("app.services.stripe_service.get_stripe_client")
     @patch("app.services.stripe_service.settings")
     def test_success(self, mock_settings, mock_get_client, db, lab, admin_user):
@@ -531,6 +547,7 @@ class TestCreateTrialSubscription:
 
 
 class TestApplySubscriptionStatusTrialEnd:
+    """The lab's trial end date follows Stripe's."""
     def test_syncs_trial_end(self, db, lab, admin_user):
         expected_dt = datetime.now(timezone.utc) + timedelta(days=5)
         trial_end_ts = int(expected_dt.timestamp())
@@ -548,6 +565,9 @@ class TestApplySubscriptionStatusTrialEnd:
 
 
 class TestSubscriptionDeletedGuard:
+    """A deleted-subscription event only suspends the lab when it is for the lab's current
+    subscription, not an old one.
+    """
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
     def test_ignores_non_current_subscription(self, mock_settings, mock_construct, client, db, lab, admin_user):
@@ -617,6 +637,7 @@ class TestSubscriptionDeletedGuard:
 
 
 def _make_event(event_type, data, event_id=None):
+    """A minimal Stripe event wrapping `data`, with a random id unless one is given."""
     return {
         "id": event_id or f"evt_{uuid.uuid4().hex[:24]}",
         "type": event_type,
@@ -625,6 +646,7 @@ def _make_event(event_type, data, event_id=None):
 
 
 class TestTrialConversionCheckout:
+    """Paying at checkout during a trial cancels the trial subscription, so the lab isn't billed twice."""
     @patch("app.routers.stripe_webhook.get_stripe_client")
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
@@ -676,6 +698,9 @@ class TestTrialConversionCheckout:
 
 
 class TestSubscriptionUpdated:
+    """Subscription created and updated events, including a cancellation scheduled for the
+    end of the period.
+    """
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
     def test_cancel_at_period_end(self, mock_settings, mock_construct,
@@ -743,6 +768,7 @@ class TestSubscriptionUpdated:
 
 
 class TestDisputeHandler:
+    """A card dispute is matched to its lab through the charge's customer."""
     @patch("app.routers.stripe_webhook.get_stripe_client")
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
@@ -777,6 +803,7 @@ class TestDisputeHandler:
 
 
 class TestCustomerUpdated:
+    """A billing email changed in Stripe is copied onto the lab."""
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
     def test_syncs_billing_email(self, mock_settings, mock_construct,
@@ -805,6 +832,7 @@ class TestCustomerUpdated:
 
 
 class TestSubscriptionDeletedResetsCancel:
+    """Once a subscription is deleted, the lab no longer shows a pending end-of-period cancellation."""
     @patch("app.routers.stripe_webhook.stripe.Webhook.construct_event")
     @patch("app.routers.stripe_webhook.settings")
     def test_resets_cancel_at_period_end(self, mock_settings, mock_construct,
@@ -838,6 +866,7 @@ class TestSubscriptionDeletedResetsCancel:
 
 
 class TestCheckoutGuards:
+    """A lab that is already paying, or past due, can't start a second checkout."""
     @patch("app.routers.labs.app_settings")
     def test_active_lab_cannot_checkout(self, mock_settings, client, auth_headers, lab, db):
         mock_settings.STRIPE_SECRET_KEY = "sk_test"
@@ -864,6 +893,7 @@ class TestCheckoutGuards:
 
 
 class TestApplyStatusCancelAtPeriodEnd:
+    """The lab's pending-cancellation flag follows Stripe's cancel_at_period_end."""
     def test_sets_cancel_at_period_end(self, db, lab, admin_user):
         lab.billing_status = "active"
         lab.is_active = True
@@ -896,6 +926,9 @@ class TestApplyStatusCancelAtPeriodEnd:
 
 
 class TestValidateRedirectUrl:
+    """Checkout and portal return addresses must be on LabAid's own site, so they can't send
+    people elsewhere.
+    """
     def test_valid_origin_accepted(self):
         import app.services.stripe_service as svc
         original = svc._ALLOWED_ORIGINS
@@ -921,6 +954,7 @@ class TestReconcileSubscriptions:
     """The hourly cron calls /api/internal/reconcile-subscriptions."""
 
     def _run(self, client, client_mock):
+        """Call the hourly reconcile job as the cron would, with Stripe mocked."""
         from app.core.config import settings
         with patch.object(settings, "INTERNAL_CRON_SECRET", "cron-secret"), \
                 patch.object(settings, "STRIPE_SECRET_KEY", "sk_test"), \
@@ -929,6 +963,7 @@ class TestReconcileSubscriptions:
                                headers={"Authorization": "Bearer cron-secret"})
 
     def _stripe(self, status="active", invoice_status="open"):
+        """A Stripe client mock reporting the given subscription and latest invoice status."""
         stripe_client = MagicMock()
         stripe_client.subscriptions.retrieve.return_value = MagicMock(
             id="sub_r", status=status, latest_invoice="in_r", trial_end=None, cancel_at_period_end=False,
@@ -937,6 +972,7 @@ class TestReconcileSubscriptions:
         return stripe_client
 
     def _lab(self, db, lab, billing_status):
+        """Point the lab at the mocked subscription with a (possibly stale) billing status."""
         lab.stripe_subscription_id = "sub_r"
         lab.billing_status = billing_status
         db.commit()
@@ -975,6 +1011,7 @@ class TestInvoiceSent:
 
     @staticmethod
     def _post(client, mock_construct, subscription_id):
+        """Send an invoice.sent event for the given subscription to the webhook."""
         event = _make_event("invoice.sent", {
             "customer": "cus_sent",
             "status": "open",
@@ -989,6 +1026,7 @@ class TestInvoiceSent:
 
     @staticmethod
     def _lab(db, lab, billing_status, is_active=True):
+        """Give the lab a Stripe customer, a current subscription and a billing status."""
         lab.stripe_customer_id = "cus_sent"
         lab.stripe_subscription_id = "sub_current"
         lab.billing_status = billing_status
@@ -1049,6 +1087,9 @@ class TestUpgradePlan:
 
     @staticmethod
     def _client(collection_method):
+        """A Stripe client mock whose subscription is on the Standard price and paid by the
+        given method (card or invoice).
+        """
         sub = MagicMock(collection_method=collection_method)
         sub.__getitem__.side_effect = lambda key: {
             "items": {"data": [{"id": "si_1", "price": {"id": "price_std"}}]},
@@ -1059,6 +1100,7 @@ class TestUpgradePlan:
 
     @staticmethod
     def _lab(db, lab):
+        """Make the lab an active Standard subscriber."""
         lab.stripe_customer_id = "cus_up"
         lab.stripe_subscription_id = "sub_up"
         lab.billing_status = "active"
@@ -1126,6 +1168,7 @@ def _sub_on_price(price_id):
 
 
 def _user_headers(db, lab, role, email):
+    """Add a user with the given role to the lab and return their auth headers."""
     user = User(
         id=uuid.uuid4(), lab_id=lab.id, email=email, hashed_password=hash_password("pw"),
         full_name=email, role=role, is_active=True, must_change_password=False,
@@ -1141,6 +1184,7 @@ class TestMonthlyBilling:
 
     @staticmethod
     def _prices(mock_settings):
+        """Set distinct yearly, monthly and Enterprise price ids so tests can tell which one was used."""
         mock_settings.STRIPE_PRICE_ID = "price_year"
         mock_settings.STRIPE_MONTHLY_PRICE_ID = "price_month"
         mock_settings.STRIPE_ENTERPRISE_PRICE_ID = "price_ent"
@@ -1251,6 +1295,7 @@ class TestSwitchToAnnual:
 
     @staticmethod
     def _setup(mock_settings, mock_get_client, db, lab, price="price_month"):
+        """Mock a lab subscribed on the given price and return the Stripe client mock."""
         mock_settings.STRIPE_PRICE_ID = "price_year"
         mock_settings.STRIPE_MONTHLY_PRICE_ID = "price_month"
         client = MagicMock()
@@ -1361,6 +1406,9 @@ class TestInvoiceCreated:
 
     @staticmethod
     def _post(client, mock_construct, **invoice):
+        """Send an invoice.created event for a draft renewal invoice to the webhook, with
+        any field overridden.
+        """
         event = _make_event("invoice.created", {
             "id": "in_renewal",
             "customer": "cus_created",
@@ -1378,6 +1426,9 @@ class TestInvoiceCreated:
 
     @pytest.fixture
     def stripe_client(self, db, lab):
+        """The lab's Stripe client, mocked, with a mailing address set so invoices get the
+        pay-by-check footer.
+        """
         lab.stripe_customer_id = "cus_created"
         lab.stripe_subscription_id = "sub_current"
         db.commit()

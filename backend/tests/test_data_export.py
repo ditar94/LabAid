@@ -35,6 +35,7 @@ from app.models.models import (
 
 
 def _headers(user, lab_id=None, impersonating=False):
+    """Bearer headers for a user, optionally as the super admin supporting (impersonating) another lab."""
     claims = {"sub": str(user.id), "lab_id": str(lab_id or user.lab_id), "role": user.role.value}
     if impersonating:
         claims["impersonating"] = True
@@ -42,6 +43,7 @@ def _headers(user, lab_id=None, impersonating=False):
 
 
 def _user(db, lab, role, email, name):
+    """Add a user with a pending invite token, so the export can be checked to leave secrets out."""
     user = User(
         id=uuid.uuid4(), lab_id=lab.id, email=email, hashed_password=hash_password("password123"),
         full_name=name, role=role, is_active=True, must_change_password=False,
@@ -106,11 +108,13 @@ def _seed_lab(db, tmp_path, lab, user, tag):
 
 @pytest.fixture()
 def seeded(db, tmp_path, lab, admin_user):
+    """The test lab filled with one of every record and document the export covers."""
     return _seed_lab(db, tmp_path, lab, admin_user, "OWN")
 
 
 @pytest.fixture()
 def other_lab(db, tmp_path):
+    """A second lab filled the same way, whose data must never appear in this lab's export."""
     lab = Lab(id=uuid.uuid4(), name="Other Lab", is_active=True, settings={})
     db.add(lab)
     db.commit()
@@ -120,6 +124,7 @@ def other_lab(db, tmp_path):
 
 
 def _download(client, headers):
+    """Download the lab's data export and open it as a zip file."""
     res = client.get("/api/labs/data-export", headers=headers)
     assert res.status_code == 200, res.text
     assert res.headers["content-type"] == "application/zip"
@@ -127,6 +132,7 @@ def _download(client, headers):
 
 
 def _rows(zf, name):
+    """Read one CSV from the export as rows of named columns."""
     return list(csv.DictReader(io.StringIO(zf.read(name).decode("utf-8-sig"))))
 
 
