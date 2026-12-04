@@ -69,6 +69,7 @@ _MANAGER_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
 
 
 def _lab_name(db: Session, lab_id: UUID) -> str:
+    """The lab's name for report headers; "Lab" if it can't be found."""
     lab = db.query(Lab).filter(Lab.id == lab_id).first()
     return lab.name if lab else "Lab"
 
@@ -90,6 +91,9 @@ def _lot_number(db: Session, lab_id: UUID, lot_id: UUID | None) -> str | None:
 
 
 def _slug(text: str, max_len: int = 40) -> str:
+    """Make text safe for a download filename: spaces and punctuation become dashes, cut to
+    a length browsers handle.
+    """
     return re.sub(r"[^A-Za-z0-9_-]", "-", text.replace(" ", "-"))[:max_len]
 
 
@@ -154,6 +158,7 @@ def _report_filename(
 
 
 def _file_response(content: bytes, media_type: str, filename: str):
+    """Return bytes as a file download with the given name."""
     return Response(
         content=content,
         media_type=media_type,
@@ -165,6 +170,9 @@ def _csv_with_metadata(
     csv_bytes: bytes, report_title: str, lab_name: str,
     pulled_by: str, tz: str | None = None,
 ) -> bytes:
+    """Put the lab / pulled by / generated rows on top of a CSV, matching the PDF header, so
+    a spreadsheet on its own still shows its origin.
+    """
     return prepend_report_header(csv_bytes, report_title, lab_name, pulled_by, _format_local_time(tz))
 
 
@@ -177,6 +185,9 @@ def lot_activity_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Earliest and latest dates with data for the lot activity report, so the date picker
+    opens on a range that has rows.
+    """
     mn, mx = get_lot_activity_range(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     return {
         "min": mn.isoformat() if mn else None,
@@ -193,6 +204,9 @@ def lot_activity_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the lot activity report (receipt, QC and first/last opened for each
+    lot), plus the total row count, for the on-screen preview before downloading.
+    """
     data = get_lot_activity_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -210,6 +224,9 @@ def lot_activity_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the lot activity report (receipt, QC and first/last opened for each lot) as
+    CSV, headed with the lab, who pulled it and when.
+    """
     data = get_lot_activity_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -234,6 +251,9 @@ def lot_activity_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the lot activity report (receipt, QC and first/last opened for each lot) as
+    a PDF with the standard report header and "do not alter" footer.
+    """
     data = get_lot_activity_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -256,6 +276,9 @@ def usage_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Earliest and latest dates with data for the usage by lot report, so the date picker
+    opens on a range that has rows.
+    """
     mn, mx = get_usage_range(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     return {
         "min": mn.isoformat() if mn else None,
@@ -272,6 +295,9 @@ def usage_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the usage by lot report (vials received and used, average per week),
+    plus the total row count, for the on-screen preview before downloading.
+    """
     data = get_usage_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -289,6 +315,9 @@ def usage_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the usage by lot report (vials received and used, average per week) as CSV,
+    headed with the lab, who pulled it and when.
+    """
     data = get_usage_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -313,6 +342,9 @@ def usage_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the usage by lot report (vials received and used, average per week) as a PDF
+    with the standard report header and "do not alter" footer.
+    """
     data = get_usage_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -335,6 +367,9 @@ def usage_trend_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Earliest and latest dates with data for the usage by month report, so the date picker
+    opens on a range that has rows.
+    """
     mn, mx = get_usage_range(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     return {
         "min": mn.isoformat() if mn else None,
@@ -350,6 +385,9 @@ def usage_trend_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 200 months of the usage by month report, plus the total row count, for the
+    on-screen preview before downloading.
+    """
     data = get_usage_trend_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         date_from=date_from, date_to=date_to,
@@ -366,6 +404,7 @@ def usage_trend_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the usage by month report as CSV, headed with the lab, who pulled it and when."""
     data = get_usage_trend_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         date_from=date_from, date_to=date_to,
@@ -388,6 +427,9 @@ def usage_trend_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the usage by month report as a PDF with the standard report header and "do
+    not alter" footer.
+    """
     data = get_usage_trend_data(
         db, lab_id=current_user.lab_id, antibody_id=antibody_id,
         date_from=date_from, date_to=date_to,
@@ -408,6 +450,9 @@ def admin_activity_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Earliest and latest dates with data for the admin activity report, so the date picker
+    opens on a range that has rows.
+    """
     mn, mx = get_admin_activity_range(db, lab_id=current_user.lab_id)
     return {
         "min": mn.isoformat() if mn else None,
@@ -422,6 +467,10 @@ def admin_activity_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """First 50 rows of the admin activity report (user, role and settings changes); lab
+    admins only, since it shows who changed access, plus the total row count, for the
+    on-screen preview before downloading.
+    """
     data = get_admin_activity_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
     )
@@ -436,6 +485,10 @@ def admin_activity_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Download the admin activity report (user, role and settings changes); lab admins
+    only, since it shows who changed access as CSV, headed with the lab, who pulled it and
+    when.
+    """
     data = get_admin_activity_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
     )
@@ -455,6 +508,10 @@ def admin_activity_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Download the admin activity report (user, role and settings changes); lab admins
+    only, since it shows who changed access as a PDF with the standard report header and "do
+    not alter" footer.
+    """
     data = get_admin_activity_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
     )
@@ -474,6 +531,9 @@ def cocktail_lots_range(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Earliest and latest dates with data for the cocktail lot report, so the date picker
+    opens on a range that has rows.
+    """
     mn, mx = get_cocktail_lot_range(db, lab_id=current_user.lab_id, recipe_id=recipe_id)
     return {
         "min": mn.isoformat() if mn else None,
@@ -490,6 +550,9 @@ def cocktail_lots_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the cocktail lot report (each prepared batch, its QC and component
+    lots), plus the total row count, for the on-screen preview before downloading.
+    """
     data = get_cocktail_lot_data(
         db, lab_id=current_user.lab_id, recipe_id=recipe_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -507,6 +570,9 @@ def cocktail_lots_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the cocktail lot report (each prepared batch, its QC and component lots) as
+    CSV, headed with the lab, who pulled it and when.
+    """
     data = get_cocktail_lot_data(
         db, lab_id=current_user.lab_id, recipe_id=recipe_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -529,6 +595,9 @@ def cocktail_lots_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the cocktail lot report (each prepared batch, its QC and component lots) as
+    a PDF with the standard report header and "do not alter" footer.
+    """
     data = get_cocktail_lot_data(
         db, lab_id=current_user.lab_id, recipe_id=recipe_id,
         lot_id=lot_id, date_from=date_from, date_to=date_to,
@@ -552,6 +621,9 @@ def audit_trail_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the audit trail report (every recorded change), plus the total row
+    count, for the on-screen preview before downloading.
+    """
     data = get_audit_trail_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
         entity_type=entity_type, action=action,
@@ -569,6 +641,9 @@ def audit_trail_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the audit trail report (every recorded change) as CSV, headed with the lab,
+    who pulled it and when.
+    """
     data = get_audit_trail_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
         entity_type=entity_type, action=action,
@@ -591,6 +666,9 @@ def audit_trail_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the audit trail report (every recorded change) as a PDF with the standard
+    report header and "do not alter" footer.
+    """
     data = get_audit_trail_data(
         db, lab_id=current_user.lab_id, date_from=date_from, date_to=date_to,
         entity_type=entity_type, action=action,
@@ -607,6 +685,9 @@ def audit_trail_pdf(
 
 
 def _on_hand_filename(antibody_name: str, ext: str) -> str:
+    """Download name for the on-hand report, dated today because it is a snapshot of current
+    stock rather than a date range.
+    """
     ab_part = _slug(antibody_name) if antibody_name else "AllAntibodies"
     return f"OnHandInventory_{ab_part}_{date.today().isoformat()}.{ext}"
 
@@ -617,6 +698,9 @@ def on_hand_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the on-hand reagents report (what is in stock now, by lot), plus the
+    total row count, for the on-screen preview before downloading.
+    """
     data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     return {"rows": data[:PREVIEW_LIMIT], "total": len(data)}
 
@@ -628,6 +712,9 @@ def on_hand_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the on-hand reagents report (what is in stock now, by lot) as CSV, headed
+    with the lab, who pulled it and when.
+    """
     data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     csv_bytes = render_on_hand_csv(data, include_antibody=not antibody_id)
     csv_bytes = _csv_with_metadata(csv_bytes, "On-Hand Reagents", _lab_name(db, current_user.lab_id), current_user.full_name, tz)
@@ -641,6 +728,9 @@ def on_hand_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the on-hand reagents report (what is in stock now, by lot) as a PDF with the
+    standard report header and "do not alter" footer.
+    """
     data = get_on_hand_data(db, lab_id=current_user.lab_id, antibody_id=antibody_id)
     lab_name = _lab_name(db, current_user.lab_id)
     return _file_response(
@@ -653,12 +743,14 @@ def on_hand_pdf(
 
 
 def _orders_data(db: Session, user: User, date_from, date_to, antibody_id, vendor, status) -> list[dict]:
+    """Rows for the orders report with the user's own lab and the page's filters."""
     return orders_report(
         db, user.lab_id, date_from=date_from, date_to=date_to, antibody_id=antibody_id, vendor=vendor, status=status,
     )
 
 
 def _orders_filename(db: Session, user: User, antibody_id, date_from, date_to, ext: str) -> str:
+    """Download name for the orders report, naming the antibody and date range when filtered."""
     return _report_filename("Orders", _antibody_display(db, user.lab_id, antibody_id), ext, date_from, date_to)
 
 
@@ -672,6 +764,9 @@ def orders_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """First 50 rows of the orders report (what was requested, ordered and received, with
+    prices), plus the total row count, for the on-screen preview before downloading.
+    """
     data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
     return {"rows": data[:PREVIEW_LIMIT], "total": len(data)}
 
@@ -687,6 +782,9 @@ def orders_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the orders report (what was requested, ordered and received, with prices) as
+    CSV, headed with the lab, who pulled it and when.
+    """
     data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
     csv_bytes = _csv_with_metadata(
         render_orders_report_csv(data), "Orders", _lab_name(db, current_user.lab_id), current_user.full_name, tz,
@@ -705,6 +803,9 @@ def orders_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the orders report (what was requested, ordered and received, with prices) as
+    a PDF with the standard report header and "do not alter" footer.
+    """
     data = _orders_data(db, current_user, date_from, date_to, antibody_id, vendor, status)
     pdf = render_orders_report_pdf(data, _lab_name(db, current_user.lab_id), pulled_by=current_user.full_name, tz=tz)
     return _file_response(pdf, "application/pdf", _orders_filename(db, current_user, antibody_id, date_from, date_to, "pdf"))
@@ -714,6 +815,7 @@ def orders_pdf(
 
 
 def _spend(db: Session, user: User, date_from, date_to, tz) -> tuple[dict, list[dict]]:
+    """The spend summary and its order lines for the user's own lab, in the lab's time zone."""
     lines = spend_lines(db, [user.lab_id], date_from=date_from, date_to=date_to, tz=tz)
     return spend_summary(lines), lines
 
@@ -732,6 +834,9 @@ def spend_preview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
+    """The spend report's totals (overall, by month, vendor and category) and its first 50
+    order lines, for the on-screen view. Supervisors and above, since it shows prices.
+    """
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     return {"summary": summary, "rows": lines[:PREVIEW_LIMIT], "total": len(lines)}
 
@@ -744,6 +849,10 @@ def spend_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
+    """Download the spend report (order spend by month, vendor and category); supervisors
+    and above, since it shows prices and budget totals as CSV, headed with the lab, who
+    pulled it and when.
+    """
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     csv_bytes = _csv_with_metadata(
         render_spend_report_csv(summary, lines), "Spend", _lab_name(db, current_user.lab_id), current_user.full_name, tz,
@@ -759,6 +868,10 @@ def spend_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_MANAGER_ROLES)),
 ):
+    """Download the spend report (order spend by month, vendor and category); supervisors
+    and above, since it shows prices and budget totals as a PDF with the standard report
+    header and "do not alter" footer.
+    """
     summary, lines = _spend(db, current_user, date_from, date_to, tz)
     period = _date_range_part(date_from, date_to)
     pdf = render_spend_report_pdf(
@@ -782,6 +895,9 @@ def lot_activity_export(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the lot activity report together with each lot's QC documents: a zip of the
+    report plus files, or (format=combined_pdf) one combined PDF for an inspector.
+    """
     from app.services.report_export_service import (
         build_combined_pdf, build_export_zip, fetch_qc_documents,
     )
@@ -830,6 +946,9 @@ def usage_export(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the usage by lot report together with the lots' QC documents, as a zip or
+    (format=combined_pdf) one combined PDF.
+    """
     from app.services.report_export_service import (
         build_combined_pdf, build_export_zip, fetch_qc_documents,
     )
@@ -877,6 +996,9 @@ def cocktail_lots_export(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_REPORT_ROLES)),
 ):
+    """Download the cocktail lot report together with each batch's QC documents, as a zip or
+    (format=combined_pdf) one combined PDF.
+    """
     from app.services.report_export_service import (
         build_combined_pdf, build_export_zip, fetch_cocktail_qc_documents,
     )

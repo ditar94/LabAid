@@ -1,3 +1,12 @@
+"""Cocktail endpoints: recipes for antibody mixes a lab prepares in-house, and the batches
+(cocktail lots) made from them.
+
+A recipe lists its component reagents and volumes and a shelf life. A batch records which
+reagent lot went into each component, gets its own QC sign-off, can be renewed for another
+shelf life up to the recipe's limit, and can be stored in a grid like a vial. Techs prepare,
+store and use up batches; supervisors and admins manage recipes, QC, renewals and archiving.
+"""
+
 from datetime import date, datetime, timezone
 from uuid import UUID
 
@@ -50,12 +59,18 @@ _ADMIN_ROLES = (UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
 
 
 def _resolve_lab_id(current_user: User, lab_id: UUID | None = None) -> UUID:
+    """The lab to act on: the super admin may name one in the query, everyone else always
+    gets their own lab.
+    """
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         return lab_id
     return current_user.lab_id
 
 
 def _enrich_recipe_out(recipe: CocktailRecipe, ab_map: dict) -> CocktailRecipeOut:
+    """API form of a recipe, with each component's reagent name and fluorochrome filled in
+    from the preloaded antibodies.
+    """
     components = []
     for c in recipe.components:
         ab = ab_map.get(c.antibody_id) if c.antibody_id else None
@@ -88,6 +103,9 @@ def _enrich_lot_details(
     lot_map: dict,
     user_map: dict,
 ) -> CocktailLotWithDetails:
+    """API form of a batch with its recipe name, each component's source lot and reagent,
+    and the names of who prepared and approved it, from maps loaded once for the whole list.
+    """
     recipe = recipe_map.get(lot.recipe_id)
     sources = []
     for s in (lot.source_lots or []):
@@ -162,6 +180,9 @@ def list_recipes(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's active recipes (archived ones on request), optionally with each recipe's
+    batches for the Cocktails page.
+    """
     target_lab_id = _resolve_lab_id(current_user, lab_id)
 
     q = db.query(CocktailRecipe).filter(CocktailRecipe.lab_id == target_lab_id)
@@ -241,6 +262,9 @@ def create_recipe(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Create a recipe. Needs a shelf life of at least a day and at least one component;
+    each component is a reagent from this lab or a free-text item such as a buffer.
+    """
     target_lab_id = _resolve_lab_id(current_user, lab_id)
 
     if body.shelf_life_days < 1:
@@ -324,6 +348,9 @@ def update_recipe(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Edit a recipe's name, shelf life, renewal limit or components. Batches already made
+    keep the source lots they were made from.
+    """
     target_lab_id = _resolve_lab_id(current_user)
 
     recipe = db.query(CocktailRecipe).filter(
@@ -441,6 +468,7 @@ def get_recipe(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One recipe with its components."""
     target_lab_id = _resolve_lab_id(current_user)
 
     recipe = db.query(CocktailRecipe).filter(
@@ -469,6 +497,7 @@ def list_lots(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's batches with full details, optionally for one recipe; archived ones only on request."""
     target_lab_id = _resolve_lab_id(current_user, lab_id)
 
     q = db.query(CocktailLot).filter(CocktailLot.lab_id == target_lab_id)
@@ -535,6 +564,9 @@ def prepare_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITE_ROLES)),
 ):
+    """Record a new batch made from a recipe, with the reagent lot used for each component.
+    Expiry is the shelf life from preparation, capped at the earliest-expiring source lot.
+    """
     target_lab_id = _resolve_lab_id(current_user, lab_id)
 
     recipe = db.query(CocktailRecipe).filter(
@@ -605,6 +637,7 @@ def get_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """One batch with its sources, QC and storage details."""
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -648,6 +681,12 @@ def update_qc_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Approve or fail a batch's QC.
+
+    An expired batch can't be approved (renew it first). When the lab requires QC documents,
+    approval needs a QC document uploaded for the current shelf-life period, since each
+    renewal is QC'd on its own.
+    """
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -717,6 +756,9 @@ def renew_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Extend a batch by another shelf life, which resets its QC to pending. Not allowed
+    once the batch is used up.
+    """
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -741,6 +783,7 @@ def deplete_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITE_ROLES)),
 ):
+    """Mark a batch as used up, which also frees its storage spot."""
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -763,6 +806,9 @@ def archive_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_ADMIN_ROLES)),
 ):
+    """Archive a batch with an optional reason, or restore it; archived batches leave the
+    active list but keep their history.
+    """
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -806,6 +852,7 @@ def store_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITE_ROLES)),
 ):
+    """Put a batch in a storage grid cell so it can be found like a vial."""
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(
@@ -827,6 +874,7 @@ def unstore_lot(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(*_WRITE_ROLES)),
 ):
+    """Take a batch out of its storage cell."""
     target_lab_id = _resolve_lab_id(current_user)
 
     lot = db.query(CocktailLot).filter(

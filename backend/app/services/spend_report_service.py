@@ -43,6 +43,9 @@ SENT_MONTH_KEY = "spend_report_sent_month"
 
 
 def _zone(tz: str | None) -> ZoneInfo | timezone:
+    """The lab's time zone, or UTC when it has none or an unknown one, so a month boundary
+    falls at the lab's own midnight.
+    """
     if tz:
         try:
             return ZoneInfo(tz)
@@ -52,12 +55,16 @@ def _zone(tz: str | None) -> ZoneInfo | timezone:
 
 
 def _local_date(moment: datetime, zone) -> date:
+    """The calendar day a moment falls on in the lab's time zone."""
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)  # SQLite drops the timezone
     return moment.astimezone(zone).date()
 
 
 def _money(value: Decimal | None) -> str:
+    """Format an amount with two decimals as the reports show it; no price stays blank
+    instead of reading as $0.00.
+    """
     return "" if value is None else f"{value:.2f}"
 
 
@@ -156,6 +163,7 @@ def _group(lines: list[dict], key) -> list[dict]:
 
 
 def _as_rows(groups: list[dict]) -> list[dict]:
+    """Format each group's total for the API, after sorting has used the exact Decimal."""
     return [{**g, "total": _money(g["total"])} for g in groups]
 
 
@@ -188,12 +196,16 @@ def month_label(month: str) -> str:
 
 
 def _previous_month(today: date) -> tuple[date, date]:
+    """First day of last month and first day of this month: the range the monthly email
+    reports, start inclusive and end exclusive.
+    """
     first_this = today.replace(day=1)
     first_last = (first_this - timedelta(days=1)).replace(day=1)
     return first_last, first_this
 
 
 def _dollars(amount: str) -> str:
+    """Show an amount with a dollar sign and thousands separators in the email."""
     return f"${Decimal(amount):,.2f}"
 
 

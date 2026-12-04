@@ -1,3 +1,9 @@
+"""Each lab's fluorochrome list and the color each one shows in the storage grid.
+
+The list fills itself from the lab's reagents, so a fluorochrome typed on a reagent gets a
+color without anyone adding it here first.
+"""
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,10 +22,14 @@ _DEFAULT_COLOR = "#9ca3af"
 
 
 def _normalize_name(name: str) -> str:
+    """Compare fluorochrome names ignoring case and surrounding spaces, so "PE " and "pe" are one entry."""
     return name.strip().lower()
 
 
 def _ensure_fluorochromes_for_lab(db: Session, lab_id: UUID) -> None:
+    """Add a gray entry for every fluorochrome used by the lab's active reagents that isn't
+    on the list yet.
+    """
     antibody_names = [
         row[0]
         for row in (
@@ -67,6 +77,7 @@ def list_fluorochromes(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """The lab's active fluorochromes with colors, after adding any its reagents use but the list lacks."""
     q = db.query(Fluorochrome)
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         q = q.filter(Fluorochrome.lab_id == lab_id)
@@ -86,6 +97,7 @@ def create_fluorochrome(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Add a fluorochrome and its color; refused if the lab already has that name in any case. Supervisors and up."""
     target_lab_id = current_user.lab_id
     if current_user.role == UserRole.SUPER_ADMIN and lab_id:
         target_lab_id = lab_id
@@ -115,6 +127,9 @@ def update_fluorochrome(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
+    """Rename or recolor a fluorochrome; the new color shows on every vial of that
+    fluorochrome in the grid.
+    """
     q = db.query(Fluorochrome).filter(Fluorochrome.id == fluorochrome_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Fluorochrome.lab_id == current_user.lab_id)
@@ -149,6 +164,7 @@ def delete_fluorochrome(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)),
 ):
+    """Archive (deactivate) a fluorochrome. The row is kept, so its audit history still reads correctly."""
     q = db.query(Fluorochrome).filter(Fluorochrome.id == fluorochrome_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(Fluorochrome.lab_id == current_user.lab_id)

@@ -1,3 +1,13 @@
+"""Barcode scanning endpoints, the heart of the bench workflow.
+
+``/lookup`` finds what a scanned vendor barcode refers to in the lab (a reagent lot with its
+vials and where they are, or a cocktail batch) so the tech can open or store a vial.
+``/enrich`` handles a barcode the lab doesn't know yet: it reads GS1 DataMatrix and Sysmex
+codes and fills the new-lot form from the FDA's GUDID database or the shared vendor catalog.
+The BD and Sysmex barcode parsing it relies on is protected: change it only with the owner's
+OK.
+"""
+
 from datetime import date
 from uuid import UUID
 

@@ -1,3 +1,10 @@
+"""Where uploaded documents (QC certificates, order quotes and packing slips) are stored.
+
+Production uses Cloudflare R2 and local development uses MinIO, both through the S3 API.
+When no storage is configured, ``enabled`` is False and callers fall back to the local
+uploads folder.
+"""
+
 import io
 import logging
 from urllib.parse import quote, urlencode
@@ -53,6 +60,7 @@ class ObjectStorageService:
 
     @property
     def enabled(self) -> bool:
+        """Whether S3-compatible storage is configured; when False, files go to the local uploads folder."""
         return self._enabled
 
     def upload(
