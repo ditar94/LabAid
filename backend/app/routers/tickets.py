@@ -194,7 +194,7 @@ def update_ticket_status(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
-    """Change a ticket's status. Only the LabAid team can resolve or close; a lab user can reopen."""
+    """Change a ticket's status. Only the LabAid team can resolve or close; a lab admin or supervisor can reopen."""
     q = db.query(SupportTicket).filter(SupportTicket.id == ticket_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(SupportTicket.lab_id == current_user.lab_id)
