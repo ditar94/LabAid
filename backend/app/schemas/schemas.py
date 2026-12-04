@@ -1333,9 +1333,14 @@ class SupportCancel(BaseModel):
 
 
 class SupportCredit(BaseModel):
-    """Account credit in cents that Stripe takes off the lab's next invoices."""
+    """Account credit in cents that Stripe takes off the lab's next invoices.
+
+    ``request_id`` is made by the panel when the form opens, so a resent request
+    is credited once while a second, deliberate credit of the same amount isn't.
+    """
     amount_cents: int = Field(..., gt=0)
     note: str = Field(..., min_length=1, max_length=300)
+    request_id: UUID
 
 
 class SupportRefund(BaseModel):
@@ -1343,6 +1348,7 @@ class SupportRefund(BaseModel):
     charge_id: str = Field(..., pattern=r"^(ch|py)_[A-Za-z0-9]+$")
     amount_cents: int = Field(..., gt=0)
     note: str = Field(..., min_length=1, max_length=300)
+    request_id: UUID  # One per opened form; see SupportCredit.
 
 
 class SupportSubscription(BaseModel):

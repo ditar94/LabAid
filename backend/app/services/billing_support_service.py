@@ -24,6 +24,7 @@ How each action affects future renewals:
 
 import time
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -275,8 +276,13 @@ def cancel_subscription(db: Session, lab: Lab, actor: User, at_period_end: bool,
     _audit(db, lab, actor, "lab.subscription_cancelled_by_admin", before, f"Cancelled {when}: {note}")
 
 
-def add_credit(db: Session, lab: Lab, actor: User, amount_cents: int, note: str) -> None:
-    """Give account credit that Stripe takes off the lab's next invoices."""
+def add_credit(db: Session, lab: Lab, actor: User, amount_cents: int, note: str, request_id: UUID) -> None:
+    """Give account credit that Stripe takes off the lab's next invoices.
+
+    The idempotency key is the form's ``request_id``, not the amount: two
+    deliberate credits of the same amount must both reach Stripe, or the audit
+    log would record a credit Stripe never made.
+    """
     if not 0 < amount_cents <= MAX_CREDIT_CENTS:
         raise BillingSupportError("Enter a credit between $0.01 and $10,000.")
     customer_id = _require_customer(lab)
@@ -284,13 +290,19 @@ def add_credit(db: Session, lab: Lab, actor: User, amount_cents: int, note: str)
     get_stripe_client().customers.balance_transactions.create(
         customer_id,
         params={"amount": -amount_cents, "currency": "usd", "description": note},
-        options={"idempotency_key": _key(lab, "credit", amount_cents)},
+        options={"idempotency_key": f"support_credit_{lab.id}_{request_id}"},
     )
     _audit(db, lab, actor, "lab.credit_added", before, f"Account credit ${amount_cents / 100:,.2f}: {note}")
 
 
-def refund_payment(db: Session, lab: Lab, actor: User, charge_id: str, amount_cents: int, note: str) -> None:
-    """Refund all or part of a card or bank payment. Access and renewal dates don't change."""
+def refund_payment(
+    db: Session, lab: Lab, actor: User, charge_id: str, amount_cents: int, note: str, request_id: UUID,
+) -> None:
+    """Refund all or part of a card or bank payment. Access and renewal dates don't change.
+
+    Keyed by the form's ``request_id`` for the same reason as ``add_credit``:
+    two equal partial refunds of one charge are both real.
+    """
     customer_id = _require_customer(lab)
     client = get_stripe_client()
     charge = client.charges.retrieve(charge_id)
@@ -307,7 +319,7 @@ def refund_payment(db: Session, lab: Lab, actor: User, charge_id: str, amount_ce
             "charge": charge_id, "amount": amount_cents, "reason": "requested_by_customer",
             "metadata": {"note": note},
         },
-        options={"idempotency_key": _key(lab, "refund", charge_id, amount_cents)},
+        options={"idempotency_key": f"support_refund_{lab.id}_{request_id}"},
     )
     _audit(db, lab, actor, "lab.payment_refunded", before,
            f"Refunded ${amount_cents / 100:,.2f} of payment {charge_id}: {note}")
@@ -352,6 +364,10 @@ def restart_subscription(
     if paid:
         invoice_id = _field(sub, "latest_invoice")
         invoice_id = invoice_id if isinstance(invoice_id, str) else _field(invoice_id, "id")
+        if not invoice_id:
+            raise BillingSupportError(
+                "Stripe started the subscription but made no first invoice to mark paid. "
+                "Check the customer in Stripe before trying again.")
         client.invoices.update(invoice_id, params={"metadata": {
             "paid_out_of_band_method": paid_method,
             "paid_out_of_band_reference": paid_reference,

@@ -117,7 +117,8 @@ def credit(
 ):
     """Add account credit toward the lab's next invoices."""
     lab = _lab(db, lab_id)
-    return _run(db, lab, lambda: support.add_credit(db, lab, current_user, body.amount_cents, body.note.strip()))
+    return _run(db, lab, lambda: support.add_credit(
+        db, lab, current_user, body.amount_cents, body.note.strip(), body.request_id))
 
 
 @router.post("/refund", response_model=schemas.BillingSupportOverview)
@@ -128,4 +129,4 @@ def refund(
     """Refund all or part of a payment."""
     lab = _lab(db, lab_id)
     return _run(db, lab, lambda: support.refund_payment(
-        db, lab, current_user, body.charge_id, body.amount_cents, body.note.strip()))
+        db, lab, current_user, body.charge_id, body.amount_cents, body.note.strip(), body.request_id))

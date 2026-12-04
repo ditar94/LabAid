@@ -9538,6 +9538,13 @@ button.plan-option:disabled { opacity: 0.5; cursor: not-allowed; background: var
 .billing-panel-form .action-btns { margin-top: var(--space-md); }
 .billing-panel-form .plan-selector { margin: var(--space-sm) 0; }
 
+/* On phones each row is already its own card; without this the table's own
+   white box and the last card's margin show as a second frame around them. */
+@media (max-width: 768px) {
+  .billing-panel .mobile-cards table { background: none; box-shadow: none; }
+  .billing-panel .mobile-cards tbody tr:last-child { margin-bottom: 0; }
+}
+
 .billing-panel-footer {
   display: flex;
   justify-content: space-between;

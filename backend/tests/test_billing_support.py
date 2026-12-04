@@ -7,6 +7,7 @@ a lab that hasn't paid.
 """
 
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -446,7 +447,7 @@ class TestCreditAndRefund:
         _panel_lab(db, lab)
         stripe_client = _panel_stripe()
         res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
-                    {"amount_cents": 20000, "note": "Outage in March"})
+                    {"amount_cents": 20000, "note": "Outage in March", "request_id": str(uuid.uuid4())})
         assert res.status_code == 200, res.text
         args = stripe_client.customers.balance_transactions.create.call_args
         assert args.args[0] == "cus_lab"
@@ -458,7 +459,7 @@ class TestCreditAndRefund:
         _panel_lab(db, lab)
         stripe_client = _panel_stripe()
         res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
-                    {"amount_cents": 1_000_001, "note": "typo"})
+                    {"amount_cents": 1_000_001, "note": "typo", "request_id": str(uuid.uuid4())})
         assert res.status_code == 409
         stripe_client.customers.balance_transactions.create.assert_not_called()
 
@@ -471,7 +472,8 @@ class TestCreditAndRefund:
         stripe_client = _panel_stripe()
         stripe_client.charges.retrieve.return_value = self._charge(refunded=100000)
         res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
-                    {"charge_id": "ch_1", "amount_cents": 140000, "note": "Prorated refund"})
+                    {"charge_id": "ch_1", "amount_cents": 140000, "note": "Prorated refund",
+                     "request_id": str(uuid.uuid4())})
         assert res.status_code == 200, res.text
         assert stripe_client.refunds.create.call_args.kwargs["params"]["amount"] == 140000
         assert len(_audit(db, lab, "lab.payment_refunded")) == 1
@@ -483,7 +485,7 @@ class TestCreditAndRefund:
         stripe_client = _panel_stripe()
         stripe_client.charges.retrieve.return_value = self._charge(refunded=100000)
         res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
-                    {"charge_id": "ch_1", "amount_cents": 140001, "note": "x"})
+                    {"charge_id": "ch_1", "amount_cents": 140001, "note": "x", "request_id": str(uuid.uuid4())})
         assert res.status_code == 409
         stripe_client.refunds.create.assert_not_called()
 
@@ -492,10 +494,42 @@ class TestCreditAndRefund:
         stripe_client = _panel_stripe()
         stripe_client.charges.retrieve.return_value = self._charge(customer="cus_other")
         res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
-                    {"charge_id": "ch_1", "amount_cents": 100, "note": "x"})
+                    {"charge_id": "ch_1", "amount_cents": 100, "note": "x", "request_id": str(uuid.uuid4())})
         assert res.status_code == 409
         stripe_client.refunds.create.assert_not_called()
         assert not _audit(db, lab, "lab.payment_refunded")
+
+    def test_two_equal_credits_both_reach_stripe(self, client, db, lab, admin_user, super_token):
+        """A second, deliberate credit of the same amount must not be swallowed by Stripe's replay."""
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        first, second = str(uuid.uuid4()), str(uuid.uuid4())
+        for request_id in (first, second, second):
+            res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
+                        {"amount_cents": 10000, "note": "Goodwill", "request_id": request_id})
+            assert res.status_code == 200, res.text
+        keys = [c.kwargs["options"]["idempotency_key"] for c in stripe_client.customers.balance_transactions.create.call_args_list]
+        assert keys[0] != keys[1]
+        assert keys[1] == keys[2]  # a resent form is the same credit
+
+    def test_two_equal_partial_refunds_both_reach_stripe(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        stripe_client.charges.retrieve.return_value = self._charge()
+        for _ in range(2):
+            res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/refund", super_token,
+                        {"charge_id": "ch_1", "amount_cents": 5000, "note": "x", "request_id": str(uuid.uuid4())})
+            assert res.status_code == 200, res.text
+        keys = {c.kwargs["options"]["idempotency_key"] for c in stripe_client.refunds.create.call_args_list}
+        assert len(keys) == 2
+
+    def test_credit_without_request_id_refused(self, client, db, lab, admin_user, super_token):
+        _panel_lab(db, lab)
+        stripe_client = _panel_stripe()
+        res = _call(client, stripe_client, "POST", f"/api/labs/{lab.id}/billing-support/credit", super_token,
+                    {"amount_cents": 10000, "note": "x"})
+        assert res.status_code == 422
+        stripe_client.customers.balance_transactions.create.assert_not_called()
 
 
 class TestRestartBilling:
@@ -525,6 +559,19 @@ class TestRestartBilling:
         assert lab.billing_status == "active"
         assert lab.is_active is True
         assert "Check 77" in _audit(db, lab, "lab.admin_subscribed")[0].note
+
+    def test_paid_restart_without_first_invoice_refused(self, client, db, lab, admin_user, super_token):
+        """If Stripe returns no first invoice, say so instead of marking nothing paid."""
+        _panel_lab(db, lab, "cancelled")
+        sub = _stripe_sub()
+        sub["latest_invoice"] = None
+        stripe_client = _panel_stripe(sub)
+        res, _ = self._restart(client, db, lab, super_token, stripe_client,
+                               {"plan_tier": "standard", "paid_method": "check", "paid_reference": "Check 77"})
+        assert res.status_code == 409
+        stripe_client.invoices.update.assert_not_called()
+        stripe_client.invoices.pay.assert_not_called()
+        assert not _audit(db, lab, "lab.admin_subscribed")
 
     def test_unpaid_restart_emails_invoice(self, client, db, lab, admin_user, super_token):
         _panel_lab(db, lab, "cancelled")

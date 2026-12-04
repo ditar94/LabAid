@@ -68,6 +68,9 @@ export default function LabBillingPanel({ lab, onClose }: { lab: Lab; onClose: (
   const [atPeriodEnd, setAtPeriodEnd] = useState(true);
   const [tier, setTier] = useState<"standard" | "enterprise">("standard");
   const [alreadyPaid, setAlreadyPaid] = useState(false);
+  // Made once per opened form: the server keys Stripe's idempotency on it, so
+  // a resent credit or refund happens once but a second deliberate one is new.
+  const [requestId, setRequestId] = useState("");
 
   const open = (next: Action, id: string | null = null, preset = "") => {
     setAction(next);
@@ -80,6 +83,7 @@ export default function LabBillingPanel({ lab, onClose }: { lab: Lab; onClose: (
     setMethod("check");
     setAtPeriodEnd(true);
     setAlreadyPaid(false);
+    setRequestId(crypto.randomUUID());
   };
 
   const run = async (request: () => Promise<{ data: unknown }>, done: string) => {
@@ -117,9 +121,9 @@ export default function LabBillingPanel({ lab, onClose }: { lab: Lab; onClose: (
         return run(() => api.post(`${base}/cancel`, { at_period_end: atPeriodEnd, note }),
           atPeriodEnd ? "Cancellation scheduled" : "Subscription cancelled");
       case "credit":
-        return run(() => api.post(`${base}/credit`, { amount_cents: toCents(amount), note }), "Credit added");
+        return run(() => api.post(`${base}/credit`, { amount_cents: toCents(amount), note, request_id: requestId }), "Credit added");
       case "refund":
-        return run(() => api.post(`${base}/refund`, { charge_id: target, amount_cents: toCents(amount), note }), "Refund issued");
+        return run(() => api.post(`${base}/refund`, { charge_id: target, amount_cents: toCents(amount), note, request_id: requestId }), "Refund issued");
       case "restart":
         return run(() => api.post(`/labs/${lab.id}/admin-subscribe`, {
           plan_tier: tier,
