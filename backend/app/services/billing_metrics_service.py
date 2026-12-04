@@ -32,6 +32,7 @@ from app.services.stripe_service import (
     _get_item_period,
     _resolve_plan_tier,
     _site_price_ids,
+    effective_status,
     get_stripe_client,
 )
 
@@ -97,19 +98,31 @@ def _price(sub: dict) -> dict:
 
 
 def _interval(sub: dict) -> str | None:
+    """The plan's billing interval (``month`` or ``year``), which decides how its price turns into MRR."""
     return (_price(sub).get("recurring") or {}).get("interval")
+
+
+def is_signup_trial(sub: dict) -> bool:
+    """True when the subscription began with a trial.
+
+    A trial added later is free days given to a paying lab to move its
+    renewal date, so it is neither a trial signup nor a gap in paying.
+    """
+    trial_start = sub.get("trial_start")
+    return bool(trial_start) and trial_start <= (sub.get("start_date") or sub.get("created") or 0)
 
 
 def paid_window(sub: dict) -> tuple[datetime, datetime | None] | None:
     """Return when the subscription started and stopped paying, or None if it never paid.
 
-    Paying starts when the trial ends (or at the start date without a trial)
+    Paying starts when a signup trial ends (or at the start date otherwise)
     and stops at ``ended_at``. A subscription that ended on or before its
     trial end was a trial that never converted.
     """
     if sub.get("status") in _NON_PAYING_STATUSES:
         return None
-    start = _ts(sub.get("trial_end")) or _ts(sub.get("start_date")) or _ts(sub.get("created"))
+    trial_end = _ts(sub.get("trial_end")) if is_signup_trial(sub) else None
+    start = trial_end or _ts(sub.get("start_date")) or _ts(sub.get("created"))
     end = _ts(sub.get("ended_at"))
     if start is None or (end is not None and end <= start):
         return None
@@ -247,12 +260,12 @@ def compute_metrics(subscriptions: list[dict], lab_names: dict[str, tuple[str, s
     trials_active = 0
     trials_ending_7d = 0
     for customer, subs in subs_by_customer.items():
-        trial_starts = [_ts(s.get("trial_start")) for s in subs if s.get("trial_start")]
-        if not trial_starts:
+        signup_trials = [s for s in subs if is_signup_trial(s)]
+        if not signup_trials:
             continue
-        first_trial = min(trial_starts)
+        first_trial = min(_ts(s["trial_start"]) for s in signup_trials)
         trial_ends = [
-            _ts(s["trial_end"]) for s in subs
+            _ts(s["trial_end"]) for s in signup_trials
             if s.get("status") == "trialing" and s.get("trial_end") and _ts(s["trial_end"]) > now
         ]
         in_trial = bool(trial_ends)
@@ -310,7 +323,7 @@ def compute_metrics(subscriptions: list[dict], lab_names: dict[str, tuple[str, s
                     "interval": _interval(sub),
                     "plan_tier": _resolve_plan_tier(_price(sub).get("id")),
                     "payment_method": "invoice" if sub.get("collection_method") == "send_invoice" else "card",
-                    "status": sub.get("status"),
+                    "status": effective_status(sub),
                     "will_cancel": will_cancel,
                 })
     renewals.sort(key=lambda r: r["renews_at"])

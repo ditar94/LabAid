@@ -1,6 +1,6 @@
 # Stripe on Render
 
-> Last updated: 2026-12-02
+> Last updated: 2026-12-04
 
 ## Current State
 
@@ -95,8 +95,27 @@ Verified end to end on December 2, 2026 with Stripe test clocks (real Stripe eve
 | Enterprise upgrade | Card is charged the prorated difference at once (refused if the card declines); invoice labs get the invoice by email | Yes |
 | Monthly renewal paid or failed | Same as a card renewal, every month | Yes |
 | Monthly lab switches to yearly | Card is charged the yearly price less the unused month at once (refused if the card declines); the period restarts | Yes |
+| Free days added to a paid subscription (renewal pushed later) | `active`; the period end moves to the new renewal date. Stripe reports these days as a trial, but only signup trials are set to cancel when they end, so LabAid reads a trial that ends by invoicing as paid time (`effective_status`) | Yes |
+| Super admin suspends the lab (Labs page) | Unchanged; `suspended_by_admin` keeps it read-only whatever Stripe says, and lifting it restores only what billing allows (a cancelled lab stays read-only) | No |
 
 Invoice labs pay on Stripe's hosted invoice page by card or ACH bank debit (set per subscription, so card Checkout is unchanged). Invoices only mention paying by check when `STRIPE_CHECK_ADDRESS` is set; the `invoice.created` handler copies the current footer onto each renewal draft, so setting the address later reaches the next renewal without touching existing subscriptions.
+
+### Billing support cases
+
+Super admins handle these from **Labs → Billing** on the lab's row (`components/LabBillingPanel.tsx`, `routers/billing_support.py`, `services/billing_support_service.py`). Every action changes Stripe, never `Lab.billing_status` directly, then reads the subscription back so the page updates before the webhook lands. Each is audited with the super admin's name. Verified in test mode on December 4, 2026, including a test clock run past the end of pushed free days.
+
+| Case | What it does in Stripe | Effect on access and renewals |
+|------|------------------------|-------------------------------|
+| Paid by check or wire | Marks the open invoice paid out of band, with the method and reference in its metadata | Lab turns `active` (also from `past_due`). Renewal date unchanged |
+| Move the renewal later | Sets `trial_end` to the new date with `proration_behavior: none` and `end_behavior: create_invoice` (Stripe won't take a new `billing_cycle_anchor` on a running subscription) | Lab stays `active` through the free days; on the new date the card is charged or an invoice is sent for the full price, and later renewals follow that date. Can't move a renewal earlier, and at most a year at a time |
+| Extend a trial | Moves `trial_end` of the signup trial (Labs page trial date, up to 90 days ahead) | Still a trial; it ends as usual if no plan is chosen. An expired trial is cancelled and needs a restart |
+| Undo a scheduled cancellation | `cancel_at_period_end: false` | Renewal date unchanged |
+| Cancel | At period end, or now | Now: read-only at once. Nothing is refunded automatically |
+| Restart a cancelled lab | New yearly invoice subscription (Stripe can't revive a cancelled one); either emails the invoice or records a check/wire against it without emailing | New renewal a year from today. Unpaid: `invoice_pending` with 30 days to pay. Paid: `active` |
+| Account credit | Negative customer balance transaction | Taken off the next invoices automatically |
+| Refund | Full or partial refund of a card or bank payment | Access and renewal unchanged; cancel separately if the lab is leaving |
+
+Refunds and credits made in the Stripe dashboard instead don't appear in LabAid's audit log, because no webhook for them is subscribed.
 
 To repeat the time-based checks, create the customer on a test clock (`test_clock=` on customer create) before the lab's trial subscription, then advance the clock. Test clocks can't be attached to an existing customer.
 

@@ -187,6 +187,7 @@ class DiscoverRequest(BaseModel):
 
 
 class DiscoverResponse(BaseModel):
+    """Which sign-in methods (password, SSO providers) the email's lab offers, for the two-step login."""
     providers: list[str]
 
 
@@ -198,10 +199,12 @@ class LabCreate(BaseModel):
 
 
 class Lab(BaseModel):
+    """A lab as the API returns it, including its billing state and admin suspension."""
     id: UUID
     name: str
     organization_id: UUID | None = None
     is_active: bool
+    suspended_by_admin: bool = False
     billing_status: str = "trial"
     billing_updated_at: datetime | None = None
     trial_ends_at: datetime | None = None
@@ -225,6 +228,11 @@ class Lab(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class LabSuspensionUpdate(BaseModel):
+    """Suspend a lab (true) or lift a super admin's suspension (false)."""
+    suspended: bool
 
 
 class BillingStatusUpdate(BaseModel):
@@ -1290,6 +1298,7 @@ class CustomerBillingInfo(BaseModel):
 
 
 class InvoiceSubscriptionRequest(BaseModel):
+    """A lab admin's request to pay by invoice: plan and the billing contact printed on the invoices."""
     billing_email: EmailStr | None = None
     plan_tier: str | None = None
     business_name: str | None = None
@@ -1303,26 +1312,108 @@ class InvoiceSubscriptionRequest(BaseModel):
 
 
 class InvoiceSubscriptionResponse(BaseModel):
+    """The new invoice subscription and a message for the lab admin about the emailed first invoice."""
     subscription_id: str
     message: str
 
 
 class SwitchPaymentMethodRequest(BaseModel):
+    """Move a card-billed lab to invoice billing from its next renewal, with the billing contact for invoices."""
     billing_email: EmailStr | None = None
 
 
 class AdminSubscribeRequest(BaseModel):
-    plan_tier: str = "standard"
+    """Restart billing for a cancelled lab: the plan, and the payment if the lab already paid by check or wire."""
+    plan_tier: Literal["standard", "enterprise"] = "standard"
+    # Set when the lab already paid by check or wire: the first invoice is
+    # recorded as paid instead of emailed.
+    paid_method: Literal["check", "wire", "other"] | None = None
+    paid_reference: str | None = Field(None, max_length=100)
 
 
-class SubscriptionDetails(BaseModel):
-    status: str
+class SupportMarkPaid(BaseModel):
+    """Record a check or wire against one of the lab's open Stripe invoices."""
+    invoice_id: str = Field(..., pattern=r"^in_[A-Za-z0-9]+$")
+    method: Literal["check", "wire", "other"]
+    reference: str = Field(..., min_length=1, max_length=100)
+
+
+class SupportMoveRenewal(BaseModel):
+    """The later date the lab's next renewal should move to."""
+    renews_at: datetime
+
+
+class SupportCancel(BaseModel):
+    """Cancel at the end of the paid period or now, with the reason kept in Stripe and the audit log."""
+    at_period_end: bool
+    note: str = Field(..., min_length=1, max_length=300)
+
+
+class SupportCredit(BaseModel):
+    """Account credit in cents that Stripe takes off the lab's next invoices.
+
+    ``request_id`` is made by the panel when the form opens, so a resent request
+    is credited once while a second, deliberate credit of the same amount isn't.
+    """
+    amount_cents: int = Field(..., gt=0)
+    note: str = Field(..., min_length=1, max_length=300)
+    request_id: UUID
+
+
+class SupportRefund(BaseModel):
+    """Refund all or part of one of the lab's card or bank payments, in cents."""
+    charge_id: str = Field(..., pattern=r"^(ch|py)_[A-Za-z0-9]+$")
+    amount_cents: int = Field(..., gt=0)
+    note: str = Field(..., min_length=1, max_length=300)
+    request_id: UUID  # One per opened form; see SupportCredit.
+
+
+class SupportSubscription(BaseModel):
+    """The lab's live Stripe subscription as the billing panel shows it; dates are Unix seconds."""
+    id: str
+    status: str | None = None
+    stripe_status: str | None = None
+    free_days: bool = False
+    collection_method: str | None = None
+    plan_tier: str
+    billing_interval: str
     current_period_start: int | None = None
     current_period_end: int | None = None
-    created: int | None = None
-    collection_method: str | None = None
+    trial_end: int | None = None
     cancel_at_period_end: bool = False
-    latest_invoice_status: str | None = None
+    dashboard_url: str
+
+
+class SupportInvoice(BaseModel):
+    """One of the lab's recent Stripe invoices; amounts in cents."""
+    id: str
+    number: str | None = None
+    status: str | None = None
+    created: int
+    due_date: int | None = None
+    total: int
+    amount_remaining: int
+    hosted_invoice_url: str | None = None
+    billing_reason: str | None = None
+
+
+class SupportPayment(BaseModel):
+    """One of the lab's recent card or bank payments (Stripe charges); amounts in cents."""
+    id: str
+    created: int
+    amount: int
+    amount_refunded: int
+    status: str
+    description: str | None = None
+
+
+class BillingSupportOverview(BaseModel):
+    """Everything the super admin billing panel shows for one lab, read live from Stripe."""
+    subscription: SupportSubscription | None = None
+    credit_cents: int
+    customer_dashboard_url: str
+    invoices: list[SupportInvoice]
+    payments: list[SupportPayment]
 
 
 # ── Demo Environment ──────────────────────────────────────────────────────

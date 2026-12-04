@@ -9532,17 +9532,40 @@ button.plan-option:disabled { opacity: 0.5; cursor: not-allowed; background: var
   padding: 0.4rem 0.5rem;
 }
 
-/* ── Subscription Details (Labs page) ──────────────────────────────────── */
+/* ── Billing panel (Labs page, super admin) ────────────────────────────── */
 
-.sub-details {
-  margin-top: 8px;
-  padding: 8px 10px;
-  background: var(--bg-secondary);
-  border-radius: var(--radius);
-  font-size: 0.85em;
+.modal-content.billing-panel { max-width: 720px; }
+.billing-panel h2 { margin-bottom: 0; }
+.billing-panel h3 { font-size: var(--text-base); margin: var(--space-lg) 0 var(--space-sm); }
+.billing-panel-lab { color: var(--text-muted); margin: 0 0 var(--space-md); text-align: center; overflow-wrap: anywhere; }
+
+.billing-panel-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-sm) var(--space-md);
+  margin: 0 0 var(--space-md);
+}
+.billing-panel-summary dt { font-size: var(--text-sm); color: var(--text-muted); }
+.billing-panel-summary dd { margin: 2px 0 0; font-weight: 500; }
+
+.billing-panel-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.billing-panel-choice { display: flex; flex-direction: column; gap: var(--space-xs); margin: var(--space-sm) 0; }
+.billing-panel-choice label { display: flex; gap: var(--space-xs); align-items: baseline; }
+.billing-panel-form .action-btns { margin-top: var(--space-md); }
+.billing-panel-form .plan-selector { margin: var(--space-sm) 0; }
+
+/* On phones each row is already its own card; without this the table's own
+   white box and the last card's margin show as a second frame around them. */
+@media (max-width: 768px) {
+  .billing-panel .mobile-cards table { background: none; box-shadow: none; }
+  .billing-panel .mobile-cards tbody tr:last-child { margin-bottom: 0; }
+}
+
+.billing-panel-footer {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: var(--space-lg);
 }
 
 /* ── Analytics Funnel ──────────────────────────────────────────────── */

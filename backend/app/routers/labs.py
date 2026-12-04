@@ -249,26 +249,17 @@ def rename_lab(
 @router.patch("/{lab_id}/suspend", response_model=schemas.Lab)
 def suspend_lab(
     lab_id: UUID,
+    body: schemas.LabSuspensionUpdate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Suspend a lab (read-only whatever its billing says), or lift the suspension."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
 
-    before = snapshot_lab(lab)
-    lab.is_active = not lab.is_active
-
-    log_audit(
-        db,
-        lab_id=lab.id,
-        user_id=current_user.id,
-        action="lab.suspended" if not lab.is_active else "lab.reactivated",
-        entity_type="lab",
-        entity_id=lab.id,
-        before_state=before,
-        after_state=snapshot_lab(lab),
-    )
+    lab_service.set_admin_suspension(db, lab, body.suspended, current_user)
+    suspension_cache.pop(str(lab.id), None)
 
     # Transition all lab documents to archive (suspend) or restore (reactivate)
     if object_storage.enabled:
@@ -325,8 +316,7 @@ def update_billing_status(
         if body.billing_status == BillingStatus.CANCELLED.value:
             lab.cancellation_reason = "admin_manual"
     elif body.billing_status in (BillingStatus.ACTIVE.value, BillingStatus.TRIAL.value):
-        if not lab.is_active:
-            lab.is_active = True
+        lab.is_active = not lab.suspended_by_admin
         lab.cancellation_reason = None
 
     log_audit(
@@ -346,6 +336,10 @@ def update_billing_status(
     return lab
 
 
+# Longest a super admin can stretch a Stripe trial, so a typo can't hand out a free year.
+MAX_TRIAL_DAYS = 90
+
+
 @router.patch("/{lab_id}/trial", response_model=schemas.Lab)
 def update_trial_ends_at(
     lab_id: UUID,
@@ -353,15 +347,26 @@ def update_trial_ends_at(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Set a lab's trial end. For a Stripe trial the date moves in Stripe too, within limits that keep it a running trial."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
 
-    if lab.stripe_subscription_id and body.trial_ends_at:
+    if lab.stripe_subscription_id:
+        # Stripe moves a trial's end only while the trial is running, and a
+        # trial end in the past would cancel the subscription at once.
+        if lab.billing_status != BillingStatus.TRIAL.value:
+            raise HTTPException(status_code=409, detail="Only a lab on its free trial can have the trial extended.")
+        new_end = body.trial_ends_at
+        if new_end and new_end.tzinfo is None:
+            new_end = new_end.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if not new_end or not now < new_end <= now + timedelta(days=MAX_TRIAL_DAYS):
+            raise HTTPException(status_code=400, detail=f"Choose a trial end within the next {MAX_TRIAL_DAYS} days.")
         from app.services.stripe_service import extend_trial
         from stripe._error import StripeError
         try:
-            extend_trial(db, lab, body.trial_ends_at)
+            extend_trial(db, lab, new_end)
         except StripeError:
             raise HTTPException(status_code=502, detail="Could not update Stripe trial end")
 
@@ -566,6 +571,7 @@ def create_stripe_customer(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Create the lab's Stripe customer ahead of billing, so a super admin can set it up in Stripe first."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Stripe is not configured")
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
@@ -662,7 +668,7 @@ def billing_invoice(
         lab.stripe_subscription_id = subscription_id
         lab.billing_status = BillingStatus.INVOICE_PENDING.value
         lab.billing_updated_at = datetime.now(timezone.utc)
-        lab.is_active = True
+        lab.is_active = not lab.suspended_by_admin
         lab.trial_ends_at = None
         lab.cancellation_reason = None
         if body.plan_tier:
@@ -866,6 +872,7 @@ def admin_upgrade_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Move a lab's subscription to the Enterprise plan on the super admin's say, prorated by Stripe."""
     if not app_settings.STRIPE_SECRET_KEY or not app_settings.STRIPE_ENTERPRISE_PRICE_ID:
         raise HTTPException(status_code=501, detail="Enterprise billing is not configured")
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
@@ -892,49 +899,27 @@ def admin_subscribe_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Restart billing for a cancelled lab on a new invoice subscription."""
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
-    if lab.billing_status != BillingStatus.CANCELLED.value:
-        raise HTTPException(status_code=409, detail="Lab is not cancelled")
 
-    from app.services.stripe_service import create_invoice_subscription, get_stripe_client, _resolve_price_id, _get_item_period
-    from app.core.cache import suspension_cache
+    from app.services.billing_support_service import restart_subscription
     from stripe._error import StripeError
     try:
-        price_id = _resolve_price_id(body.plan_tier)
-        before = snapshot_lab(lab)
-        lab.cancellation_reason = None
-        if lab.stripe_subscription_id:
-            lab.stripe_subscription_id = None
-            db.flush()
-        subscription_id = create_invoice_subscription(db, lab, price_id=price_id)
-        client = get_stripe_client()
-        sub = client.subscriptions.retrieve(subscription_id)
-        lab.stripe_subscription_id = subscription_id
-        lab.billing_status = BillingStatus.INVOICE_PENDING.value
-        lab.billing_updated_at = datetime.now(timezone.utc)
-        lab.is_active = True
-        lab.plan_tier = body.plan_tier
-        include_sso_with_enterprise(db, lab, current_user.id)
-        _, period_end = _get_item_period(sub)
-        if period_end:
-            lab.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)
-        log_audit(
-            db, lab_id=lab.id, user_id=current_user.id,
-            action="lab.admin_subscribed", entity_type="lab", entity_id=lab.id,
-            before_state=before, after_state=snapshot_lab(lab),
-            note=f"Admin created {body.plan_tier} invoice subscription for cancelled lab",
+        subscription_id = restart_subscription(
+            db, lab, current_user, body.plan_tier,
+            paid_method=body.paid_method, paid_reference=body.paid_reference,
         )
-        suspension_cache.pop(str(lab.id), None)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except StripeError as e:
         logger.error("Stripe error: %s", e)
         raise HTTPException(status_code=502, detail=str(getattr(e, "user_message", None) or "Payment service temporarily unavailable"))
     db.commit()
+    suspension_cache.pop(str(lab.id), None)
     tier_label = "Enterprise" if body.plan_tier == "enterprise" else "Standard"
     return {"status": "ok", "message": f"{tier_label} invoice subscription created for {lab.name}.", "subscription_id": subscription_id}
 
@@ -967,25 +952,6 @@ def clear_invoice_block(
     db.commit()
     db.refresh(lab)
     return lab
-
-
-@router.get("/{lab_id}/subscription", response_model=schemas.SubscriptionDetails | None)
-def get_lab_subscription(
-    lab_id: UUID,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
-):
-    if not app_settings.STRIPE_SECRET_KEY:
-        raise HTTPException(status_code=501, detail="Stripe is not configured")
-    lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
-    if not lab:
-        raise HTTPException(status_code=404, detail="Lab not found")
-
-    from app.services.stripe_service import get_subscription_details, sync_subscription_status
-    details = get_subscription_details(lab)
-    if details and sync_subscription_status(db, lab, details):
-        db.commit()
-    return details
 
 
 # ── Lab Deletion ─────────────────────────────────────────────────────────

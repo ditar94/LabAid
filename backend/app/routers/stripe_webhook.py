@@ -25,7 +25,7 @@ from app.services import lab_seat_service
 from app.services.audit import log_audit
 from app.services.sso_service import include_sso_with_enterprise
 from app.services.stripe_service import (
-    apply_subscription_status, get_stripe_client, invoice_footer,
+    apply_subscription_status, effective_status, get_stripe_client, invoice_footer,
     _get_item_period, _resolve_plan_tier, _get_subscription_item_and_price,
 )
 
@@ -152,6 +152,7 @@ def _lab_for_invoice(db: Session, invoice: dict) -> tuple[Lab, str] | None:
 
 
 def _handle_checkout_completed(db: Session, session: dict) -> None:
+    """Activate the lab Checkout was for, and cancel the trial subscription the new paid one replaces."""
     lab_id = session.get("client_reference_id")
     customer_id = session.get("customer")
     subscription_id = session.get("subscription")
@@ -187,7 +188,7 @@ def _handle_checkout_completed(db: Session, session: dict) -> None:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
-            status = sub.status or "active"
+            status = effective_status(sub) or "active"
             _, period_end = _get_item_period(sub)
         except Exception:
             logger.warning("Could not fetch subscription %s, defaulting to active", subscription_id)
@@ -196,6 +197,7 @@ def _handle_checkout_completed(db: Session, session: dict) -> None:
 
 
 def _handle_invoice_paid(db: Session, invoice: dict) -> None:
+    """A paid invoice (card, bank, or marked paid for a check) puts the lab on the subscription's current status."""
     match = _lab_for_invoice(db, invoice)
     if not match:
         return
@@ -206,7 +208,7 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
-            status = sub.status or "active"
+            status = effective_status(sub) or "active"
             _, period_end = _get_item_period(sub)
         except Exception:
             logger.warning("Could not fetch subscription %s in invoice.paid handler", subscription_id)
@@ -214,6 +216,7 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
 
 
 def _handle_invoice_payment_failed(db: Session, invoice: dict) -> None:
+    """A failed or overdue payment moves the lab to past due, keeping invoice labs pending until Stripe says otherwise."""
     match = _lab_for_invoice(db, invoice)
     if not match:
         return
@@ -223,7 +226,7 @@ def _handle_invoice_payment_failed(db: Session, invoice: dict) -> None:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
-            status = sub.status or "past_due"
+            status = effective_status(sub) or "past_due"
         except Exception:
             logger.warning("Could not fetch subscription %s in invoice.payment_failed handler", subscription_id)
     preserve_invoice_pending = (
@@ -250,7 +253,7 @@ def _handle_async_payment_failed(db: Session, session: dict) -> None:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
-            status = sub.status or "past_due"
+            status = effective_status(sub) or "past_due"
         except Exception:
             logger.warning("Could not fetch subscription %s in async_payment_failed handler", subscription_id)
     apply_subscription_status(db, lab, status, subscription_id=subscription_id)
@@ -267,7 +270,7 @@ def _handle_invoice_uncollectible(db: Session, invoice: dict) -> None:
         try:
             client = get_stripe_client()
             sub = client.subscriptions.retrieve(subscription_id)
-            status = sub.status or "canceled"
+            status = effective_status(sub) or "canceled"
         except Exception:
             logger.warning("Could not fetch subscription %s in invoice.marked_uncollectible handler", subscription_id)
     apply_subscription_status(db, lab, status, subscription_id=subscription_id, cancellation_reason="invoice_uncollectible")
@@ -349,7 +352,7 @@ def _handle_invoice_sent(db: Session, invoice: dict) -> None:
 def _fetch_current_subscription(subscription: dict) -> dict:
     """Fetch live subscription status from Stripe to avoid stale retried event data."""
     if not settings.STRIPE_SECRET_KEY:
-        return subscription
+        return {**subscription, "status": effective_status(subscription)}
     try:
         client = get_stripe_client()
         sub = client.subscriptions.retrieve(subscription["id"])
@@ -357,7 +360,7 @@ def _fetch_current_subscription(subscription: dict) -> dict:
         _, price_id = _get_subscription_item_and_price(sub)
         return {
             "id": sub.id,
-            "status": sub.status,
+            "status": effective_status(sub),
             "customer": sub.customer if isinstance(sub.customer, str) else sub.customer.id,
             "current_period_end": period_end,
             "trial_end": sub.trial_end,
@@ -369,7 +372,7 @@ def _fetch_current_subscription(subscription: dict) -> dict:
         }
     except Exception:
         logger.warning("Could not fetch subscription %s, using event data", subscription.get("id"))
-        return subscription
+        return {**subscription, "status": effective_status(subscription)}
 
 
 def _latest_invoice_paid(subscription_id: str | None) -> bool:

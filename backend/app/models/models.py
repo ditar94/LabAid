@@ -121,7 +121,10 @@ class Organization(Base):
 
 
 class Lab(Base):
-    """A customer lab (tenant). A sister site points billed_with_lab_id at the lab that pays for it."""
+    """A customer lab (tenant): its billing state from Stripe, settings and demo fields.
+
+    A sister site points billed_with_lab_id at the lab that pays for it.
+    """
     __tablename__ = "labs"
     __table_args__ = (
         Index('ix_labs_demo_available', 'is_demo', postgresql_where=text("is_demo = true AND demo_status = 'available'")),
@@ -136,6 +139,9 @@ class Lab(Base):
         UUID(as_uuid=True), ForeignKey("labs.id", ondelete="SET NULL"), nullable=True, index=True,
     )
     is_active = Column(Boolean, default=True, nullable=False)
+    # Set by a super admin. Keeps the lab read-only whatever its billing says,
+    # so Stripe updates can't undo the suspension.
+    suspended_by_admin = Column(Boolean, nullable=False, default=False, server_default="false")
     billing_status = Column(String(20), nullable=False, server_default="trial", default="trial")
     billing_updated_at = Column(DateTime(timezone=True), nullable=True)
     trial_ends_at = Column(DateTime(timezone=True), nullable=True)

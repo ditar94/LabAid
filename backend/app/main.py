@@ -20,7 +20,7 @@ from app.models.models import Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies
 
 from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, order_documents, orders, reports, scan, search, sso, storage, stripe_webhook, supplies, vials, labs, documents, fluorochromes, tickets
-from app.routers import organizations, stock_count
+from app.routers import billing_support, organizations, stock_count
 
 # ── Structured JSON logging ──────────────────────────────────────────────
 
@@ -338,6 +338,10 @@ class LabSuspensionMiddleware(BaseHTTPMiddleware):
                 billing_status = billing.billing_status if billing else None
                 trial_ends_at = billing.trial_ends_at if billing else None
                 stripe_subscription_id = billing.stripe_subscription_id if billing else None
+                if billing and (lab.suspended_by_admin or billing.suspended_by_admin):
+                    # The Stripe check below only covers a missed webhook; it
+                    # must never lift a super admin's suspension.
+                    stripe_subscription_id = None
             finally:
                 db.close()
             _suspension_cache[lab_id_str] = (is_active, billing_status, trial_ends_at, now, stripe_subscription_id)
@@ -400,6 +404,7 @@ app.include_router(auth_providers.router)
 app.include_router(auth_providers.discover_router)
 app.include_router(bootstrap.router)
 app.include_router(labs.router)
+app.include_router(billing_support.router)
 app.include_router(organizations.router)
 app.include_router(antibodies.router)
 app.include_router(lots.router)

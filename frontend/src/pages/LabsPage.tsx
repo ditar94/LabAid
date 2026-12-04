@@ -1,8 +1,7 @@
 /**
- * Super admin Labs page: every customer lab with its billing status, trial and subscription
- * details, and support actions (suspend, extend trial, upgrade, delete).
+ * Super admin Labs page: every customer lab grouped by billing status, with
+ * suspension, organization, SSO, support access, billing and deletion controls.
  */
-
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,52 +18,11 @@ import { useSharedData } from "../context/SharedDataContext";
 import { Modal } from "../components/Modal";
 import TableSkeleton from "../components/TableSkeleton";
 import { FilterChips } from "../components/ListTools";
-import { ENTERPRISE_YEARLY, STANDARD_YEARLY, perMonth, usd } from "../utils/pricing";
 
 const AuthProviderModal = lazy(() => import("../components/AuthProviderModal"));
+const LabBillingPanel = lazy(() => import("../components/LabBillingPanel"));
 
-interface SubDetailsData {
-  status: string;
-  current_period_start: number | null;
-  current_period_end: number | null;
-  created: number | null;
-  collection_method: string | null;
-  cancel_at_period_end: boolean;
-}
-
-/**
- * A lab's live Stripe subscription details. Reading them can correct the lab's billing status
- * on the server, so the lab list is refreshed afterwards.
- */
-function SubDetails({ labId }: { labId: string }) {
-  const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery<SubDetailsData | null>({
-    queryKey: ["lab-subscription", labId],
-    queryFn: async () => {
-      const r = await api.get(`/labs/${labId}/subscription`);
-      // Backend may have auto-corrected billing status via read-through — refresh labs list
-      queryClient.invalidateQueries({ queryKey: ["labs"] });
-      return r.data;
-    },
-  });
-
-  if (isLoading) return <div className="text-muted" style={{ marginTop: 6 }}>Loading...</div>;
-  if (!data) return <div className="text-muted" style={{ marginTop: 6 }}>No subscription data</div>;
-
-  const fmt = (ts: number | null) => ts ? new Date(ts * 1000).toLocaleDateString() : "-";
-  const method = data.collection_method === "send_invoice" ? "Invoice" : data.collection_method === "charge_automatically" ? "Card" : data.collection_method || "-";
-
-  return (
-    <div className="sub-details">
-      <div><strong>Subscribed:</strong> {fmt(data.created)}</div>
-      <div><strong>Period:</strong> {fmt(data.current_period_start)} &ndash; {fmt(data.current_period_end)}</div>
-      <div><strong>Payment:</strong> {method}</div>
-      {data.cancel_at_period_end && <div className="text-danger"><strong>Cancels at period end</strong></div>}
-    </div>
-  );
-}
-
-/** The Labs page. Super admin only. */
+/** Lists all labs for the super admin and opens each lab's billing panel and settings dialogs. */
 export default function LabsPage() {
   const { refreshLabs } = useSharedData();
   const queryClient = useQueryClient();
@@ -88,7 +46,7 @@ export default function LabsPage() {
   const [trialDate, setTrialDate] = useState("");
   const [ssoLab, setSsoLab] = useState<{ id: string; name: string } | null>(null);
   const [linkingStripeId, setLinkingStripeId] = useState<string | null>(null);
-  const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+  const [billingLab, setBillingLab] = useState<Lab | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sectionFilter, setSectionFilter] = useState("all");
   const { addToast } = useToast();
@@ -110,16 +68,16 @@ export default function LabsPage() {
     }
   };
 
-  const handleToggleSuspend = async (labId: string) => {
+  const handleSetSuspended = async (labId: string, suspended: boolean) => {
     setSuspendLoading(true);
     try {
-      await api.patch(`/labs/${labId}/suspend`);
+      await api.patch(`/labs/${labId}/suspend`, { suspended });
       await queryClient.invalidateQueries({ queryKey: ["labs"] });
       refreshLabs();
       const lab = labs.find((l) => l.id === labId);
       addToast(
-        lab?.is_active ? `"${lab.name}" suspended` : `"${lab?.name}" reactivated`,
-        lab?.is_active ? "warning" : "success"
+        suspended ? `"${lab?.name}" suspended` : `Suspension lifted for "${lab?.name}"`,
+        suspended ? "warning" : "success"
       );
       setSuspendPrompt(null);
     } catch {
@@ -225,29 +183,6 @@ export default function LabsPage() {
       addToast(err.response?.data?.detail || "Failed to delete lab", "danger");
     } finally {
       setDeleteLoading(false);
-    }
-  };
-
-  const [subscribeTarget, setSubscribeTarget] = useState<{ id: string; name: string } | null>(null);
-  const [subscribeTier, setSubscribeTier] = useState<"standard" | "enterprise">("standard");
-  const [subscribeLoading, setSubscribeLoading] = useState(false);
-  const [subscribeError, setSubscribeError] = useState<string | null>(null);
-
-  const handleAdminSubscribe = async () => {
-    if (!subscribeTarget) return;
-    setSubscribeLoading(true);
-    setSubscribeError(null);
-    try {
-      await api.post(`/labs/${subscribeTarget.id}/admin-subscribe`, { plan_tier: subscribeTier });
-      await queryClient.invalidateQueries({ queryKey: ["labs"] });
-      refreshLabs();
-      const tierLabel = subscribeTier === "enterprise" ? "Enterprise" : "Standard";
-      addToast(`${tierLabel} invoice subscription created for "${subscribeTarget.name}"`, "success");
-      setSubscribeTarget(null);
-    } catch (err: any) {
-      setSubscribeError(err.response?.data?.detail || "Failed to create subscription");
-    } finally {
-      setSubscribeLoading(false);
     }
   };
 
@@ -369,12 +304,12 @@ export default function LabsPage() {
           (l.billing_email && l.billing_email.toLowerCase().includes(q))
         ));
         const sections = [
-          { key: "active", title: "Active Subscribers", labs: realLabs.filter(l => l.is_active && l.billing_status === "active") },
-          { key: "invoice_pending", title: "Invoice Pending", labs: realLabs.filter(l => l.is_active && l.billing_status === "invoice_pending") },
-          { key: "trial", title: "Trial", labs: realLabs.filter(l => l.is_active && l.billing_status === "trial") },
-          { key: "past_due", title: "Past Due", labs: realLabs.filter(l => l.is_active && l.billing_status === "past_due") },
-          { key: "cancelled", title: "Cancelled", labs: realLabs.filter(l => l.is_active && l.billing_status === "cancelled") },
-          { key: "suspended", title: "Suspended", labs: realLabs.filter(l => !l.is_active) },
+          { key: "active", title: "Active Subscribers", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "active") },
+          { key: "invoice_pending", title: "Invoice Pending", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "invoice_pending") },
+          { key: "trial", title: "Trial", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "trial") },
+          { key: "past_due", title: "Past Due", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "past_due") },
+          { key: "cancelled", title: "Cancelled", labs: realLabs.filter(l => !l.suspended_by_admin && l.billing_status === "cancelled") },
+          { key: "suspended", title: "Suspended", labs: realLabs.filter(l => l.suspended_by_admin) },
         ];
         const shownSections = sections.filter(s =>
           s.labs.length > 0 && (sectionFilter === "all" || s.key === sectionFilter));
@@ -396,15 +331,15 @@ export default function LabsPage() {
                 </td>
                 <td data-label="Status">
                   <ToggleSwitch
-                    checked={l.is_active}
+                    checked={!l.suspended_by_admin}
                     onChange={() => {
-                      if (l.is_active) {
-                        setSuspendPrompt({ id: l.id, name: l.name });
+                      if (l.suspended_by_admin) {
+                        handleSetSuspended(l.id, false);
                       } else {
-                        handleToggleSuspend(l.id);
+                        setSuspendPrompt({ id: l.id, name: l.name });
                       }
                     }}
-                    label={l.is_active ? "Active" : "Suspended"}
+                    label={l.suspended_by_admin ? "Suspended" : l.is_active ? "Active" : "Read-only"}
                   />
                 </td>
                 <td data-label="Billing">
@@ -431,10 +366,10 @@ export default function LabsPage() {
                       {l.billing_status === "cancelled" && l.stripe_customer_id && (
                         <button
                           className="btn-sm btn-primary"
-                          onClick={() => { setSubscribeTarget({ id: l.id, name: l.name }); setSubscribeTier("standard"); setSubscribeError(null); }}
-                          title="Creates a new invoice subscription and sends an invoice immediately"
+                          onClick={() => setBillingLab(l)}
+                          title="Start a new subscription: email an invoice or record a check"
                         >
-                          Re-subscribe
+                          Restart billing
                         </button>
                       )}
                     </div>
@@ -514,15 +449,13 @@ export default function LabsPage() {
                         {l.stripe_customer_id}
                       </span>
                       <CopyButton value={l.stripe_customer_id} />
-                      {l.stripe_subscription_id && (
-                        <button
-                          className="btn-sm btn-secondary"
-                          onClick={(e) => { e.stopPropagation(); setExpandedSubId(expandedSubId === l.id ? null : l.id); }}
-                          style={{ marginLeft: 4 }}
-                        >
-                          Details
-                        </button>
-                      )}
+                      <button
+                        className="btn-sm btn-secondary"
+                        onClick={(e) => { e.stopPropagation(); setBillingLab(l); }}
+                        style={{ marginLeft: 4 }}
+                      >
+                        Billing
+                      </button>
                     </div>
                   ) : (
                     <button
@@ -533,7 +466,6 @@ export default function LabsPage() {
                       {linkingStripeId === l.id ? "Linking..." : "Link to Stripe"}
                     </button>
                   )}
-                  {expandedSubId === l.id && <SubDetails labId={l.id} />}
                 </td>
                 <td data-label="SSO" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <ToggleSwitch
@@ -656,13 +588,14 @@ export default function LabsPage() {
           <div className="modal-content">
             <h2>Suspend {suspendPrompt.name}?</h2>
             <p className="page-desc">
-              Users in this lab will have read-only access. No data will be deleted.
-              You can reactivate the lab at any time.
+              Users in this lab will have read-only access, even if their subscription
+              is paid. No data will be deleted. Lifting the suspension later restores
+              the access their billing allows.
             </p>
             <div className="action-btns" style={{ marginTop: "var(--space-lg)" }}>
               <button
                 className="btn-danger"
-                onClick={() => handleToggleSuspend(suspendPrompt.id)}
+                onClick={() => handleSetSuspended(suspendPrompt.id, true)}
                 disabled={suspendLoading}
               >
                 {suspendLoading ? "Suspending..." : "Suspend Lab"}
@@ -736,40 +669,10 @@ export default function LabsPage() {
         </Modal>
       )}
 
-      {subscribeTarget && (
-        <Modal onClose={() => setSubscribeTarget(null)} ariaLabel="Subscribe lab">
-          <div className="modal-content" style={{ maxWidth: 480 }}>
-            <h2>Subscribe {subscribeTarget.name}</h2>
-            <p className="text-muted" style={{ margin: "8px 0 16px" }}>
-              Create an invoice subscription for this cancelled lab.
-            </p>
-            <div className="plan-selector">
-              {(["standard", "enterprise"] as const).map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  className={`plan-option${subscribeTier === tier ? " plan-option--selected" : ""}`}
-                  onClick={() => setSubscribeTier(tier)}
-                >
-                  <strong>{tier === "enterprise" ? "Enterprise" : "Standard"}</strong>
-                  <div className="plan-option-price">{perMonth(tier === "enterprise" ? ENTERPRISE_YEARLY : STANDARD_YEARLY)}/mo</div>
-                  <div className="text-muted" style={{ fontSize: "var(--text-sm)" }}>
-                    {usd(tier === "enterprise" ? ENTERPRISE_YEARLY : STANDARD_YEARLY)}/year
-                  </div>
-                </button>
-              ))}
-            </div>
-            {subscribeError && <div className="form-error" style={{ marginTop: 12 }}>{subscribeError}</div>}
-            <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button className="btn-secondary" onClick={() => setSubscribeTarget(null)} disabled={subscribeLoading}>
-                Cancel
-              </button>
-              <button className="btn-primary" onClick={handleAdminSubscribe} disabled={subscribeLoading}>
-                {subscribeLoading ? "Creating..." : `Create ${subscribeTier === "enterprise" ? "Enterprise" : "Standard"} Subscription`}
-              </button>
-            </div>
-          </div>
-        </Modal>
+      {billingLab && (
+        <Suspense fallback={null}>
+          <LabBillingPanel lab={labs.find((l) => l.id === billingLab.id) ?? billingLab} onClose={() => setBillingLab(null)} />
+        </Suspense>
       )}
     </div>
   );
