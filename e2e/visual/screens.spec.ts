@@ -225,6 +225,10 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await open(page, "scan-search");
       await page.getByPlaceholder(/Scan barcode/).pressSequentially("CD45", { delay: 5 });
       await page.keyboard.press("Enter");
+      // networkidle can pass before the lookup request starts, which caught
+      // the button mid-"Looking up..." on iPhone Safari; wait for the search
+      // results' designation filter, which shows only once results are in.
+      await expect(page.locator('select:has(option[value="ivd"])')).toBeVisible();
       await settle(page);
       await shot(page, "scan-result");
     });
