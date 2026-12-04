@@ -41,17 +41,23 @@ const CANCELLATION_MESSAGES: Record<string, string> = {
   admin_manual: "Your subscription was cancelled by an administrator. Contact support for details.",
 };
 
+/** Format a Stripe timestamp (seconds, not milliseconds) as a short US date, or a dash when there is none. */
 function formatDate(ts: number | null | undefined): string {
   if (!ts) return "-";
   return new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/**
+ * Name Stripe's collection method the way a lab admin knows it: an invoice paid within 30
+ * days, or a card charged automatically.
+ */
 function paymentMethodLabel(method: string | null | undefined): string {
   if (method === "send_invoice") return "Invoice (net-30)";
   if (method === "charge_automatically") return "Card (auto-charge)";
   return method || "-";
 }
 
+/** The lab's billing status as shown on the badge; unknown statuses show as they are. */
 function statusLabel(status: string): string {
   if (status === "trial") return "Trial";
   if (status === "active") return "Active";
@@ -61,6 +67,10 @@ function statusLabel(status: string): string {
   return status;
 }
 
+/**
+ * Badge color for a billing status: green when paid, amber when payment is due, red when
+ * cancelled, blue for a trial.
+ */
 function statusBadgeClass(status: string): string {
   if (status === "active") return "badge-success";
   if (status === "invoice_pending") return "badge-warning";
@@ -69,6 +79,7 @@ function statusBadgeClass(status: string): string {
   return "badge-info";
 }
 
+/** Whole days left until a Stripe timestamp, rounded up and never below zero, for the renewal countdown. */
 function daysUntil(ts: number | null | undefined): number | null {
   if (!ts) return null;
   return Math.max(0, Math.ceil((ts * 1000 - Date.now()) / (1000 * 60 * 60 * 24)));

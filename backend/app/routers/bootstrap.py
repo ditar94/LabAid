@@ -23,6 +23,11 @@ router = APIRouter(prefix="/api", tags=["bootstrap"])
 
 
 class BootstrapResponse(BaseModel):
+    """Everything the app shell needs after sign-in, in one response.
+
+    ``labs`` is filled only for a super admin who isn't impersonating (for the lab picker);
+    ``lab_settings`` carries the paying lab's billing state for sister sites.
+    """
     user: UserOut
     lab_settings: dict
     lab_name: str | None = None

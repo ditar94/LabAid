@@ -18,6 +18,7 @@ from app.models.models import RevokedSession, User, UserRole
 
 
 def _claims(user: User) -> dict:
+    """The claims a real sign-in puts in a token for ``user``."""
     return {"sub": str(user.id), "lab_id": str(user.lab_id), "role": user.role.value}
 
 
@@ -33,6 +34,7 @@ def _token(user: User, **overrides) -> str:
 
 
 def _bearer(token: str) -> dict:
+    """An Authorization header for a token, for API clients that don't use the cookie."""
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -43,6 +45,9 @@ def _older_token(user: User) -> str:
 
 
 class TestTokenClaims:
+    """Tokens carry a session id and sign-in time, renewals keep both, and expiry never runs
+    past the session cap.
+    """
     def test_tokens_carry_session_claims(self, admin_user):
         payload = decode_access_token(create_access_token(_claims(admin_user)))
         assert payload["sid"] and payload["iat"] and payload["auth_time"]
@@ -62,6 +67,9 @@ class TestTokenClaims:
 
 
 class TestSessionChecks:
+    """A token with no session id, or from a sign-in older than the cap, is refused; one
+    inside the cap works.
+    """
     def test_token_without_session_id_is_refused(self, client, admin_user):
         res = client.get("/api/auth/me", headers=_bearer(_token(admin_user, sid=None)))
         assert res.status_code == 401
@@ -78,6 +86,9 @@ class TestSessionChecks:
 
 
 class TestLogout:
+    """Signing out revokes only that session (cookie or bearer), succeeds without one, and
+    prunes expired revocation rows.
+    """
     def test_logout_revokes_the_token(self, client, admin_user):
         login = client.post("/api/auth/login", json={"email": "admin@test.com", "password": "password123"})
         token = login.json()["access_token"]
@@ -114,6 +125,9 @@ class TestLogout:
 
 
 class TestPasswordEvents:
+    """Changing, resetting or setting a password ends the person's other sessions, including
+    those on their seats in other labs, but keeps the one that made the change.
+    """
     def test_password_change_ends_other_sessions_but_keeps_this_one(self, client, admin_user):
         other_device = _older_token(admin_user)
         this_device = _older_token(admin_user)
@@ -167,6 +181,9 @@ class TestPasswordEvents:
 
 
 class TestRenewal:
+    """The sliding renewal keeps the same session, and never revives a session that was
+    signed out or ended by a password change.
+    """
     def _half_spent(self, user: User, **overrides) -> str:
         """A cookie token past half its lifetime, so the middleware renews it."""
         exp = int(time.time()) + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60 // 4
@@ -207,6 +224,9 @@ class TestRenewal:
 
 
 class TestSupportAccess:
+    """Starting and ending support access in a lab keeps the super admin's original session
+    rather than starting a new one.
+    """
     def test_starting_and_ending_support_access_stays_in_the_same_session(self, client, super_admin, lab, db):
         lab.settings = {"support_access_enabled": True}
         db.commit()
