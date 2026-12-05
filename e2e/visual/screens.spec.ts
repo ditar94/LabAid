@@ -19,6 +19,25 @@ import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile, type Ro
 /** Waits until the page and its web fonts have settled. */
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
+  // Until the Google Fonts stylesheet has loaded, no @font-face exists, so
+  // document.fonts.load() below resolves at once with nothing loaded and the
+  // shot can come out in the fallback font. Wait for the stylesheet (the
+  // marketing pages also load it as media="print" and swap it in on load;
+  // app.html links it plainly, so media is empty there) and for the font.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll<HTMLLinkElement>('link[href*="fonts.googleapis.com/css"]')].every(
+      (l) => l.media !== "print" && l.sheet !== null,
+    ),
+  );
+  // Ask for the regular weight ourselves rather than wait for text to use it;
+  // the wait passes once it has actually loaded.
+  await page.waitForFunction(
+    async () => (await document.fonts.load('400 16px "Plus Jakarta Sans"')).length > 0,
+    undefined,
+    { polling: 500 },
+  );
+  // Loading placeholders (dashboard counts, table skeletons) mean data is still on its way.
+  await expect(page.locator(".shimmer")).toHaveCount(0);
   await page.evaluate(async () => {
     // Browsers fetch each font weight only when text first uses it, so a
     // weight could still be arriving when the screenshot is taken and shift
@@ -116,8 +135,7 @@ test.describe(SUPER_ADMIN, { tag: ["@desktop-and-phone"] }, () => {
       await open(page, screen);
       await expect(page).toHaveScreenshot(`${SUPER_ADMIN}/${screen}.png`, {
         fullPage: true,
-        // "From Stripe, updated 11:03 PM" shows the time the page was opened.
-        mask: [page.locator(".saas-updated")],
+        stylePath: path.join(__dirname, "hide-fetch-time.css"),
       });
     });
   }
