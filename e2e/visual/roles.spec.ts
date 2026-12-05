@@ -37,7 +37,7 @@ const BUTTONS: [string, string, MinRole][] = [
   ["dashboard", "Receive", "tech"],
   ["dashboard", "Mark ordered", "supervisor"],
   ["inventory", "Enter counts", "tech"],
-  ["inventory", "+ New Antibody", "supervisor"],
+  ["inventory", "+ New Reagent", "supervisor"],
   ["inventory/count", "Review and save", "tech"],
   ["scan-search", "Receive", "tech"],
   ["storage", "+ New Storage Unit", "supervisor"],

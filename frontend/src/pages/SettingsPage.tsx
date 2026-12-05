@@ -189,7 +189,7 @@ export default function SettingsPage() {
       <div className="setting-row">
         <div className="setting-label">
           <div className="setting-title">Flag low stock for ordering</div>
-          <div className="setting-desc">When an antibody drops below its Low Stock Amount, add an order request on the Orders page and email supervisors</div>
+          <div className="setting-desc">When a reagent drops below its Low Stock Amount, add an order request on the Orders page and email supervisors</div>
         </div>
         <ToggleSwitch
           checked={labSettings.flag_low_stock ?? true}
@@ -262,7 +262,7 @@ export default function SettingsPage() {
       <div className="setting-row">
         <div className="setting-label">
           <div className="setting-title">Supplies</div>
-          <div className="setting-desc">Track gloves, tips, buffers and other non-antibody stock</div>
+          <div className="setting-desc">Track gloves, tips, buffers and other stock that isn't a reagent</div>
         </div>
         <ToggleSwitch
           checked={labSettings.supplies_enabled !== false}

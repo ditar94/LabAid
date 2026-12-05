@@ -256,7 +256,7 @@ Viewing lots:
         body: `You can create antibodies from two places.
 
 From the Reagents page:
-1. Click "+ New Antibody."
+1. Click "+ New Reagent."
 2. Fill in the form:
    • Designation — RUO (Research Use Only), ASR (Analyte Specific Reagent), or IVD (In Vitro Diagnostic)
    • Target — The antigen (e.g., CD4, CD8, CD45)
@@ -267,7 +267,7 @@ From the Reagents page:
    • For IVD: Name and Short Code fields appear
    • Stability Days — How many days an opened vial remains usable (optional)
    • Low Stock Threshold / Approved Low Threshold — Vial counts that trigger low stock alerts (optional)
-3. Click "Create Antibody."
+3. Click "Create Reagent."
 
 During lot registration:
 • When scanning a new barcode that doesn't match an existing antibody, the registration form lets you create one inline. See "How to Register a New Lot" for details.`,

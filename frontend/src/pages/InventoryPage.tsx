@@ -647,7 +647,7 @@ export default function InventoryPage() {
 
       setAbForm(EMPTY_AB_FORM);
       setShowAbForm(false);
-      setMessage("Antibody created.");
+      setMessage("Reagent created.");
       invalidateInventory();
       refreshFluorochromes();
     } catch (err: any) {
@@ -826,7 +826,7 @@ export default function InventoryPage() {
         max_stock: editAbForm.max_stock ? parseInt(editAbForm.max_stock, 10) : null,
       });
       setEditAbId(null);
-      setMessage("Antibody updated.");
+      setMessage("Reagent updated.");
       invalidateInventory();
       refreshFluorochromes();
     } catch (err: any) {
@@ -1091,7 +1091,7 @@ export default function InventoryPage() {
           )}
           {canEdit && (
             <button className="btn-chip btn-chip-primary" onClick={() => setShowAbForm(!showAbForm)}>
-              {showAbForm ? "Cancel" : "+ New Antibody"}
+              {showAbForm ? "Cancel" : "+ New Reagent"}
             </button>
           )}
         </div>
@@ -1101,9 +1101,9 @@ export default function InventoryPage() {
       {error && <p className="error">{error}</p>}
 
       {showAbForm && (
-        <Modal onClose={() => setShowAbForm(false)} ariaLabel="New antibody">
+        <Modal onClose={() => setShowAbForm(false)} ariaLabel="New reagent">
           <div className="modal-content">
-            <h2>New Antibody</h2>
+            <h2>New Reagent</h2>
             <form onSubmit={handleCreateAntibody} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <AntibodyForm
                 values={abForm}
@@ -1113,7 +1113,7 @@ export default function InventoryPage() {
               />
               <div className="action-btns" style={{ marginTop: "0.5rem" }}>
                 <button type="submit" disabled={loading}>
-                  {loading ? "Creating..." : "Create Antibody"}
+                  {loading ? "Creating..." : "Create Reagent"}
                 </button>
                 <button
                   type="button"
@@ -1347,9 +1347,9 @@ export default function InventoryPage() {
         </Modal>
       )}
       {editAbId && (
-        <Modal onClose={() => setEditAbId(null)} ariaLabel="Edit antibody">
+        <Modal onClose={() => setEditAbId(null)} ariaLabel="Edit reagent">
           <div className="modal-content">
-            <h2>Edit Antibody</h2>
+            <h2>Edit Reagent</h2>
             <form onSubmit={handleEditAntibody} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <AntibodyForm
                 values={editAbForm}
