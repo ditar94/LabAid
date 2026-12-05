@@ -38,6 +38,7 @@ _PLAN_NAMES = {
 
 
 def _plan_display_name(lab):
+    """The plan name shown on the billing page; a lab with no Stripe subscription yet is on its free trial."""
     if not lab.stripe_subscription_id:
         return "Free Trial"
     return _PLAN_NAMES.get(lab.plan_tier, "LabAid Standard")
@@ -67,6 +68,9 @@ def create_lab(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Create a lab by hand (super admin only), with a 7-day trial and a temporary storage
+    box for unplaced vials.
+    """
     if current_user.role != models.UserRole.SUPER_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -110,6 +114,7 @@ def read_labs(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    """Every real lab, for the super admin's Labs list; demo labs and deleted labs are left out."""
     if current_user.role != models.UserRole.SUPER_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -172,6 +177,11 @@ def update_lab_settings(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """Change a lab's feature settings, for its own lab admin or a super admin.
+
+    Only a super admin can switch SSO by hand, since SSO comes with the Enterprise plan.
+    Turning SSO off turns password sign-in back on, so nobody is locked out.
+    """
     q = db.query(models.Lab).filter(models.Lab.id == lab_id)
     if current_user.role != models.UserRole.SUPER_ADMIN:
         if current_user.lab_id != lab_id:
@@ -536,6 +546,11 @@ def billing_customer_info(
         models.UserRole.SUPER_ADMIN, models.UserRole.LAB_ADMIN
     )),
 ):
+    """The billing contact Stripe holds for the lab, to prefill the invoice form.
+
+    Falls back to the lab's stored billing email if Stripe can't be reached, and returns an
+    empty form when the lab has no Stripe customer yet.
+    """
     if not app_settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=501, detail="Billing is not configured")
     if not current_user.lab_id:
@@ -930,6 +945,7 @@ def clear_invoice_block(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.UserRole.SUPER_ADMIN)),
 ):
+    """Let a lab pay by invoice again after an unpaid invoice cancelled it (super admin only, audited)."""
     lab = db.query(models.Lab).filter(models.Lab.id == lab_id).first()
     if not lab:
         raise HTTPException(status_code=404, detail="Lab not found")
@@ -1102,6 +1118,7 @@ def _send_post_deletion_emails(admin_emails: list[str], lab_name: str):
 
 
 def _collect_admin_emails(db: Session, lab_id) -> list[str]:
+    """Emails of the lab's active lab admins, who are told about and must confirm a lab deletion."""
     return [
         u.email for u in db.query(models.User).filter(
             models.User.lab_id == lab_id,

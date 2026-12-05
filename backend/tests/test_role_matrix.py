@@ -327,6 +327,7 @@ def _api_routes(routes):
 
 
 def _routes():
+    """Every (method, route) pair the app serves, so no route can escape the role matrix."""
     return [(method, route) for route in _api_routes(app.routes) for method in sorted(route.methods)]
 
 
