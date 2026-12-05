@@ -10,9 +10,10 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
   const lotNumber = `LOT${id}`;
 
   await page.goto("/inventory");
-  await page.getByRole("button", { name: "+ New Antibody" }).click();
+  // "Antibody" until the Reagent wording reaches staging; drop it after.
+  await page.getByRole("button", { name: /^\+ New (Antibody|Reagent)$/ }).click();
 
-  const abDialog = page.getByRole("dialog", { name: "New antibody" });
+  const abDialog = page.getByRole("dialog", { name: /^New (antibody|reagent)$/ });
   await abDialog
     .getByRole("combobox")
     .filter({ has: page.getByRole("option", { name: "Select Designation" }) })
@@ -23,7 +24,7 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
     .filter({ has: page.getByRole("option", { name: "Select Fluorochrome" }) })
     .selectOption({ label: "+ New Fluorochrome" });
   await abDialog.getByPlaceholder("e.g., FITC").fill(fluorochrome);
-  await abDialog.getByRole("button", { name: "Create Antibody" }).click();
+  await abDialog.getByRole("button", { name: /^Create (Antibody|Reagent)$/ }).click();
   await expect(abDialog).toBeHidden();
 
   // Expanding the antibody's card reveals its lots and the New Lot button.

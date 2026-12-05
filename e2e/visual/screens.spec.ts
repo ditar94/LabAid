@@ -294,7 +294,7 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
     // Techs request reagents instead, so they have no New Reagent button.
     if (role === "lab_admin") test("new reagent form", async ({ page }) => {
       await open(page, "inventory");
-      await page.getByRole("button", { name: /New Antibody|New Reagent/ }).first().click();
+      await page.getByRole("button", { name: "+ New Reagent" }).first().click();
       await expect(page.locator(".modal-content").first()).toBeVisible();
       await shot(page, "new-reagent");
     });
