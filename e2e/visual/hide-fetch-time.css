@@ -1,0 +1,5 @@
+/* Loaded into the super admin screenshots only (screens.spec.ts).
+   "From Stripe, updated 11:03 PM" shows when the figures were fetched, which
+   differs between the base and PR runs. Hide the text but keep its space: a
+   mask's size follows the text's width, so 11:03 and 11:07 still differ. */
+.saas-updated .text-muted { visibility: hidden !important; }
