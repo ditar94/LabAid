@@ -1,7 +1,7 @@
-/** Adding an antibody and a lot from the Reagents page. */
+/** Adding a reagent (an antibody) and a lot from the Reagents page. */
 import { test, expect, uniqueId } from "./fixtures";
 
-test("an antibody and a lot can be added and appear in inventory", async ({ labPage: page }) => {
+test("a reagent and a lot can be added and appear in inventory", async ({ labPage: page }) => {
   // The app upper-cases targets and drops punctuation, so use a value that
   // survives normalization unchanged and can be matched exactly.
   const id = uniqueId().replace(/[^a-z0-9]/gi, "").toUpperCase();
@@ -10,10 +10,9 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
   const lotNumber = `LOT${id}`;
 
   await page.goto("/inventory");
-  // "Antibody" until the Reagent wording reaches staging; drop it after.
-  await page.getByRole("button", { name: /^\+ New (Antibody|Reagent)$/ }).click();
+  await page.getByRole("button", { name: "+ New Reagent" }).click();
 
-  const abDialog = page.getByRole("dialog", { name: /^New (antibody|reagent)$/ });
+  const abDialog = page.getByRole("dialog", { name: "New reagent" });
   await abDialog
     .getByRole("combobox")
     .filter({ has: page.getByRole("option", { name: "Select Designation" }) })
@@ -24,7 +23,7 @@ test("an antibody and a lot can be added and appear in inventory", async ({ labP
     .filter({ has: page.getByRole("option", { name: "Select Fluorochrome" }) })
     .selectOption({ label: "+ New Fluorochrome" });
   await abDialog.getByPlaceholder("e.g., FITC").fill(fluorochrome);
-  await abDialog.getByRole("button", { name: /^Create (Antibody|Reagent)$/ }).click();
+  await abDialog.getByRole("button", { name: "Create Reagent" }).click();
   await expect(abDialog).toBeHidden();
 
   // Expanding the antibody's card reveals its lots and the New Lot button.
