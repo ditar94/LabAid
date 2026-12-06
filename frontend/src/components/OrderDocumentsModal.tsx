@@ -72,7 +72,7 @@ export default function OrderDocumentsModal({ order, onClose }: { order: Reagent
         <p className="page-desc">
           {orderItemLabel(order)}{order.po_number ? ` · PO ${order.po_number}` : ""}{order.vendor ? ` · ${order.vendor}` : ""}
         </p>
-        {isSuccess && docs.length === 0 && <p className="text-muted">No documents yet.</p>}
+        {isSuccess && docs.length === 0 && <p className="text-muted order-docs-empty">No documents yet.</p>}
         {docs.length > 0 && (
           <ul className="order-docs">
             {docs.map((d) => (

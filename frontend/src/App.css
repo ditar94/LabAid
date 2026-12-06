@@ -7223,6 +7223,11 @@ tr.lot-separator-row td {
   overflow-wrap: anywhere;
 }
 
+/* Same gap below as the list it stands in for, so it doesn't sit on the upload row. */
+.order-docs-empty {
+  margin: 0 0 var(--space-md);
+}
+
 .order-docs-upload {
   display: flex;
   flex-wrap: wrap;
