@@ -1,5 +1,5 @@
 """Account emails: invites, password resets, demo and trial welcomes, admin-access and
-lab-deletion notices, and support-ticket alerts to the team.
+lab-deletion notices, support-ticket alerts to the team, and ticket answers to labs.
 
 Each message is built as inline-styled HTML, because email clients ignore stylesheets.
 User-supplied text (names, lab names, ticket text) is HTML-escaped in the body; subjects are
@@ -62,6 +62,31 @@ def notify_ticket_reply(
         f"<strong>Ticket:</strong> {escape(ticket_subject)}</p>"
         f"<p>{escape(reply_message)}</p>",
     )
+
+
+def _ticket_answered_html(full_name: str, ticket_subject: str, reply_message: str) -> str:
+    """Body of the email telling a lab user that LabAid support answered their ticket."""
+    return (
+        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">' + email_logo_html() +
+        f"<p>Hi {escape(full_name)},</p>"
+        f"<p>LabAid support replied to your ticket <strong>{escape(ticket_subject)}</strong>:</p>"
+        '<blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #4338CA;'
+        f'background:#f5f5ff;white-space:pre-wrap">{escape(reply_message)}</blockquote>'
+        f'<p style="text-align:center;margin:32px 0">'
+        f'<a href="{settings.APP_URL}/tickets" style="background:#4338CA;color:#fff;padding:12px 28px;'
+        'border-radius:6px;text-decoration:none;font-weight:600">View and reply</a></p>'
+        '<p style="color:#666;font-size:13px">Reply in LabAid under Support, then Tickets. '
+        "If the problem comes back after a ticket is resolved, reply there and it reopens.</p>"
+        "</div>"
+    )
+
+
+def send_ticket_answered_email(to: str, full_name: str, ticket_subject: str, reply_message: str) -> bool:
+    """Tell the person who opened a ticket that LabAid support replied, since labs otherwise only
+    see replies by revisiting the Support page.
+    """
+    html = _ticket_answered_html(full_name, ticket_subject, reply_message)
+    return _send_invite_or_reset(to, f"LabAid support replied: {ticket_subject}", html)
 
 
 # ── Invite / Reset Email Backend ──────────────────────────────────────────

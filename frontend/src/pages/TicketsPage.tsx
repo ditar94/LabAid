@@ -1,10 +1,10 @@
 /**
- * Help page: the user guide, and support tickets between the lab and LabAid support. Lab
- * admins can also turn support access to their lab's data on or off here.
+ * Help page: the user guide, how to reach LabAid support, and support tickets between the lab
+ * and LabAid support. Lab admins can also turn support access to their lab's data on or off here.
  */
 
 import { Fragment, useMemo, useState, type FormEvent } from "react";
-import { Search, ChevronDown, BookOpen } from "lucide-react";
+import { Search, ChevronDown, BookOpen, Mail } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../api/client";
 import type { SupportTicket, TicketStatus } from "../api/types";
@@ -31,6 +31,7 @@ const STATUS_LABEL: Record<TicketStatus, string> = {
 };
 
 const TICKET_PAGE_SIZE = 25;
+const SUPPORT_EMAIL = "support@labaid.io";
 const UNRESOLVED: TicketStatus[] = ["open", "in_progress"];
 
 const ROLE_BADGE_CLASS: Record<RoleBadge, string> = {
@@ -208,6 +209,9 @@ export default function TicketsPage() {
 
   const isSuperAdmin = user?.role === "super_admin";
   const isAdmin = user?.role === "lab_admin" || isSuperAdmin;
+  // Demo visitors aren't customers yet, so the server refuses their tickets; email still works.
+  const isDemo = !!labSettings.is_demo;
+  const canOpenTicket = canUseTickets && !isSuperAdmin && !isDemo;
   const { addToast } = useToast();
 
   // The super admin sees every lab's tickets, so start on the ones that
@@ -265,6 +269,7 @@ export default function TicketsPage() {
       setForm({ subject: "", message: "" });
       setShowForm(false);
       await queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      addToast("Ticket sent. You'll get an email when LabAid replies.", "success");
     } catch (err: any) {
       setError(err.response?.data?.detail || "Failed to create ticket");
     } finally {
@@ -280,7 +285,7 @@ export default function TicketsPage() {
       setReplyText("");
       await queryClient.invalidateQueries({ queryKey: ["tickets"] });
     } catch {
-      // keep UI stable
+      addToast("Couldn't send your reply. Please try again.", "danger");
     } finally {
       setReplyLoading(false);
     }
@@ -309,18 +314,33 @@ export default function TicketsPage() {
     <div>
       <div className="page-header">
         <h1>Support</h1>
-        {activeTab === "tickets" && !isSuperAdmin && (
+        {activeTab === "tickets" && canOpenTicket && (
           <button className="btn-chip btn-chip-primary" onClick={() => setShowForm(!showForm)}>
             {showForm ? "Cancel" : "+ New Ticket"}
           </button>
         )}
       </div>
 
-      {isAdmin && user?.lab_id && (
+      {!isSuperAdmin && (
+        <div className="support-contact">
+          <Mail size={18} aria-hidden="true" />
+          <p>
+            {isDemo ? (
+              <>Questions about LabAid? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Support tickets aren't available in the demo.</>
+            ) : canUseTickets ? (
+              <>Can't find it in the guide? Open a ticket on the Tickets tab, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We'll email you when we reply.</>
+            ) : (
+              <>Can't find it in the guide? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>, or ask a supervisor or lab admin to open a support ticket.</>
+            )}
+          </p>
+        </div>
+      )}
+
+      {isAdmin && user?.lab_id && !isDemo && (
         <div className="setting-row" style={{ marginBottom: "var(--space-lg)" }}>
           <div className="setting-label">
             <div className="setting-title">Support access</div>
-            <div className="setting-desc">Allow LabAid support to access your lab data for troubleshooting</div>
+            <div className="setting-desc">Let LabAid support see your lab's data while helping you. Everything they do is marked "Support" in the audit log. Turn it off when you're done.</div>
           </div>
           <ToggleSwitch
             checked={labSettings.support_access_enabled ?? false}
@@ -354,7 +374,7 @@ export default function TicketsPage() {
         >
           App Guide
         </button>
-        {canUseTickets && (
+        {canUseTickets && !isDemo && (
           <button
             className={`guide-tab-btn${activeTab === "tickets" ? " active" : ""}`}
             role="tab"
@@ -485,7 +505,11 @@ export default function TicketsPage() {
           )}
 
           {tickets.length === 0 && !showForm && (
-            <p className="empty">No tickets yet.</p>
+            <p className="empty">
+              {canOpenTicket
+                ? "No tickets yet. Click \"+ New Ticket\" to ask a question or report a problem."
+                : "No tickets yet."}
+            </p>
           )}
 
           {tickets.length > 0 && (
