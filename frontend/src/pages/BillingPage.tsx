@@ -49,12 +49,13 @@ function formatDate(ts: number | null | undefined): string {
 
 /**
  * Name Stripe's collection method the way a lab admin knows it: an invoice paid within 30
- * days, or a card charged automatically.
+ * days, or a card charged automatically. A lab on a free trial has none yet, which reads
+ * better as words than as a bare dash.
  */
 function paymentMethodLabel(method: string | null | undefined): string {
   if (method === "send_invoice") return "Invoice (net-30)";
   if (method === "charge_automatically") return "Card (auto-charge)";
-  return method || "-";
+  return method || "Not added yet";
 }
 
 /** The lab's billing status as shown on the badge; unknown statuses show as they are. */
