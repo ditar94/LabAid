@@ -2,8 +2,9 @@
 
 Supervisors and admins open tickets and reply; the LabAid team (super admin) sees every
 lab's tickets and is the only one who can resolve or close them. Each new ticket and reply
-alerts the team's support inbox. Demo labs can't file tickets, since visitors there aren't
-customers.
+alerts the team's support inbox, and each team reply emails the person who opened the ticket.
+A lab reply on a resolved or closed ticket reopens it. Demo labs can't file tickets, since
+visitors there aren't customers.
 """
 
 from uuid import UUID
@@ -23,7 +24,7 @@ from app.schemas.schemas import (
     TicketReplyOut,
     TicketUpdateStatus,
 )
-from app.services.email import notify_new_ticket, notify_ticket_reply
+from app.services.email import notify_new_ticket, notify_ticket_reply, send_ticket_answered_email
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -149,7 +150,9 @@ def add_reply(
         require_role(UserRole.SUPER_ADMIN, UserRole.LAB_ADMIN, UserRole.SUPERVISOR)
     ),
 ):
-    """Reply on a ticket and alert the support inbox in the background."""
+    """Reply on a ticket. A lab reply alerts the support inbox and reopens a finished ticket;
+    a LabAid reply emails the person who opened it. Emails go out in the background.
+    """
     q = db.query(SupportTicket).filter(SupportTicket.id == ticket_id)
     if current_user.role != UserRole.SUPER_ADMIN:
         q = q.filter(SupportTicket.lab_id == current_user.lab_id)
@@ -163,10 +166,25 @@ def add_reply(
         message=body.message.strip(),
     )
     db.add(reply)
+    is_team_reply = current_user.role == UserRole.SUPER_ADMIN
+    # A lab writing back on a finished ticket means the problem isn't solved, so put it back
+    # in the team's "Needs reply" list instead of leaving it hidden under Resolved.
+    if not is_team_reply and ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+        ticket.status = TicketStatus.OPEN
     db.commit()
     db.refresh(reply)
 
-    if current_user.role != UserRole.SUPER_ADMIN:
+    if is_team_reply:
+        creator = ticket.creator
+        if creator.is_active and creator.id != current_user.id:
+            background_tasks.add_task(
+                send_ticket_answered_email,
+                creator.email,
+                creator.full_name,
+                ticket.subject,
+                reply.message,
+            )
+    else:
         background_tasks.add_task(
             notify_ticket_reply,
             ticket.lab.name,
