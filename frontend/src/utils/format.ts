@@ -10,6 +10,14 @@ export function formatDate(value: string | Date | null | undefined): string {
 }
 
 /**
+ * Format an amount as US dollars with cents and thousands separators ("$4,720.00"),
+ * so order totals and spend reports read the same everywhere.
+ */
+export function formatMoney(amount: string | number): string {
+  return Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+/**
  * An antibody's display name: an IVD kit's product name, else "CD3-PE".
  * IVD kits have no target or fluorochrome, so formatting those alone shows "None None".
  * Matches the API's `antibody_label`.

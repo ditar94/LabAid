@@ -84,11 +84,13 @@
   --surface-success:    var(--success-50);
   --surface-warning:    var(--warning-50);
   --surface-danger:     var(--danger-50);
+  --surface-purple:     #f3e8ff;
 
   --on-surface-primary: var(--primary-700);
   --on-surface-success: var(--success-700);
   --on-surface-warning: var(--warning-700);
   --on-surface-danger:  var(--danger-700);
+  --on-surface-purple:  #6d28d9;
 
   /* ── Spacing Scale ────────────────────────────────────────────────────── */
   --space-xs:   0.25rem;   /* 4px  */
@@ -164,11 +166,13 @@
   --surface-success:    rgba(16, 185, 129, 0.12);
   --surface-warning:    rgba(245, 158, 11, 0.12);
   --surface-danger:     rgba(244, 63, 94, 0.12);
+  --surface-purple:     rgba(168, 85, 247, 0.16);
 
   --on-surface-primary: var(--primary-300);
   --on-surface-success: var(--success-500);
   --on-surface-warning: var(--warning-500);
   --on-surface-danger:  var(--danger-500);
+  --on-surface-purple:  #d8b4fe;
 
   --shadow-xs:  0 1px 2px rgba(0, 0, 0, 0.2);
   --shadow-sm:  0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -6894,9 +6898,11 @@ tr.lot-separator-row td {
   color: var(--text-secondary);
 }
 
+/* Tinted like the other status badges, so "Ordered" doesn't shout louder than
+   "Awaiting approval" or "Backordered" in the same Orders list. */
 .badge-purple {
-  background: #7c3aed;
-  color: #fff;
+  background: var(--surface-purple);
+  color: var(--on-surface-purple);
 }
 
 .badge-success { background: var(--surface-success); color: var(--on-surface-success); }

@@ -17,7 +17,7 @@ import OrderDocumentsModal from "../components/OrderDocumentsModal";
 import OrderFormModal from "../components/OrderFormModal";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import { downloadFile } from "../utils/download";
-import { formatDate } from "../utils/format";
+import { formatDate, formatMoney } from "../utils/format";
 import {
   ORDER_STATUS_BADGE,
   formatDay,
@@ -185,7 +185,7 @@ export default function OrdersPage() {
                 <div className="dash-card-row"><span>Expected</span><span>{formatDay(o.expected_date)}</span></div>
               )}
               {o.unit_price && (
-                <div className="dash-card-row"><span>Total</span><span>${(parseFloat(o.unit_price) * o.quantity).toFixed(2)}</span></div>
+                <div className="dash-card-row"><span>Total</span><span>{formatMoney(parseFloat(o.unit_price) * o.quantity)}</span></div>
               )}
               {o.cost_center && <div className="dash-card-row"><span>Cost center</span><span>{o.cost_center}</span></div>}
               {o.receipts.some((r) => r.lot_number) && (

@@ -48,7 +48,7 @@ import { formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
 import LowStockSupplies from "../components/LowStockSupplies";
 import { lowSupplies } from "../utils/supplies";
-import { formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
+import { ORDER_STATUS_BADGE, formatDay, incomingOrders, isReceivableOrder, orderStatusHint, orderStatusLabel, suggestedOrderQuantity } from "../utils/orders";
 import { useFluoroMap } from "../hooks/useFluoroMap";
 import { lazyPreloaded } from "../utils/preload";
 
@@ -400,7 +400,7 @@ export default function DashboardPage() {
       return (
         <>
           <span
-            className="badge badge-blue"
+            className={`badge ${ORDER_STATUS_BADGE[order.status]}`}
             style={{ marginLeft: 6 }}
             title={orderStatusHint(order.status, labSettings.order_approval_required !== false)}
           >
