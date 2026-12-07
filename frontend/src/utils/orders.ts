@@ -18,7 +18,7 @@ export const ORDER_STATUS_LABEL: Record<ReagentOrderStatus, string> = {
 
 export const ORDER_STATUS_BADGE: Record<ReagentOrderStatus, string> = {
   requested: "badge-yellow",
-  approved: "badge-blue",
+  approved: "badge-info",
   rejected: "badge-red",
   ordered: "badge-purple",
   backordered: "badge-orange",

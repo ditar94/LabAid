@@ -28,7 +28,7 @@ import {
   DollarSign,
 } from "lucide-react";
 import EmptyState from "../components/EmptyState";
-import { antibodyLabel, formatAuditAction } from "../utils/format";
+import { antibodyLabel, formatAuditAction, formatMoney } from "../utils/format";
 import { ORDER_STATUS_BADGE, ORDER_STATUS_LABEL, orderStatusHint, orderStatusLabel } from "../utils/orders";
 
 type ReportType =
@@ -66,10 +66,6 @@ interface PreviewData {
   /** Only the spend report sends totals alongside its rows. */
   summary?: SpendSummary;
 }
-
-/** Show an amount as US dollars with cents. */
-const money = (amount: string | number) =>
-  Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 // "2026-11" -> "Nov 2026". Built from parts so the month never shifts with the viewer's time zone.
 /** Turn a YYYY-MM key into a short month label such as "Mar 2026" for the spend chart. */
@@ -1109,7 +1105,7 @@ export default function ReportsPage() {
                       <span className="spend-bar" style={{ width: `${(Number(g.total) / maxMonth) * 100}%` }} />
                     )}
                   </td>
-                  <td className="spend-amount">{g.unpriced === g.orders ? "No price" : money(g.total)}</td>
+                  <td className="spend-amount">{g.unpriced === g.orders ? "No price" : formatMoney(g.total)}</td>
                   <td className="spend-amount" title={g.unpriced ? `${g.unpriced} without a price` : undefined}>
                     {g.orders}{g.unpriced ? "*" : ""}
                   </td>
@@ -1122,7 +1118,7 @@ export default function ReportsPage() {
       return (
         <div className="report-preview">
           <div className="spend-total">
-            <span className="spend-total-value">{money(s.total)}</span>
+            <span className="spend-total-value">{formatMoney(s.total)}</span>
             <span className="spend-total-label">spent on {s.orders} placed order{s.orders !== 1 ? "s" : ""}</span>
           </div>
           {s.unpriced > 0 && (
@@ -1159,8 +1155,8 @@ export default function ReportsPage() {
                     <td>{r.vendor || "\u2014"}</td>
                     <td>{r.category}</td>
                     <td>{r.quantity}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{r.unit_price ? money(String(r.unit_price)) : "\u2014"}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{r.total ? money(String(r.total)) : "No price"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.unit_price ? formatMoney(String(r.unit_price)) : "\u2014"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.total ? formatMoney(String(r.total)) : "No price"}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{r.po_number || "\u2014"}</td>
                   </tr>
                 ))}
