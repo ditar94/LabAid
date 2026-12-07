@@ -1527,7 +1527,7 @@
         <p><strong style="color:#f1f5f9">Audit Logs:</strong> All data modifications are recorded in an immutable audit log including user ID, action type, timestamp, and before/after state.</p>
         <p><strong style="color:#f1f5f9">Technical Data:</strong> IP addresses (used transiently for rate limiting, not stored) and a single authentication cookie.</p>
         <p><strong style="color:#f1f5f9">Website Visit Counts:</strong> Our public pages (home, about, pricing) use Cloudflare Web Analytics to count visits. It sets no cookies and doesn't follow you across other sites. It records the page you viewed, the site that sent you, and general details such as browser, device type and country. It is not used inside the LabAid app.</p>
-        <p><strong style="color:#f1f5f9">What We Do NOT Collect:</strong> Patient data or PHI, advertising trackers, tracking cookies, browsing behavior inside the app, device fingerprints, location data, or social media integrations.</p>
+        <p><strong style="color:#f1f5f9">What We Do NOT Collect:</strong> Patient data or PHI, advertising trackers, tracking cookies, browsing behavior inside the app, device fingerprints, precise location data, or social media integrations.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">3. How We Use Your Information</h3>
         <p>We use information to provide the Service, manage accounts, maintain audit logs, enforce security measures, and perform backups. We do not sell, rent, or share your personal information with third parties for marketing or advertising purposes.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">4. Data Storage and Security</h3>
@@ -1550,6 +1550,6 @@
 
   <script src="/js/landing.js"></script>
   <!-- Cloudflare Web Analytics: cookieless visit counts for the super admin (labaid.io isn't proxied, so Cloudflare sees nothing without it). -->
-  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a6632e7b46374c37946e41f0543a31a0"}'></script>
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a6632e7b46374c37946e41f0543a31a0"}'></script><!-- gitleaks:allow (public site id, shown in page source by design) -->
 </body>
 </html>

@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         </Link>
 
         <h1>Privacy Policy</h1>
-        <p className="terms-effective">Effective Date: March 6, 2026</p>
+        <p className="terms-effective">Effective Date: December 7, 2026</p>
 
         <div className="terms-content">
           <PrivacyContent />

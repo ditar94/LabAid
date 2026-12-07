@@ -100,7 +100,7 @@ export default function PrivacyContent() {
           </li>
           <li>We do not use advertising trackers or tracking cookies.</li>
           <li>
-            We do not collect browsing behavior inside the app, device fingerprints, or location data.
+            We do not collect browsing behavior inside the app, device fingerprints, or precise location data.
           </li>
           <li>We do not integrate with social media platforms.</li>
         </ul>
