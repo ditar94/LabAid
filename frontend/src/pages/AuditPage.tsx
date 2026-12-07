@@ -76,6 +76,7 @@ const ACTION_OPTIONS = [
     { value: "support.impersonate_start", label: "Impersonation Started" },
     { value: "support.impersonate_end", label: "Impersonation Ended" },
     { value: "lab.settings_updated", label: "Lab Settings Updated" },
+    { value: "ticket.status_changed", label: "Support Ticket Status Changed" },
   ]},
 ];
 

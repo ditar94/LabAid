@@ -131,3 +131,59 @@ def test_team_reply_does_not_reopen(client, db, auth_headers, super_token, lab):
     _reply(client, ticket_id, {"Authorization": f"Bearer {super_token}"}, "Closing note")
 
     assert client.get(f"/api/tickets/{ticket_id}", headers=auth_headers).json()["status"] == "resolved"
+
+
+def _status_rows(db, ticket_id):
+    """Audit rows for one ticket's status changes, oldest first."""
+    from uuid import UUID
+    from app.models.models import AuditLog
+    return (db.query(AuditLog)
+            .filter(AuditLog.entity_id == UUID(ticket_id), AuditLog.action == "ticket.status_changed")
+            .order_by(AuditLog.created_at).all())
+
+
+def test_team_status_change_is_audited_as_support(client, db, auth_headers, super_token, lab):
+    import json
+    ticket_id = _open_ticket(client, auth_headers)
+
+    res = client.patch(f"/api/tickets/{ticket_id}/status", json={"status": "resolved"},
+                       headers={"Authorization": f"Bearer {super_token}"})
+    assert res.status_code == 200
+
+    rows = _status_rows(db, ticket_id)
+    assert len(rows) == 1
+    assert rows[0].lab_id == lab.id
+    assert rows[0].is_support_action is True
+    assert json.loads(rows[0].before_state)["status"] == "open"
+    assert json.loads(rows[0].after_state)["status"] == "resolved"
+
+
+def test_reopen_by_lab_reply_is_audited(client, db, auth_headers, admin_user, lab):
+    import json
+    from app.models.models import TicketStatus
+    ticket_id = _open_ticket(client, auth_headers)
+    _set_status(db, ticket_id, TicketStatus.RESOLVED)
+
+    _reply(client, ticket_id, auth_headers, "It's back")
+
+    rows = _status_rows(db, ticket_id)
+    assert len(rows) == 1
+    assert rows[0].user_id == admin_user.id
+    assert rows[0].is_support_action is False
+    assert json.loads(rows[0].after_state)["status"] == "open"
+    assert "Reopened" in rows[0].note
+
+
+def test_unchanged_status_writes_no_audit_row(client, db, auth_headers, lab):
+    ticket_id = _open_ticket(client, auth_headers)
+
+    res = client.patch(f"/api/tickets/{ticket_id}/status", json={"status": "open"}, headers=auth_headers)
+    assert res.status_code == 200
+
+    assert _status_rows(db, ticket_id) == []
+
+
+def test_ticket_status_change_is_in_admin_activity_report():
+    from app.services.report_service import ACTION_LABELS, ADMIN_ACTIONS
+    assert "ticket.status_changed" in ADMIN_ACTIONS
+    assert "ticket.status_changed" in ACTION_LABELS
