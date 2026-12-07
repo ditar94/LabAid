@@ -55,7 +55,7 @@ export default function OpenVialDialog({
       <div className="open-vial-dialog">
         <h3>{vial.antibody_target} - {vial.antibody_fluorochrome}</h3>
         <p>
-          Lot: {vial.lot_number} | Cell: {cell.label} | Status: {vial.status}
+          Lot: {vial.lot_number}{cell.label ? ` | Cell: ${cell.label}` : ""} | Status: {vial.status}
         </p>
 
         {olderLotWarning && !isOpened && (

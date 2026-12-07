@@ -140,6 +140,8 @@ Tip: If you see a "Temp Storage" alert on the Dashboard, it means vials are wait
 2. Tap the sealed vial you're taking. The lot's vials are highlighted in the grid.
 3. Check the details in the dialog and tap "Open Vial" (or "Open Anyway" after a warning).
 
+If your lab doesn't track storage locations, there's no grid: look up the lot and tap "Open Vial" under the lot details instead ("Use Vial" in labs that count sealed vials only).
+
 Some lots need a second look first:
 • Awaiting QC — You can still open a vial, but you're asked for a reason. The reason is kept in the audit log.
 • Expired — You're asked to confirm before opening.
