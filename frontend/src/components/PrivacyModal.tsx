@@ -12,7 +12,7 @@ export default function PrivacyModal({ onClose }: { onClose: () => void }) {
         <div className="terms-modal-header">
           <div>
             <h1>Privacy Policy</h1>
-            <p className="terms-effective">Effective Date: March 6, 2026</p>
+            <p className="terms-effective">Effective Date: December 7, 2026</p>
           </div>
           <button className="terms-modal-close" onClick={onClose} aria-label="Close">
             <X size={18} />

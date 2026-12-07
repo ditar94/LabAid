@@ -83,6 +83,13 @@ export default function PrivacyContent() {
             <strong>Authentication cookies</strong> — a single HttpOnly cookie is used to maintain
             your authenticated session (see Section 5).
           </li>
+          <li>
+            <strong>Website visit counts</strong> — our public pages (home, about, pricing) use
+            Cloudflare Web Analytics to count visits. It sets no cookies and doesn't follow you
+            across other sites. It records the page you viewed, the site that sent you, and
+            general details such as browser, device type and country. It is not used inside the
+            LabAid app.
+          </li>
         </ul>
 
         <h3>2.5 Information We Do NOT Collect</h3>
@@ -91,9 +98,9 @@ export default function PrivacyContent() {
             We do not collect patient data or protected health information (PHI). LabAid is a
             laboratory inventory management tool, not a clinical or patient-facing system.
           </li>
-          <li>We do not use analytics services or advertising trackers.</li>
+          <li>We do not use advertising trackers or tracking cookies.</li>
           <li>
-            We do not collect browsing behavior, device fingerprints, or location data.
+            We do not collect browsing behavior inside the app, device fingerprints, or precise location data.
           </li>
           <li>We do not integrate with social media platforms.</li>
         </ul>
@@ -218,7 +225,7 @@ export default function PrivacyContent() {
             uploaded documents is stored on Render infrastructure.
           </li>
           <li>
-            <strong>Cloudflare</strong> — uploaded document storage (R2) and DNS. Uploaded documents
+            <strong>Cloudflare</strong> — uploaded document storage (R2), DNS, and cookieless visit counts on our public pages. Uploaded documents
             (e.g. QC files) are stored in Cloudflare R2.
           </li>
           <li>
@@ -236,7 +243,7 @@ export default function PrivacyContent() {
           </li>
         </ul>
         <p>
-          We do not use any third-party analytics, advertising, or social media services.
+          We do not use any other third-party analytics, advertising, or social media services.
         </p>
       </section>
 

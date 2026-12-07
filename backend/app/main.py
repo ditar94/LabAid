@@ -206,15 +206,21 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     _CSP_COMMON = (
         "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; "
-        "connect-src 'self' https://*.labaid.io; frame-ancestors 'none'; "
-        "base-uri 'self'; form-action 'self'; object-src 'none'"
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     )
+    _CONNECT = "connect-src 'self' https://*.labaid.io"
     # The app runs no inline script, so an injected <script> can't run there.
     # 'wasm-unsafe-eval' lets the camera barcode reader compile its own
     # WebAssembly file; it doesn't allow eval() of JavaScript.
-    _APP_CSP = f"{_CSP_COMMON}; script-src 'self' 'wasm-unsafe-eval'"
-    # The public marketing pages use inline onclick handlers, and hold no data.
-    _MARKETING_CSP = f"{_CSP_COMMON}; script-src 'self' 'unsafe-inline'"
+    _APP_CSP = f"{_CSP_COMMON}; {_CONNECT}; script-src 'self' 'wasm-unsafe-eval'"
+    # The public marketing pages use inline onclick handlers, and hold no data. They also
+    # load Cloudflare Web Analytics' cookieless beacon, which counts homepage visits:
+    # labaid.io's DNS isn't proxied by Cloudflare, so Cloudflare sees no traffic otherwise.
+    # The app pages don't load it.
+    _MARKETING_CSP = (
+        f"{_CSP_COMMON}; {_CONNECT} https://cloudflareinsights.com; "
+        "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com"
+    )
     _MARKETING_PAGES = {"/", "/index.html", "/about", "/about.html", "/pricing", "/pricing.html"}
 
     async def dispatch(self, request: Request, call_next):

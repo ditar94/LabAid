@@ -80,6 +80,13 @@ class TestSecurityHeaders:
         assert "script-src 'self' 'unsafe-inline'" in csp
         assert "frame-ancestors 'none'" in csp
 
+    def test_only_marketing_pages_allow_the_visit_counter(self, client):
+        marketing = client.get("/pricing").headers["content-security-policy"]
+        app_page = client.get("/dashboard").headers["content-security-policy"]
+        assert "https://static.cloudflareinsights.com" in marketing
+        assert "https://cloudflareinsights.com" in marketing
+        assert "cloudflareinsights" not in app_page
+
     def test_api_responses_allow_nothing(self, client):
         assert client.get("/api/health").headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 

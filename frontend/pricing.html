@@ -919,7 +919,7 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
       <h2>Privacy Policy</h2>
-      <p style="margin-bottom:1rem;color:var(--slate-400)">Effective Date: March 6, 2026</p>
+      <p style="margin-bottom:1rem;color:var(--slate-400)">Effective Date: December 7, 2026</p>
       <div style="flex:1;overflow-y:auto;padding-right:0.5rem;font-size:0.88rem;color:var(--slate-400);line-height:1.7">
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">1. Introduction</h3>
         <p>This Privacy Policy describes how LabWorx LLC ("we," "us," or "our") collects, uses, stores, and protects information when you use the LabAid platform and related services (collectively, the "Service"). LabAid is a software-as-a-service (SaaS) platform developed and operated by LabWorx LLC that helps flow cytometry laboratories manage antibody inventory, lot tracking, and quality control documentation.</p>
@@ -929,7 +929,8 @@
         <p><strong style="color:#f1f5f9">Lab and Inventory Data:</strong> Lab name, configuration settings, antibody catalog records, lot numbers, vial tracking data, storage locations, QC status and documentation.</p>
         <p><strong style="color:#f1f5f9">Audit Logs:</strong> All data modifications are recorded in an immutable audit log including user ID, action type, timestamp, and before/after state.</p>
         <p><strong style="color:#f1f5f9">Technical Data:</strong> IP addresses (used transiently for rate limiting, not stored) and a single authentication cookie.</p>
-        <p><strong style="color:#f1f5f9">What We Do NOT Collect:</strong> Patient data or PHI, analytics or advertising trackers, browsing behavior, device fingerprints, location data, or social media integrations.</p>
+        <p><strong style="color:#f1f5f9">Website Visit Counts:</strong> Our public pages (home, about, pricing) use Cloudflare Web Analytics to count visits. It sets no cookies and doesn't follow you across other sites. It records the page you viewed, the site that sent you, and general details such as browser, device type and country. It is not used inside the LabAid app.</p>
+        <p><strong style="color:#f1f5f9">What We Do NOT Collect:</strong> Patient data or PHI, advertising trackers, tracking cookies, browsing behavior inside the app, device fingerprints, precise location data, or social media integrations.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">3. How We Use Your Information</h3>
         <p>We use information to provide the Service, manage accounts, maintain audit logs, enforce security measures, and perform backups. We do not sell, rent, or share your personal information with third parties for marketing or advertising purposes.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">4. Data Storage and Security</h3>
@@ -937,7 +938,7 @@
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">5. Cookies</h3>
         <p>LabAid uses a single HttpOnly, Secure (HTTPS-only), SameSite=Lax authentication cookie (__session). We do not use tracking, third-party, advertising, or analytics cookies.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">6. Third-Party Services</h3>
-        <p><strong style="color:#f1f5f9">Render</strong> — hosting and database. <strong style="color:#f1f5f9">Cloudflare</strong> — document storage and DNS. <strong style="color:#f1f5f9">Stripe</strong> — payment processing for subscriptions and billing. <strong style="color:#f1f5f9">Resend</strong> — transactional email delivery. We do not use any analytics, advertising, or social media services.</p>
+        <p><strong style="color:#f1f5f9">Render</strong> — hosting and database. <strong style="color:#f1f5f9">Cloudflare</strong> — document storage, DNS, and cookieless visit counts on our public pages. <strong style="color:#f1f5f9">Stripe</strong> — payment processing for subscriptions and billing. <strong style="color:#f1f5f9">Resend</strong> — transactional email delivery. We do not use any other analytics, advertising, or social media services.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">7. Data Retention and Deletion</h3>
         <p>Data is retained for the duration of active use. Suspended accounts enter read-only mode with data preserved. Accounts inactive for more than one year may have data deleted after notification. Audit logs are retained in anonymized form. Lab administrators may request deletion by contacting <a href="mailto:support@labaid.io" style="color:var(--blue-400)">support@labaid.io</a>. Requests processed within 30 days.</p>
         <h3 style="color:#f1f5f9;font-size:0.95rem;margin:1.25rem 0 0.4rem">8. Your Rights</h3>
@@ -951,5 +952,7 @@
   </div>
 
   <script src="/js/pricing.js"></script>
+  <!-- Cloudflare Web Analytics: cookieless visit counts for the super admin (labaid.io isn't proxied, so Cloudflare sees nothing without it). -->
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a6632e7b46374c37946e41f0543a31a0"}'></script><!-- gitleaks:allow (public site id, shown in page source by design) -->
 </body>
 </html>
