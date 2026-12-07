@@ -49,6 +49,18 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      # A review covers the screens as they were. New commits need a new look.
+      # First step, not after the compare: a reviewer must see the label drop
+      # as soon as commits land, not ~15 minutes later, and a label event's
+      # run can cancel this one (cancel-in-progress) before it gets that far.
+      - name: Clear a stale review
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/visual-change-reviewed" \
+            >/dev/null 2>&1 || true
+
       # The PR as it would merge, and the base branch it is compared with.
       - uses: actions/checkout@v4
         with:
@@ -130,15 +142,6 @@ jobs:
           name: visual-report
           path: visual-work/report
           retention-days: 14
-
-      # A review covers the screens as they were. New commits need a new look.
-      - name: Clear a stale review
-        if: github.event.action == 'synchronize'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/visual-change-reviewed" \
-            >/dev/null 2>&1 || true
 
       - name: Decide
         env:
