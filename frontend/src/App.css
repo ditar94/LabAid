@@ -818,6 +818,14 @@ input.input-error {
   margin-top: 0;
 }
 
+/* Sub-headings (2.1, 4.2, ...) on the dark legal card; the global h3 colour is for light surfaces. */
+.terms-content h3 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--neutral-200);
+  margin: var(--space-md) 0 var(--space-xs);
+}
+
 .terms-content p {
   color: var(--neutral-300);
   font-size: var(--text-sm);

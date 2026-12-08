@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { Modal } from "./Modal";
 import TermsContent from "./TermsContent";
+import { TERMS_EFFECTIVE_DATE } from "../utils/legal";
 
 /** Show the Terms of Use with their effective date and a close button. */
 export default function TermsModal({ onClose }: { onClose: () => void }) {
@@ -12,7 +13,7 @@ export default function TermsModal({ onClose }: { onClose: () => void }) {
         <div className="terms-modal-header">
           <div>
             <h1>Terms of Use</h1>
-            <p className="terms-effective">Effective Date: February 8, 2026</p>
+            <p className="terms-effective">Effective Date: {TERMS_EFFECTIVE_DATE}</p>
           </div>
           <button className="terms-modal-close" onClick={onClose} aria-label="Close">
             <X size={18} />

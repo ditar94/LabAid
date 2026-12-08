@@ -14,14 +14,18 @@
 import { test, expect } from "@playwright/test";
 import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile } from "./roles";
 
+const SIGNED_OUT = "signed out";
+
 const ACCOUNT_SCREENS: [string, string[]][] = [
   ...ROLES.map((role): [string, string[]] => [role, LAB_SCREENS]),
   [SUPER_ADMIN, SUPER_ADMIN_SCREENS],
+  // Visitors reach the legal pages from the homepage footer without signing in.
+  [SIGNED_OUT, ["terms", "privacy"]],
 ];
 
 for (const [account, screens] of ACCOUNT_SCREENS) {
   test.describe(account, () => {
-    test.use({ storageState: authFile(account) });
+    if (account !== SIGNED_OUT) test.use({ storageState: authFile(account) });
 
     for (const screen of screens) {
       test(screen, async ({ page }) => {

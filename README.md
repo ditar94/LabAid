@@ -147,7 +147,7 @@ docker compose exec db psql -U labaid -d labaid -c "SELECT email FROM users;"
 - [x] Write and rehearse a restore playbook (DB restore + blob restore + validation queries)
 - [x] Run first scheduled restore test and record results (2026-12-02, [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md#test-history))
 - [x] Incident response plan + basic status/communication plan — [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)
-- [x] Legal baseline: Terms of Service, Privacy Policy — [docs/TERMS_OF_SERVICE.md](docs/TERMS_OF_SERVICE.md), [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) (DRAFT — needs legal review)
+- [x] Legal baseline: Terms of Use and Privacy Policy, published at `/terms` and `/privacy`. The only copy of each is `frontend/src/components/TermsContent.tsx` / `PrivacyContent.tsx` (dates in `frontend/src/utils/legal.ts`); `backend/tests/test_legal_single_source.py` fails if a second copy appears
 - [x] Security vulnerability disclosure policy — [SECURITY.md](SECURITY.md)
 - [x] Database security hardening (separate users, network restrictions, prod instance isolation) — [docs/DATABASE_SECURITY.md](docs/DATABASE_SECURITY.md)
 
