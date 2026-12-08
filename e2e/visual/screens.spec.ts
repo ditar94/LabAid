@@ -184,6 +184,19 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
         await cell.click();
         await expect(card.getByRole("button", { name: "Close" })).toBeVisible();
         await shot(page, `storage-vial-${name}`);
+        // The open dialog titles the vial by its reagent; IVD kits have a name and no
+        // target or fluorochrome, which once rendered as a bare "-".
+        if (name === "first") {
+          await card.getByRole("button", { name: "Open", exact: true }).click();
+          const confirm = page.locator(".open-vial-dialog");
+          await expect(confirm).toBeVisible();
+          await animationsDone(page);
+          await shot(page, "storage-open-vial");
+          await confirm.getByRole("button", { name: "Cancel" }).click();
+          await expect(confirm).toBeHidden();
+          await cell.click();
+          await expect(card.getByRole("button", { name: "Close" })).toBeVisible();
+        }
         await card.getByRole("button", { name: "Close" }).click();
         // On desktop, hovering a vial previews its card, so move off the grid.
         if (!info.project.use.isMobile) await page.mouse.move(0, 0);

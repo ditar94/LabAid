@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { StorageCell } from "../../api/types";
 import type { OpenConfirm } from "../../hooks/useVialActions";
 import { Modal } from "../Modal";
-import { formatDate, todayISO } from "../../utils/format";
+import { antibodyLabel, formatDate, todayISO } from "../../utils/format";
 
 interface Props {
   cell: StorageCell;
@@ -53,7 +53,13 @@ export default function OpenVialDialog({
   return (
     <Modal onClose={onCancel} ariaLabel="Vial action">
       <div className="open-vial-dialog">
-        <h3>{vial.antibody_target} - {vial.antibody_fluorochrome}</h3>
+        <h3>
+          {antibodyLabel({
+            name: vial.antibody_name,
+            target: vial.antibody_target,
+            fluorochrome: vial.antibody_fluorochrome,
+          })}
+        </h3>
         <p>
           Lot: {vial.lot_number}{cell.label ? ` | Cell: ${cell.label}` : ""} | Status: {vial.status}
         </p>
