@@ -1,4 +1,4 @@
-"""Prices on the static marketing pages must match the app's price list.
+"""Prices and Enterprise features on the static marketing pages must match the app.
 
 index.html and pricing.html are plain HTML, so they can't import
 frontend/src/utils/pricing.ts and carry typed-out copies of each price. These
@@ -51,3 +51,12 @@ def test_pricing_page_lists_every_plan_price():
     shown = _amounts_on("pricing.html")
     for name in ("STANDARD_YEARLY", "STANDARD_MONTHLY", "ENTERPRISE_YEARLY"):
         assert prices[name] in shown, f"pricing.html doesn't show {name}"
+
+
+def test_pricing_page_lists_every_enterprise_feature():
+    """The pricing page's Enterprise card shows the same features as checkout and billing."""
+    block = PRICING_TS.read_text().split("ENTERPRISE_FEATURES = [", 1)[1].split("];", 1)[0]
+    features = re.findall(r'"([^"]+)"', block)
+    html = " ".join((ROOT / "frontend/pricing.html").read_text().split())
+    assert features, "ENTERPRISE_FEATURES not found in pricing.ts"
+    assert [f for f in features if f not in html] == []

@@ -5,7 +5,7 @@
  * STRIPE_ENTERPRISE_PRICE_ID and the STRIPE_SITE_* prices point at, so change these together with the
  * Stripe prices (see docs/STRIPE.md). The marketing pages (index.html,
  * pricing.html) are static HTML and carry their own copies;
- * backend/tests/test_marketing_prices.py fails until those match.
+ * backend/tests/test_marketing_prices.py fails until those (and the Enterprise features) match.
  */
 
 export type BillingInterval = "year" | "month";
