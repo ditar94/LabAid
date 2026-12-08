@@ -142,7 +142,7 @@ function SuperAdminsContent({ currentUserId }: { currentUserId: string }) {
           {notice.link && (
             <>
               {" "}Dev link:{" "}
-              <a href={notice.link} target="_blank" rel="noopener noreferrer" className="mono">
+              <a href={notice.link} target="_blank" rel="noopener noreferrer" className="mono" style={{ overflowWrap: "anywhere" }}>
                 {notice.link}
               </a>
             </>
@@ -192,7 +192,7 @@ function SuperAdminsContent({ currentUserId }: { currentUserId: string }) {
               {admins.map((a) => {
                 const isMe = a.id === currentUserId;
                 return (
-                  <tr key={a.id} className={a.is_active ? undefined : "row-inactive"}>
+                  <tr key={a.id}>
                     <td data-label="Name">
                       {a.full_name}
                       {isMe && <span className="badge badge-blue" style={{ marginLeft: "var(--space-sm)" }}>You</span>}
