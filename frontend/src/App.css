@@ -6613,6 +6613,35 @@ tr.lot-separator-row td {
 
 /* ── App Guide ──────────────────────────────────────────────────────── */
 
+/* How to reach support, above the guide: one quiet line so the guide stays the focus. */
+.support-contact {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+  padding: var(--space-md);
+  margin-bottom: var(--space-lg);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.support-contact svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.support-contact p {
+  margin: 0;
+}
+
+.support-contact a {
+  color: var(--primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .guide-tabs {
   display: inline-flex;
   gap: 0;

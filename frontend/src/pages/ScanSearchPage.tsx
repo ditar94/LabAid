@@ -28,6 +28,8 @@ import ViewToggle from "../components/ViewToggle";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
 import { StorageView } from "../components/storage";
+import OpenVialDialog from "../components/storage/OpenVialDialog";
+import { useVialActions } from "../hooks/useVialActions";
 import BarcodeScannerButton from "../components/BarcodeScannerButton";
 import { useAuth } from "../context/AuthContext";
 import { useSharedData } from "../context/SharedDataContext";
@@ -465,6 +467,50 @@ export default function ScanSearchPage() {
     queryClient.invalidateQueries({ queryKey: ["antibodies"] });
     queryClient.invalidateQueries({ queryKey: ["temp-storage"] });
   };
+
+  // Labs that turned storage off have no grid to tap a vial in, so the scan result opens
+  // the lot's next sealed vial directly. Sealed vials still sit in a (hidden) temporary
+  // storage cell, which the open endpoint checks against.
+  const vialActions = useVialActions({
+    onRefresh: refreshScan,
+    onSuccess: (msg) => setMessage(msg),
+    onError: (msg) => setError(msg),
+  });
+  const nextSealedVial = !storageEnabled
+    ? result?.vials.find((v) => v.status === "sealed" && v.location_cell_id)
+    : undefined;
+
+  /** Put the scanned lot's next sealed vial in the open dialog, as a grid tap would. */
+  const openNextVial = () => {
+    if (!nextSealedVial?.location_cell_id || !result?.lot) return;
+    resetScanState();
+    vialActions.setOpenTarget({
+      id: nextSealedVial.location_cell_id,
+      storage_unit_id: "",
+      row: 0,
+      col: 0,
+      label: null,
+      vial_id: nextSealedVial.id,
+      vial: {
+        id: nextSealedVial.id,
+        lot_id: result.lot.id,
+        antibody_id: result.antibody?.id ?? null,
+        status: "sealed",
+        lot_number: result.lot.lot_number,
+        expiration_date: result.lot.expiration_date ?? null,
+        antibody_target: result.antibody?.target ?? null,
+        antibody_fluorochrome: result.antibody?.fluorochrome ?? null,
+        antibody_name: result.antibody?.name ?? null,
+        antibody_short_code: result.antibody?.short_code ?? null,
+        color: result.antibody?.color ?? null,
+        qc_status: result.lot.qc_status,
+      },
+    });
+  };
+  const olderLot = result?.older_lots?.[0];
+  const olderLotWarning = olderLot
+    ? `Older lot ${olderLot.lot_number} still has ${olderLot.sealed_count} sealed vial${olderLot.sealed_count === 1 ? "" : "s"}. Use it first unless there's a reason not to.`
+    : null;
 
   // ── Scan: Receive More ──────────────────────────────────────────────
   const handleReceive = async (e: FormEvent) => {
@@ -1195,6 +1241,7 @@ export default function ScanSearchPage() {
           <div className="intent-menu">
             <button className={`intent-btn ${intent === "receive" ? "active" : ""}`} onClick={() => { resetScanState(); setIntent("receive"); setReceiveQty(1); const defaultUnit = result.storage_grids?.[0]?.unit.id ?? ""; setReceiveStorageId(defaultUnit); setStorageUnits(sharedStorageUnits); if (defaultUnit) checkAvailableSlots(defaultUnit); }}>Receive More</button>
             {!sealedOnly && storageEnabled && <button className={`intent-btn ${intent === "store_open" ? "active" : ""}`} onClick={() => { resetScanState(); setIntent("store_open"); setStoreOpenUnitId(""); setStoreOpenGrid(null); setStorageUnits(sharedStorageUnits); }} disabled={!canStoreOpen} title={!canStoreOpen ? "No unstored opened vials" : ""}>Store Open Vial</button>}
+            {!storageEnabled && canReceive && <button className="intent-btn" onClick={openNextVial} disabled={!nextSealedVial} title={!nextSealedVial ? "No sealed vials" : ""}>{sealedOnly ? "Use Vial" : "Open Vial"}</button>}
             {!sealedOnly && <button className={`intent-btn ${intent === "deplete" ? "active" : ""}`} onClick={() => { resetScanState(); setIntent("deplete"); }} disabled={!canDeplete} title={!canDeplete ? "No opened vials" : ""}>Deplete</button>}
           </div>
 
@@ -1377,6 +1424,18 @@ export default function ScanSearchPage() {
                 </>
               )}
             </div>
+          )}
+
+          {vialActions.openTarget && (
+            <OpenVialDialog
+              key={vialActions.openTarget.id}
+              cell={vialActions.openTarget}
+              loading={vialActions.openLoading}
+              confirm={vialActions.openConfirm}
+              olderLotWarning={olderLotWarning}
+              onConfirm={vialActions.handleOpenVial}
+              onCancel={() => vialActions.setOpenTarget(null)}
+            />
           )}
 
           {/* Always-visible storage grid(s) with move support */}

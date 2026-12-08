@@ -12,6 +12,7 @@ export const ACCOUNTS = [...ROLES, SUPER_ADMIN];
 export const LAB_SCREENS = [
   "dashboard", "inventory", "inventory/count", "scan-search", "storage", "cocktails",
   "orders", "supplies", "supplies/count", "audit", "reports", "users", "billing", "settings",
+  "tickets",
 ];
 /** Screens only LabAid staff use to run the platform. */
 export const SUPER_ADMIN_SCREENS = ["labs", "all-labs", "demos", "analytics", "tickets", "global-search", "users"];

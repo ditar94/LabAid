@@ -47,20 +47,24 @@ Main sections available to all users:
 • Dashboard — Stats, alerts, and pending items at a glance
 • Scan / Search — Scan barcodes or search to perform actions on lots
 • Reagents — Browse all antibodies, IVD kits and their lots
-• Supplies — Gloves, tips, tubes, buffers and other consumables (if enabled by an Admin)
-• Storage — Manage physical storage racks and vial locations (if enabled by an Admin)
+• Supplies — Gloves, tips, tubes, buffers and other consumables (unless an Admin turned it off)
+• Storage — Manage physical storage racks and vial locations (unless an Admin turned it off)
+• Orders — What the lab has asked for, approved, ordered and received
 • Cocktails — Manage cocktail recipes and prepared lots (if enabled by an Admin)
 • Audit Log — Review every action taken in your lab
 • Reports — Generate and export compliance reports
+• Support — This guide, and how to reach LabAid support
 
-Additional sections for Supervisors and Admins:
-• Users — View and manage team member accounts
-• Support — This guide, the ticket system, and the support access toggle
+Additional sections for Supervisors and Admins (under Admin in the sidebar):
+• Users — See who is in the lab (Admins can also add and manage accounts)
+• Support — Also holds the lab's support tickets
 • Fluorochromes — Manage fluorochrome names and colors
 
 Admin-only sections:
 • Settings — Configure lab-wide preferences
 • Billing — Manage your subscription (non-demo labs)
+
+If you work in more than one lab or site, a "Switch lab" menu appears under your name at the top of the sidebar.
 
 At the bottom of the sidebar you'll find:
 • A theme toggle button — cycles through Light, Dark, and System (matches your device theme)
@@ -74,13 +78,11 @@ At the bottom of the sidebar you'll find:
 
 Read Only — Can view the dashboard, inventory, audit log, and reports. Cannot make changes. Good for compliance officers or auditors.
 
-Tech — The standard daily-use role. Can scan barcodes, receive lots, open and deplete vials, move vials between storage locations, upload documents, prepare cocktail lots, and submit lot requests for review.
+Tech — The standard daily-use role. Can scan barcodes, receive lots, open and deplete vials, move vials between storage locations, count stock, use and receive supplies, request orders, and prepare and deplete cocktail lots. When a Tech scans a reagent the lab doesn't have yet, the new lot is sent to a Supervisor or Admin for review.
 
-Supervisor — Everything a Tech can do, plus approve or reject lot requests, approve QC on lots, archive lots, create and edit cocktails, manage fluorochrome colors, and access the Support page. Supervisors can also see the Users page.
+Supervisor — Everything a Tech can do, plus add reagents, supplies and storage units, approve or fail QC, upload lot documents, approve lot requests and orders, archive lots, deplete an entire lot at once, correct a lot number or expiration date after QC approval, create and edit cocktails, manage fluorochrome colors, see the Spend report, and open support tickets. Supervisors can also see the Users page.
 
-Tech and Supervisor users submit new lot registrations as requests when the matching antibody doesn't exist yet. An Admin or Supervisor reviews and approves them.
-
-Lab Admin — Full control within the lab. Everything a Supervisor can do, plus create users, adjust lab settings, manage billing, delete storage units, and deplete entire lots at once.`,
+Lab Admin — Full control within the lab. Everything a Supervisor can do, plus create and manage users, change lab settings, manage billing, delete storage units, see the Admin Activity report, and turn support access on or off.`,
       },
     ],
   },
@@ -107,8 +109,8 @@ After a successful lookup you'll see:
 • The antibody name, lot number, expiration date, and QC status
 • A "Current" or "New" badge showing whether this lot should be used first (FEFO order)
 • Vial counts (sealed and opened)
-• Action buttons for Receive, Open/Use, Deplete, and Store
-• All storage containers where this lot's vials are located (displayed as grids below the lot details)`,
+• Action buttons: Receive More, Store Open Vial and Deplete
+• All storage containers where this lot's vials are located (displayed as grids below the lot details). Tap a vial in a grid to open it.`,
       },
       {
         id: "receive-vials",
@@ -134,15 +136,20 @@ Tip: If you see a "Temp Storage" alert on the Dashboard, it means vials are wait
         title: "How to Open / Use a Vial",
         body: `Opening marks a sealed vial as "opened" — meaning it's now in use.
 
-From the Scan page, after looking up a lot:
-1. You'll see "Use Vial" (if sealed vials exist) or "Open New" buttons.
-2. Tap the button. The system automatically recommends the best vial based on FEFO (First Expired, First Out) order.
-3. A storage cell is preselected in the grid below showing which vial will be opened.
-4. Confirm the action.
+1. Look up the lot on the Scan / Search page. Its storage grids appear below the lot details. (You can also start from the Storage page.)
+2. Tap the sealed vial you're taking. The lot's vials are highlighted in the grid.
+3. Check the details in the dialog and tap "Open Vial" (or "Open Anyway" after a warning).
 
-If the antibody has a stability period configured, an open-expiration date is automatically calculated. After that date, the vial should be depleted.
+If your lab doesn't track storage locations, there's no grid: look up the lot and tap "Open Vial" under the lot details instead ("Use Vial" in labs that count sealed vials only).
 
-FEFO Warning: If older lots of the same antibody exist with earlier expiration dates, a warning banner will appear suggesting you use those first. This helps ensure nothing expires unused.`,
+Some lots need a second look first:
+• Awaiting QC — You can still open a vial, but you're asked for a reason. The reason is kept in the audit log.
+• Expired — You're asked to confirm before opening.
+• Failed QC — Vials from a lot that failed QC can't be opened.
+
+If the antibody has a stability period, LabAid works out when the open vial expires. After that date, the vial should be depleted.
+
+Use older lots first: if an older lot of the same antibody is still in stock, the dialog says so, so nothing expires unused. On the Scan page, the "Current" badge marks the lot to use now and "New" marks a newer lot waiting its turn.`,
       },
       {
         id: "deplete-vials",
@@ -156,11 +163,11 @@ From the Scan page, after looking up a lot:
 
 Shortcut options:
 • "Deplete All (N)" — Depletes every opened vial in the lot at once.
-• "Deplete Entire Lot (N)" — (Admin only) Depletes all vials, including sealed ones. Useful for discarding an entire shipment.
+• "Deplete Entire Lot (N)" — (Supervisors and Admins) Depletes all vials, including sealed ones. Useful for discarding an entire shipment.
 
 You can also deplete vials from the Reagents page:
 1. Go to Reagents and expand the antibody.
-2. Find the lot and click the Deplete button in the actions column.
+2. Find the lot, open its actions menu (⋯) and choose "Deplete."
 3. Choose "Deplete Opened" or "Deplete All."
 
 A confirmation prompt appears before any deplete action is finalized.`,
@@ -196,9 +203,9 @@ Step-by-step:
 3. If an existing antibody matches (by catalog number), it's pre-selected. Otherwise, you'll need to pick one or create a new one.
 4. Fill in or confirm the lot number, expiration date, and quantity. The expiration date is required; if the vial has none printed, tick "No expiry printed".
 5. Optionally select a storage unit for the received vials.
-6. Tap "Register Lot & Receive Vials" (Admins/Supervisors) or "Submit Request for Review" (Techs).
+6. Tap "Register Lot & Receive Vials."
 
-Tech users: Your submission goes into a pending queue. An Admin or Supervisor reviews it from the Dashboard's Pending section and can approve or reject it.
+Tech users: If the reagent already exists in LabAid, the lot is registered right away. If it's a new reagent, the button reads "Submit Request for Review" and the lot waits for a Supervisor or Admin, who reviews it from the Dashboard's "Pending Antibodies" card.
 
 Creating a new antibody during registration:
 1. If no matching antibody exists, tap "+ New Antibody" (or "+ Request New Antibody" for Techs).
@@ -236,14 +243,14 @@ Browsing:
 • Toggle between Card view and List view using the buttons in the top right.
 • Each antibody shows its target, fluorochrome, designation, vendor, and catalog number.
 • Each card shows its usable sealed vials in large type, with "Reorder at" and the antibody's Low Stock Amount underneath, and an OK, Low or Out tag. Usable means approved or awaiting QC, and not expired or failed.
-• Badges appear for Reorder (red), Requested or On Order (blue), Needs QC (yellow), Expiring (yellow), or Expired Lot (red).
+• Badges appear for Reorder (red), Needs QC (yellow), Expiring (yellow), Expired Lot (red) or Overstocked. Once a reagent has an open order, the red Reorder badge is replaced by where the order stands, such as "Awaiting approval" or "Ordered, arriving Jan 5."
 
-Searching antibodies:
-• Use the Scan / Search page to search by target, fluorochrome, clone, vendor, or catalog number. Matching antibodies are shown as expandable cards.
-
-Filtering:
+Searching and filtering:
+• Type in "Search reagents..." to narrow the list.
 • Use the "All Designations" dropdown to filter by RUO, ASR, or IVD.
-• Toggle "Show inactive antibodies" at the bottom to include archived/deactivated items.
+• Click "Needs reorder" or "Overstocked" to see only those reagents.
+• Click "Show inactive reagents" at the bottom to include archived items.
+• To search by clone, vendor or catalog number, use the Scan / Search page.
 
 Viewing lots:
 • Click any antibody to expand it and see all its lots.
@@ -252,8 +259,9 @@ Viewing lots:
       },
       {
         id: "create-antibody",
-        title: "How to Create an Antibody",
-        body: `You can create antibodies from two places.
+        title: "How to Add a Reagent",
+        role: "supervisor",
+        body: `Supervisors and Admins can add reagents from two places. Techs can request one by scanning its first lot (see "How to Register a New Lot").
 
 From the Reagents page:
 1. Click "+ New Reagent."
@@ -265,8 +273,11 @@ From the Reagents page:
    • Vendor — The manufacturer
    • Catalog Number — The vendor's catalog/part number
    • For IVD: Name and Short Code fields appear
-   • Stability Days — How many days an opened vial remains usable (optional)
-   • Low Stock Threshold / Approved Low Threshold — Vial counts that trigger low stock alerts (optional)
+   • Stability (days) — How many days an opened vial remains usable (optional)
+   • Low Stock Amount — When usable sealed vials drop below this, LabAid flags the reagent for ordering (optional)
+   • Min Approved Stock — Alerts you when QC-approved sealed vials drop below this, so you can QC a new lot in time (optional)
+   • Order Quantity — How many vials to request when stock runs low (optional)
+   • Max Stock — The most vials you want on hand; above this the reagent shows as Overstocked (optional)
 3. Click "Create Reagent."
 
 During lot registration:
@@ -290,6 +301,21 @@ During lot registration:
 The lot is created and the specified number of sealed vials are immediately received into inventory.`,
       },
       {
+        id: "count-reagents",
+        title: "How to Count Reagent Stock",
+        body: `Use a count to check LabAid against what's really on the shelves, for example once a month or before an inspection.
+
+1. Go to Reagents and click "Print count sheet." It lists every lot with sealed vials, grouped by storage location.
+2. Count the sealed vials in each location and write the numbers on the sheet.
+3. Back in Reagents, click "Enter counts" and type each number in. Rows you leave blank aren't changed.
+4. Click "Review and save." LabAid lists every difference between your count and its records.
+5. Enter a reason for the differences (for example "Monthly count, 2 vials not found") and click "Save counts."
+
+Vials you didn't find are marked depleted, and extra vials you found are added. Every counted row is recorded in the audit log with your reason.
+
+Read Only users can view and print the count sheet but can't save a count.`,
+      },
+      {
         id: "qc-approval",
         title: "How to Approve or Fail QC on a Lot",
         role: "supervisor",
@@ -297,10 +323,10 @@ The lot is created and the specified number of sealed vials are immediately rece
 
 From the Reagents page:
 1. Expand the antibody and find the lot.
-2. Click the green checkmark (Approve) button in the lot's actions column.
+2. Click the green "Approve" button on the lot.
 3. The lot's QC status changes to "Approved."
 
-To fail QC, use the same actions column and choose the fail option.
+To fail QC, open the lot's actions menu (⋯), choose "Fail QC" and enter the reason. Vials from a failed lot can't be opened.
 
 If your lab requires QC documents (the "Require QC document" setting):
 1. Click Approve on a lot that has no QC document attached.
@@ -318,10 +344,11 @@ From the Dashboard:
       {
         id: "upload-documents",
         title: "How to Upload Documents to a Lot",
-        body: `You can attach documents (QC certificates, COAs, etc.) to any lot.
+        role: "supervisor",
+        body: `Supervisors and Admins can attach documents (QC certificates, COAs, etc.) to any lot. Everyone in the lab can open them.
 
 1. Go to Reagents and expand the antibody.
-2. Click the Documents button on the lot row.
+2. Open the lot's actions menu (⋯) and choose "Docs."
 3. In the document modal, click "Choose File" and select your file.
 4. Enter an optional description.
 5. Check "This is a lot verification/QC document" if it's a QC-related document.
@@ -338,14 +365,14 @@ QC documents are marked with a special badge and are used to satisfy the "QC Doc
         body: `Archiving hides fully used lots to keep your inventory clean.
 
 1. Go to Reagents and expand the antibody.
-2. Find the lot and click the Archive button in the actions column.
+2. Find the lot, open its actions menu (⋯) and choose "Archive."
 3. If the lot still has sealed vials, a warning appears. You can still proceed.
 4. Optionally enter an archive note explaining why.
 5. Confirm.
 
 Archived lots are hidden by default. To see them, toggle "Show inactive" in the lot section.
 
-To unarchive a lot, find it with "Show inactive" enabled and click the Unarchive button.`,
+To unarchive a lot, find it with "Show inactive" enabled and choose "Unarchive" from its actions menu.`,
       },
       {
         id: "edit-lot",
@@ -353,9 +380,11 @@ To unarchive a lot, find it with "Show inactive" enabled and click the Unarchive
         body: `You can correct a lot's information after creation.
 
 1. Go to Reagents and expand the antibody.
-2. Find the lot and click the Edit button in the actions column.
+2. Find the lot, open its actions menu (⋯) and choose "Edit."
 3. You can change the lot number, vendor barcode, and expiration date.
 4. Save your changes.
+
+Once a lot has passed QC, only a Supervisor or Admin can change its lot number or expiration date, and they must give a reason.
 
 All edits are recorded in the audit log.`,
       },
@@ -384,6 +413,7 @@ Note: Only Admins and Supervisors can change fluorochrome colors. The color circ
       {
         id: "create-storage",
         title: "How to Create a Storage Unit",
+        role: "supervisor",
         body: `Storage units represent physical containers like fridges, freezers, or benchtop holders.
 
 1. Go to the Storage page.
@@ -461,7 +491,7 @@ If the unit still has vials in it, the delete will be rejected. Move all vials o
         id: "add-supply",
         title: "How to Add a Supply",
         role: "supervisor",
-        body: `Supplies are everything that isn't an antibody: gloves, pipette tips, tubes, buffers.
+        body: `Supplies are everything that isn't a reagent: gloves, pipette tips, tubes, buffers.
 
 1. Go to Supplies and click "+ New Supply."
 2. Enter the name, and optionally a category, vendor, catalog number and location.
@@ -577,13 +607,13 @@ The Cocktails page is only visible when the "Cocktails" setting is enabled by a 
 1. Go to the Cocktails page.
 2. Click "+ New."
 3. Fill in:
-   • Name — A descriptive name (e.g., "T-Cell Panel" or "B-Cell Cocktail")
+   • Recipe Name — A descriptive name (e.g., "T-Cell Panel" or "B-Cell Cocktail")
    • Shelf Life (days) — How long a prepared lot is usable
    • Max Renewals — How many times a lot can be renewed (leave blank for unlimited)
 4. Add components:
    • Select an antibody from your inventory for each component
    • Optionally enter a volume in microliters
-   • Use "+ Add Component" to add more rows
+   • Use "+ Component" to add more rows
    • You can also type a free-text name for non-antibody components (e.g., "Brilliant Stain Buffer")
 5. Click "Create."
 
@@ -613,7 +643,7 @@ Editing a cocktail definition does not affect lots that have already been prepar
    • Lot Number — A unique identifier for this batch
    • Preparation Date — When you mixed it (defaults to today)
    • Expiration Date — Auto-calculated from shelf life, but you can adjust it
-   • Test Count — How many tests this batch provides (optional)
+   • Number of Tests — How many tests this batch provides (optional)
 4. For each component, select which source lot from your inventory was used. This creates full traceability from the cocktail back to individual reagent lots.
 5. Click "Prepare Lot."
 
@@ -665,7 +695,8 @@ To see archived lots, toggle "Show inactive" at the bottom of the cocktail's lot
       {
         id: "cocktail-documents",
         title: "How to Upload Documents to a Cocktail Lot",
-        body: `You can attach documents (validation reports, COAs, etc.) to any cocktail lot.
+        role: "supervisor",
+        body: `Supervisors and Admins can attach documents (validation reports, COAs, etc.) to any cocktail lot.
 
 1. Find the lot on the Cocktails page and click it to expand.
 2. Click the "Documents" button.
@@ -692,7 +723,7 @@ Uploaded documents appear in the modal list. Click a document name to download i
 3. Fill in:
    • Full Name
    • Email address
-   • Role — Choose from Supervisor, Tech, or Read Only
+   • Role — Choose from Lab Admin, Supervisor, Tech, or Read Only
 4. Click "Create User."
 5. An invitation email is sent to the user with a link to set their password.
 
@@ -738,6 +769,9 @@ If you're a Lab Admin resetting another user's password:
 
 Available settings:
 
+Lab name
+Click "Rename" to change the name shown in the sidebar, reports and emails.
+
 Sealed counts only
 When ON, the dashboard and inventory skip opened/depleted vial tracking and only count sealed inventory. Useful for labs that only track unopened stock.
 
@@ -753,14 +787,29 @@ When ON (the default), an antibody that drops below its Low Stock Amount gets an
 Expiry warning
 Set the number of days before expiration to flag lots as expiring soon. Lots within this window appear in the "Expiring Lots" section on the Dashboard. Accepts values from 1 to 365.
 
+Daily alert email
+Each morning, Supervisors and Admins get one email listing lots that just entered the expiry warning window or are waiting for QC.
+
+Monthly spend email
+At the start of each month, Lab Admins get an email with what the lab spent on orders the month before, by vendor and category.
+
 Storage tracking
 When ON, the Storage page is visible and storage-related options appear in scan workflows. When OFF, all storage features are hidden. Useful for labs that don't track physical vial locations.
+
+Supplies
+When ON (the default), the Supplies page is visible for gloves, tips, buffers and other stock that isn't a reagent.
 
 Cocktail tracking
 When ON, the Cocktails page is visible and cocktail recipe management is enabled. When OFF, all cocktail features are hidden.
 
 Single Sign-On (SSO)
 SSO is available on enterprise plans. If enabled for your lab, a "Configure" button appears to set up Microsoft Entra ID or Google Workspace.
+
+Export all lab data
+Downloads one zip with every record as spreadsheets (reagents, lots, vials, supplies, orders, audit trail) and every uploaded document.
+
+Sites
+Click "Add a site" to open another location with its own staff, inventory and QC, billed together with your lab.
 
 The "Support access" toggle is located on the Support page, not on Settings. See "How to Enable Support Access" for details.
 
@@ -797,10 +846,10 @@ Privacy: Support access is OFF by default when your lab is created. Only a Lab A
         id: "review-lot-requests",
         title: "How to Review Lot Requests",
         role: "supervisor",
-        body: `When Tech users register new lots for antibodies that don't exist yet, they're submitted as requests for review.
+        body: `When Tech users register a lot for a reagent that doesn't exist in LabAid yet, it's submitted as a request for review.
 
-1. Go to the Dashboard. The "Pending" card shows how many requests are waiting.
-2. Click the Pending card to expand the list.
+1. Go to the Dashboard. The "Pending Antibodies" card shows how many requests are waiting (the Dashboard link in the sidebar shows the count too).
+2. Click the card to expand the list.
 3. Each request shows: the proposed antibody name, who submitted it, lot number, quantity, and submission date.
 4. Click "Review" on a request to open the review modal.
 5. You can see all the proposed details — antibody info, lot number, expiration, quantity, storage choice, and any notes.
@@ -857,15 +906,17 @@ Usage by Lot — Consumption analytics per lot: vials received vs consumed, aver
 
 Usage by Month — Monthly consumption trend: vials opened, active lots, and average usage rate per week for each month.
 
+Spend — (Supervisors and Admins) What the lab spent on placed orders, by month, vendor and category.
+
 Orders — Every order, reagents and supplies, with who requested and placed it, PO and vendor order numbers, cost, expected and delivered dates, days to deliver, lots received and how many documents are attached. Filter by reagent, vendor, status (or all open orders) and requested date.
 
 Cocktail Lots — Cocktail lot traceability: recipe, source lots, preparation and expiration dates, QC status, and renewals. Filter by cocktail recipe.
 
-Admin Activity — User management, settings changes, support sessions, and other administrative actions.
+Admin Activity — (Admins only) User management, settings changes, support sessions, and other administrative actions.
 
 Audit Trail Export — Full audit log with user, action, entity, and timestamps. Filterable by date range, entity type, and action.
 
-All reports are available to every user in the lab.`,
+Every other report is available to everyone in the lab, including Read Only users.`,
       },
       {
         id: "billing",
@@ -881,11 +932,13 @@ Trial:
 A pricing card shows the plan details, included features, and a "Subscribe Now" button. A message shows how many days remain in your free trial. Click "Subscribe Now" to choose a payment method (card or invoice).
 
 Active subscription:
-The page shows your plan name and status badge, annual price, a "Manage Billing" button (opens the Stripe customer portal), renewal date, and detail cards for Current Period, Next Payment, Payment Method, Billing Email, and Customer Since. A "What's included" section lists all plan features.
+The page shows your plan name and status badge, price, a "Manage Billing" button (opens the Stripe customer portal), renewal date, and detail cards for Current Period, Next Payment, Payment Method, Billing Email, and Customer Since. A "What's included" section lists all plan features.
 
 Enterprise plans show single sign-on (Microsoft Entra ID or Google Workspace), done-for-you setup, priority support, and help with purchasing paperwork. Standard plans can upgrade to Enterprise using the "Upgrade to Enterprise" button that appears at the bottom.
 
-If your payment method is "Card (auto-charge)," a "Switch to invoice" link appears next to it.
+If you pay monthly, a "Switch to yearly" button shows how much you'd save. If you pay yearly by card, a "Switch to invoice" link appears next to the payment method.
+
+Extra sites added from Settings are billed on the same subscription and listed under "Extra Sites."
 
 Past Due:
 A warning banner explains that your payment is past due. The main button changes to "Update Payment" so you can fix the payment method via the Stripe portal.
@@ -897,29 +950,30 @@ Non-admin users cannot see or access the Billing page. If your subscription laps
       },
       {
         id: "submit-ticket",
-        title: "How to Submit a Support Ticket",
-        body: `Use support tickets to report issues or ask questions to the LabAid team.
+        title: "How to Get Help from LabAid Support",
+        body: `You can reach the LabAid team two ways: a support ticket from inside the app, or an email to support@labaid.io. Anyone in the lab can email. Tickets are opened by Supervisors and Admins, so Techs and Read Only users can email or ask their Supervisor to open one.
 
+To open a ticket:
 1. Go to Support and switch to the "Tickets" tab.
 2. Click "+ New Ticket."
 3. Enter a subject line summarizing your issue.
-4. Describe the problem in detail in the message area. Include specifics like lot numbers, antibody names, or error messages.
+4. Describe the problem in detail. Include specifics like lot numbers, reagent names, what you clicked, and any error message.
 5. Click "Submit Ticket."
 
-Your ticket appears in the list with an "Open" status badge.
+Your ticket appears in the list with an "Open" status badge. Every Supervisor and Admin in your lab can see it and reply.
 
-Replying to a ticket:
-1. Click any ticket to expand it.
-2. View the full conversation thread with timestamps.
-3. Type a reply in the text area at the bottom and click "Reply."
+When LabAid replies:
+• The person who opened the ticket gets an email, and the reply appears on the ticket.
+• Click the ticket to read the conversation, type in the box at the bottom and click "Reply."
+• If a ticket was resolved but the problem is back, just reply. The ticket reopens.
 
 Status badges tell you where things stand:
-• Open — Awaiting response
-• In Progress — Support is actively working on it
-• Resolved — Issue has been addressed
-• Closed — Ticket is closed
+• Open — Waiting for LabAid
+• In Progress — LabAid is working on it
+• Resolved — LabAid has answered or fixed it
+• Closed — Finished
 
-Tip: Enable Support Access (see "How to Enable Support Access") if you need the support team to look at your data directly.`,
+Tip: If the support team needs to look at your lab's data, a Lab Admin can turn on Support Access (see "How to Enable Support Access").`,
       },
     ],
   },

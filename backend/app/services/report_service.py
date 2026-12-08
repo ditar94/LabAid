@@ -540,6 +540,7 @@ ADMIN_ACTIONS = [
     "storage_unit.deleted",
     "cocktail_recipe.created",
     "cocktail_recipe.updated",
+    "ticket.status_changed",
 ]
 
 ACTION_LABELS = {
@@ -561,6 +562,7 @@ ACTION_LABELS = {
     "storage_unit.deleted": "Storage Unit Deleted",
     "cocktail_recipe.created": "Cocktail Recipe Created",
     "cocktail_recipe.updated": "Cocktail Recipe Updated",
+    "ticket.status_changed": "Support Ticket Status Changed",
 }
 
 

@@ -1,0 +1,4 @@
+# Cloudflare Web Analytics site token (public by design, shown in page source) in PR #185's first commit.
+735e6e3bc355ea98e0fda0b53d29f06ff24139e6:frontend/about.html:generic-api-key:610
+735e6e3bc355ea98e0fda0b53d29f06ff24139e6:frontend/pricing.html:generic-api-key:956
+735e6e3bc355ea98e0fda0b53d29f06ff24139e6:frontend/index.html:generic-api-key:1553

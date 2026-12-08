@@ -89,7 +89,8 @@ export function useVialActions({
           cell_id: openTarget.id,
           qc_override_reason: qcOverrideReason || null,
         });
-        onSuccess?.(`Vial opened from cell ${openTarget.label}. Status updated.`);
+        // Labs without storage tracking open from the scan result, where there's no cell to name
+        onSuccess?.(openTarget.label ? `Vial opened from cell ${openTarget.label}. Status updated.` : "Vial opened. Status updated.");
         setOpenTarget(null);
         await onRefresh?.();
       } catch (err: any) {
