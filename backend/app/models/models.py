@@ -536,6 +536,26 @@ class AuditLog(Base):
     user = relationship("User")
 
 
+class PlatformAuditLog(Base):
+    """Append-only record of changes to LabAid's own staff accounts (super admins).
+
+    These changes belong to no lab, so they can't go in ``audit_log``, whose rows are
+    always a lab's. Rows are never edited or deleted (a database trigger refuses it).
+    """
+    __tablename__ = "platform_audit_log"
+    __table_args__ = (Index("ix_platform_audit_log_created", "created_at"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    actor_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    action = Column(String(100), nullable=False)  # e.g. "super_admin.invited"
+    target_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    actor = relationship("User", foreign_keys=[actor_id])
+    target_user = relationship("User", foreign_keys=[target_user_id])
+
+
 class SupportTicket(Base):
     """A question or problem a lab member sent to LabAid support."""
     __tablename__ = "support_tickets"

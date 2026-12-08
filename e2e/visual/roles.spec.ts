@@ -135,6 +135,14 @@ for (const role of ROLES) {
         else await expect(card, `${title} for ${role}`).toHaveCount(0);
       }
     });
+
+    // Managing LabAid's own staff is for super admins only, whatever the lab role.
+    test("super admins screen", async ({ page }) => {
+      await open(page, "super-admins");
+      await expect(page.locator("nav.sidebar").getByRole("link", { name: "Super Admins" })).toHaveCount(0);
+      await expect(page.getByText("This page is only available to LabAid super admins.", { exact: true })).toBeVisible();
+      await expect(page.locator("main").getByRole("button", { name: "+ Invite Super Admin" })).toHaveCount(0);
+    });
   });
 }
 
