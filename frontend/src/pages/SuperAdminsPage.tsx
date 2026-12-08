@@ -10,6 +10,7 @@ import { useToast } from "../context/ToastContext";
 import { Modal } from "../components/Modal";
 import TableSkeleton from "../components/TableSkeleton";
 import { formatDate, formatDateTime } from "../utils/format";
+import { errorDetail } from "../utils/supplies";
 
 /** Readable text for each history action the API records. */
 const HISTORY_LABEL: Record<string, string> = {
@@ -83,8 +84,8 @@ function SuperAdminsContent({ currentUserId }: { currentUserId: string }) {
       setForm({ full_name: "", email: "" });
       setShowForm(false);
       refresh();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to send the invite");
+    } catch (err) {
+      setError(errorDetail(err, "Failed to send the invite"));
     } finally {
       setSubmitting(false);
     }
@@ -98,8 +99,8 @@ function SuperAdminsContent({ currentUserId }: { currentUserId: string }) {
       const res = await api.post<SuperAdmin>(`/admin/super-admins/${admin.id}/resend-invite`);
       showNotice(res.data);
       refresh();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to resend the invite");
+    } catch (err) {
+      setError(errorDetail(err, "Failed to resend the invite"));
     } finally {
       setBusyId(null);
     }
@@ -113,8 +114,8 @@ function SuperAdminsContent({ currentUserId }: { currentUserId: string }) {
       addToast(`${admin.full_name} ${isActive ? "reactivated" : "deactivated"}`, "success");
       setDeactivatePrompt(null);
       refresh();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to update the account");
+    } catch (err) {
+      setError(errorDetail(err, "Failed to update the account"));
     } finally {
       setBusyId(null);
     }
