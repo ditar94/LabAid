@@ -4,8 +4,9 @@ import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import TermsContent from "../components/TermsContent";
+import { TERMS_EFFECTIVE_DATE } from "../utils/legal";
 
-/** Show the Terms of Use with a link back to the app or to sign-in. */
+/** Show the Terms of Use with a link back to the app, or to the homepage for visitors who are signed out. */
 export default function TermsPage() {
   const { user } = useAuth();
 
@@ -16,13 +17,21 @@ export default function TermsPage() {
       <div className="login-orb login-orb-3" aria-hidden="true" />
 
       <div className="login-card login-card--terms">
-        <Link to={user ? "/" : "/login"} className="terms-back-link">
-          <ArrowLeft size={16} />
-          {user ? "Back" : "Back to Login"}
-        </Link>
+        {user ? (
+          <Link to="/" className="terms-back-link">
+            <ArrowLeft size={16} />
+            Back
+          </Link>
+        ) : (
+          // The homepage is static HTML outside the app, so a router Link would land on sign-in.
+          <a href="/" className="terms-back-link">
+            <ArrowLeft size={16} />
+            Back to Home
+          </a>
+        )}
 
         <h1>Terms of Use</h1>
-        <p className="terms-effective">Effective Date: February 8, 2026</p>
+        <p className="terms-effective">Effective Date: {TERMS_EFFECTIVE_DATE}</p>
 
         <div className="terms-content">
           <TermsContent />

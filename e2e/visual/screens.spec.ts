@@ -300,3 +300,14 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
     });
   });
 }
+
+// The legal pages are the one copy of the Terms and Privacy Policy, linked from
+// the homepage, pricing and about pages for people who aren't signed in.
+test.describe("signed out", () => {
+  for (const screen of ["terms", "privacy"]) {
+    test(screen, async ({ page }) => {
+      await open(page, screen);
+      await expect(page).toHaveScreenshot(`signed-out/${screen}.png`, { fullPage: true });
+    });
+  }
+});
