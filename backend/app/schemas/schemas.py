@@ -76,6 +76,46 @@ class UserCreateResponse(UserOut):
     joined_existing_account: bool = False
 
 
+class SuperAdminInvite(BaseModel):
+    """Someone to invite as a LabAid super admin; they get an email to set their password."""
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=200)
+
+
+class SuperAdminUpdate(BaseModel):
+    """Deactivate (``False``) or reactivate (``True``) a super admin."""
+    is_active: bool
+
+
+class SuperAdminOut(BaseModel):
+    """A super admin as the Super admins screen lists them.
+
+    ``invite_pending`` means they haven't set a password yet; ``invite_expires_at`` says
+    when their current link stops working.
+    """
+    id: UUID
+    email: str
+    full_name: str
+    is_active: bool
+    invite_pending: bool
+    invite_expires_at: datetime | None = None
+    created_at: datetime | None = None
+    # Set only by invite and resend: whether the email went out.
+    invite_sent: bool | None = None
+    # Filled only where email is off (local dev), like UserCreateResponse.
+    set_password_link: str | None = None
+
+
+class SuperAdminHistoryOut(BaseModel):
+    """One change to the super admin list, newest first on the screen."""
+    id: UUID
+    action: str
+    actor_name: str
+    target_name: str
+    note: str | None = None
+    created_at: datetime | None = None
+
+
 class LabSeatOut(BaseModel):
     """A lab the signed-in person can switch to."""
     lab_id: UUID

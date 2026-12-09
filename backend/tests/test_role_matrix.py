@@ -285,6 +285,11 @@ ROLE_POLICY = {
     ("POST", "/api/admin/backfill-trial-subscriptions"): SUPER_ADMIN_ONLY,
     ("POST", "/api/admin/reconcile-subscriptions"): SUPER_ADMIN_ONLY,
     ("GET", "/api/admin/billing-metrics"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/admin/super-admins"): SUPER_ADMIN_ONLY,
+    ("GET", "/api/admin/super-admins/history"): SUPER_ADMIN_ONLY,
+    ("POST", "/api/admin/super-admins"): SUPER_ADMIN_ONLY,
+    ("POST", "/api/admin/super-admins/{user_id}/resend-invite"): SUPER_ADMIN_ONLY,
+    ("PATCH", "/api/admin/super-admins/{user_id}"): SUPER_ADMIN_ONLY,
     # stripe_webhook
     ("POST", "/api/stripe/webhook"): PUBLIC,
     ("DELETE", "/api/stripe/events/cleanup"): SUPER_ADMIN_ONLY,

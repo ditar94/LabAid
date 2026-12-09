@@ -25,6 +25,32 @@ export interface User {
   primary_user_id?: string | null;
 }
 
+/** A LabAid super admin as the Super Admins page lists them. */
+export interface SuperAdmin {
+  id: string;
+  email: string;
+  full_name: string;
+  is_active: boolean;
+  /** True until they set a password from their invite link. */
+  invite_pending: boolean;
+  invite_expires_at: string | null;
+  created_at: string | null;
+  /** Set only on an invite or resend response: whether the email went out. */
+  invite_sent?: boolean | null;
+  /** Dev only (console email backend). */
+  set_password_link?: string | null;
+}
+
+/** One change to the super admin list. */
+export interface SuperAdminHistoryEntry {
+  id: string;
+  action: string;
+  actor_name: string;
+  target_name: string;
+  note: string | null;
+  created_at: string | null;
+}
+
 /** A group of labs that can share people (managed by super admins). */
 export interface Organization {
   id: string;

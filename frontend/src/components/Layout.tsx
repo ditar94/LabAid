@@ -48,6 +48,7 @@ import {
   BarChart3,
   ShoppingCart,
   FileText,
+  ShieldCheck,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { version } from "../../package.json";
@@ -430,6 +431,12 @@ export default function Layout() {
                 <NavLink to="/analytics" onClick={handleNavClick}>
                   <BarChart3 className="nav-icon" />
                   Analytics
+                </NavLink>
+              )}
+              {isSuperAdmin && (
+                <NavLink to="/super-admins" onClick={handleNavClick}>
+                  <ShieldCheck className="nav-icon" />
+                  Super Admins
                 </NavLink>
               )}
               {isSupervisor && (
