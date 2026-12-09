@@ -134,33 +134,8 @@ window.openDemoModal = openDemoModal;
 window.closeDemoModal = closeDemoModal;
 window.handleDemoSubmit = handleDemoSubmit;
 
-/* Terms modal */
-function openTermsModal() {
-  document.getElementById('terms-overlay').classList.add('open');
-}
-function closeTermsModal() {
-  document.getElementById('terms-overlay').classList.remove('open');
-}
-document.getElementById('terms-overlay').addEventListener('click', function(e) {
-  if (e.target === this) closeTermsModal();
-});
-window.openTermsModal = openTermsModal;
-window.closeTermsModal = closeTermsModal;
-
-/* Privacy modal */
-function openPrivacyModal() {
-  document.getElementById('privacy-overlay').classList.add('open');
-}
-function closePrivacyModal() {
-  document.getElementById('privacy-overlay').classList.remove('open');
-}
-document.getElementById('privacy-overlay').addEventListener('click', function(e) {
-  if (e.target === this) closePrivacyModal();
-});
-window.openPrivacyModal = openPrivacyModal;
-window.closePrivacyModal = closePrivacyModal;
-
 // Open modals if navigated with hash
 if (window.location.hash === '#demo') openDemoModal();
-if (window.location.hash === '#terms') openTermsModal();
-if (window.location.hash === '#privacy') openPrivacyModal();
+// Old links to the homepage's own legal popups (#terms, #privacy) now go to the one shared copy.
+if (window.location.hash === '#terms') window.location.replace('/terms');
+if (window.location.hash === '#privacy') window.location.replace('/privacy');

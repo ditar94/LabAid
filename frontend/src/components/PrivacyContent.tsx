@@ -356,7 +356,7 @@ export default function PrivacyContent() {
         <h2>12. Changes to This Privacy Policy</h2>
         <p>
           We may update this Privacy Policy from time to time. When we make changes, we will update
-          the "Last Updated" date at the top of this document. For material changes, we will notify
+          the "Effective Date" at the top of this document. For material changes, we will notify
           lab administrators via email. Continued use of the Service after changes take effect
           constitutes acceptance of the updated policy.
         </p>
