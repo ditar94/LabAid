@@ -990,6 +990,8 @@ class GlobalSearchLot(BaseModel):
     lot_number: str
     antibody_target: str | None
     antibody_fluorochrome: str | None
+    # IVD kits have a product name and no target or fluorochrome.
+    antibody_name: str | None = None
     qc_status: QCStatus
     vendor_barcode: str | None
 
