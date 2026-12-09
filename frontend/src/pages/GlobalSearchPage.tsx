@@ -103,6 +103,7 @@ export default function GlobalSearchPage() {
             <Building2 size={16} style={{ marginRight: 6, verticalAlign: -2 }} />
             Labs ({results.labs.length})
           </h3>
+          <div className="table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -114,13 +115,13 @@ export default function GlobalSearchPage() {
             <tbody>
               {results.labs.map((lab) => (
                 <tr key={lab.id}>
-                  <td>{lab.name}</td>
-                  <td>
+                  <td data-label="Name">{lab.name}</td>
+                  <td data-label="Status">
                     <span className={`badge ${lab.is_active ? "badge-success" : "badge-danger"}`}>
                       {lab.is_active ? "Active" : "Suspended"}
                     </span>
                   </td>
-                  <td>
+                  <td className="action-btns" data-label="Actions">
                     <button
                       className="btn-sm"
                       onClick={() => handleEnterLab(lab.id)}
@@ -132,6 +133,7 @@ export default function GlobalSearchPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -141,6 +143,7 @@ export default function GlobalSearchPage() {
             <FlaskConical size={16} style={{ marginRight: 6, verticalAlign: -2 }} />
             Reagents ({results.antibodies.length})
           </h3>
+          <div className="table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -156,20 +159,20 @@ export default function GlobalSearchPage() {
             <tbody>
               {results.antibodies.map((ab) => (
                 <tr key={ab.id}>
-                  <td>
+                  <td data-label="Target">
                     {ab.name || ab.target || "—"}
                     {ab.components && ab.components.length > 0 && (
                       <span className="component-list">Contains: {ab.components.map(c => `${c.target}-${c.fluorochrome}`).join(", ")}</span>
                     )}
                   </td>
-                  <td>{ab.fluorochrome || "—"}</td>
-                  <td><span className={`badge badge-designation-${ab.designation}`}>{ab.designation.toUpperCase()}</span></td>
-                  <td>{ab.clone || "—"}</td>
-                  <td style={{ fontFamily: "var(--font-mono)" }}>{ab.catalog_number ? <>{ab.catalog_number} <CopyButton value={ab.catalog_number} /></> : "—"}</td>
-                  <td>
+                  <td data-label="Fluorochrome">{ab.fluorochrome || "—"}</td>
+                  <td data-label="Designation"><span className={`badge badge-designation-${ab.designation}`}>{ab.designation.toUpperCase()}</span></td>
+                  <td data-label="Clone">{ab.clone || "—"}</td>
+                  <td data-label="Catalog #" style={{ fontFamily: "var(--font-mono)" }}>{ab.catalog_number ? <>{ab.catalog_number} <CopyButton value={ab.catalog_number} /></> : "—"}</td>
+                  <td data-label="Lab">
                     <span className="badge badge-info">{ab.lab_name}</span>
                   </td>
-                  <td>
+                  <td className="action-btns" data-label="Actions">
                     <button
                       className="btn-sm"
                       onClick={() => handleEnterLab(ab.lab_id, "/inventory")}
@@ -181,6 +184,7 @@ export default function GlobalSearchPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -190,6 +194,7 @@ export default function GlobalSearchPage() {
             <TestTubes size={16} style={{ marginRight: 6, verticalAlign: -2 }} />
             Lots ({results.lots.length})
           </h3>
+          <div className="table-scroll mobile-cards">
           <table>
             <thead>
               <tr>
@@ -203,23 +208,23 @@ export default function GlobalSearchPage() {
             <tbody>
               {results.lots.map((lot) => (
                 <tr key={lot.id}>
-                  <td style={{ fontFamily: "var(--font-mono)" }}>{lot.lot_number}</td>
-                  <td>
+                  <td data-label="Lot #" style={{ fontFamily: "var(--font-mono)" }}>{lot.lot_number}</td>
+                  <td data-label="Reagent">
                     {antibodyLabel({
                       name: lot.antibody_name,
                       target: lot.antibody_target,
                       fluorochrome: lot.antibody_fluorochrome,
                     })}
                   </td>
-                  <td>
+                  <td data-label="QC Status">
                     <span className={`badge ${qcBadgeClass(lot.qc_status)}`}>
                       {lot.qc_status}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Lab">
                     <span className="badge badge-info">{lot.lab_name}</span>
                   </td>
-                  <td>
+                  <td className="action-btns" data-label="Actions">
                     <button
                       className="btn-sm"
                       onClick={() => handleEnterLab(lot.lab_id, "/inventory")}
@@ -231,6 +236,7 @@ export default function GlobalSearchPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </div>

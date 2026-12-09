@@ -11,7 +11,7 @@
  * on iPhone only, before the screenshot comparison. A failure fails the check
  * outright; the visual-change-reviewed label can't wave it through.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile } from "./roles";
 
 const SIGNED_OUT = "signed out";
@@ -23,6 +23,38 @@ const ACCOUNT_SCREENS: [string, string[]][] = [
   [SIGNED_OUT, ["terms", "privacy"]],
 ];
 
+/**
+ * Find every box on the page that scrolls sideways, every table cut off at the right
+ * edge, and the page itself if it's wider than the phone.
+ */
+async function sidewaysScrollers(page: Page): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready);
+  return page.evaluate(() => {
+    const found: string[] = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth + 1) {
+      found.push(`the page is ${root.scrollWidth}px wide on a ${root.clientWidth}px screen`);
+    }
+    for (const el of document.querySelectorAll<HTMLElement>("body *")) {
+      const { overflowX } = getComputedStyle(el);
+      if (overflowX !== "auto" && overflowX !== "scroll") continue;
+      if (el.clientWidth === 0 || el.scrollWidth <= el.clientWidth + 1) continue;
+      const what = el.querySelector("th")?.textContent?.trim() || el.className || el.tagName;
+      found.push(`a box scrolls sideways (${el.scrollWidth}px in ${el.clientWidth}px), starting "${what}"`);
+    }
+    // A wide table inside a box with overflow hidden neither scrolls nor widens the
+    // page: its last columns are simply cut off (Global Search results did this).
+    for (const table of document.querySelectorAll<HTMLElement>("table")) {
+      const { right, width } = table.getBoundingClientRect();
+      if (width > 0 && right > root.clientWidth + 1) {
+        const what = table.querySelector("th")?.textContent?.trim() || table.className || "table";
+        found.push(`a table runs past the screen edge (to ${Math.round(right)}px on a ${root.clientWidth}px screen), starting "${what}"`);
+      }
+    }
+    return found;
+  });
+}
+
 for (const [account, screens] of ACCOUNT_SCREENS) {
   test.describe(account, () => {
     if (account !== SIGNED_OUT) test.use({ storageState: authFile(account) });
@@ -31,24 +63,27 @@ for (const [account, screens] of ACCOUNT_SCREENS) {
       test(screen, async ({ page }) => {
         await page.goto(`/${screen}`);
         await page.waitForLoadState("networkidle");
-        await page.evaluate(() => document.fonts.ready);
-        const overflow = await page.evaluate(() => {
-          const found: string[] = [];
-          const root = document.documentElement;
-          if (root.scrollWidth > root.clientWidth + 1) {
-            found.push(`the page is ${root.scrollWidth}px wide on a ${root.clientWidth}px screen`);
-          }
-          for (const el of document.querySelectorAll<HTMLElement>("body *")) {
-            const { overflowX } = getComputedStyle(el);
-            if (overflowX !== "auto" && overflowX !== "scroll") continue;
-            if (el.clientWidth === 0 || el.scrollWidth <= el.clientWidth + 1) continue;
-            const what = el.querySelector("th")?.textContent?.trim() || el.className || el.tagName;
-            found.push(`a box scrolls sideways (${el.scrollWidth}px in ${el.clientWidth}px), starting "${what}"`);
-          }
-          return found;
-        });
+        const overflow = await sidewaysScrollers(page);
         expect(overflow, "Sideways scrolling on a phone").toEqual([]);
       });
     }
   });
 }
+
+// Global Search is empty until the super admin types, so its result tables
+// (labs, reagents, lots) need a search to be checked at all. "4" finds CD4 and
+// CD45 and the SX24 lots in the seeded lab; "Lab" finds labs.
+test.describe(`${SUPER_ADMIN} search results`, () => {
+  test.use({ storageState: authFile(SUPER_ADMIN) });
+  for (const query of ["4", "Lab"]) {
+    test(`global-search "${query}"`, async ({ page }) => {
+      await page.goto("/global-search");
+      const box = page.getByRole("searchbox").or(page.locator("main input")).first();
+      await box.fill(query);
+      await box.press("Enter");
+      await expect(page.locator("main table").first()).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await sidewaysScrollers(page), "Sideways scrolling on a phone").toEqual([]);
+    });
+  }
+});
