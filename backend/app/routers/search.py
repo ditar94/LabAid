@@ -111,18 +111,23 @@ def global_search(
     )
 
     # Resolve antibody info for lots
-    ab_cache: dict[str, tuple[str | None, str | None]] = {}
+    ab_cache: dict[str, tuple[str | None, str | None, str | None]] = {}
 
-    def get_ab_info(antibody_id) -> tuple[str | None, str | None]:
+    def get_ab_info(antibody_id) -> tuple[str | None, str | None, str | None]:
+        """Target, fluorochrome and product name of a lot's reagent, looked up once per reagent."""
         key = str(antibody_id)
         if key not in ab_cache:
-            ab = db.query(Antibody.target, Antibody.fluorochrome).filter(Antibody.id == antibody_id).first()
-            ab_cache[key] = (ab.target, ab.fluorochrome) if ab else (None, None)
+            ab = (
+                db.query(Antibody.target, Antibody.fluorochrome, Antibody.name)
+                .filter(Antibody.id == antibody_id)
+                .first()
+            )
+            ab_cache[key] = (ab.target, ab.fluorochrome, ab.name) if ab else (None, None, None)
         return ab_cache[key]
 
     lots = []
     for lot in lot_rows:
-        target, fluoro = get_ab_info(lot.antibody_id)
+        target, fluoro, name = get_ab_info(lot.antibody_id)
         lots.append(
             GlobalSearchLot(
                 id=lot.id,
@@ -131,6 +136,7 @@ def global_search(
                 lot_number=lot.lot_number,
                 antibody_target=target,
                 antibody_fluorochrome=fluoro,
+                antibody_name=name,
                 qc_status=lot.qc_status,
                 vendor_barcode=lot.vendor_barcode,
             )

@@ -9,6 +9,7 @@ import CopyButton from "../components/CopyButton";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { qcBadgeClass } from "../components/QcBadge";
+import { antibodyLabel } from "../utils/format";
 
 /**
  * Search as the user types (debounced, cancelling the previous request) and let the super
@@ -204,9 +205,11 @@ export default function GlobalSearchPage() {
                 <tr key={lot.id}>
                   <td style={{ fontFamily: "var(--font-mono)" }}>{lot.lot_number}</td>
                   <td>
-                    {lot.antibody_target && lot.antibody_fluorochrome
-                      ? `${lot.antibody_target}-${lot.antibody_fluorochrome}`
-                      : "—"}
+                    {antibodyLabel({
+                      name: lot.antibody_name,
+                      target: lot.antibody_target,
+                      fluorochrome: lot.antibody_fluorochrome,
+                    })}
                   </td>
                   <td>
                     <span className={`badge ${qcBadgeClass(lot.qc_status)}`}>

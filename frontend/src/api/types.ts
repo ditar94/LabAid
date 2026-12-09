@@ -591,6 +591,8 @@ export interface GlobalSearchLot {
   lot_number: string;
   antibody_target: string | null;
   antibody_fluorochrome: string | null;
+  /** An IVD kit's product name; kits have no target or fluorochrome. */
+  antibody_name: string | null;
   qc_status: QCStatus;
   vendor_barcode: string | null;
 }

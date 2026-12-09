@@ -89,3 +89,16 @@ class TestCountSheet:
         rows = client.get("/api/stock-count/sheet", headers=_headers(admin_user)).json()
 
         assert [r["antibody"] for r in rows] == ["Multitest 6-Color TBNK"]
+
+
+class TestGlobalSearchLots:
+    """The super admin's search names an IVD kit's lot by the kit, not a blank."""
+    def test_kit_lot_carries_kit_name(self, client, db, lab, super_token):
+        kit = _kit(db, lab)
+        db.add(Lot(id=uuid.uuid4(), lab_id=lab.id, antibody_id=kit.id, lot_number="KITLOT-77"))
+        db.commit()
+        r = client.get("/api/search/global", params={"q": "KITLOT-77"}, headers={"Authorization": f"Bearer {super_token}"})
+        assert r.status_code == 200
+        [lot] = r.json()["lots"]
+        assert lot["antibody_name"] == "Multitest 6-Color TBNK"
+        assert lot["antibody_target"] is None
