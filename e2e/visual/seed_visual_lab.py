@@ -72,7 +72,7 @@ def main() -> None:
 
 
 def seed_platform(db, tech: User) -> None:
-    """Add what the super admin screens list: labs, demo leads and a ticket.
+    """Add what the super admin screens list: labs, demo leads, a ticket and fellow super admins.
 
     Long names and email addresses on purpose: they are what pushes a table
     wider than a phone.
@@ -84,6 +84,21 @@ def seed_platform(db, tech: User) -> None:
         full_name="Sue Super",
         role=UserRole.SUPER_ADMIN,
     ))
+    # A pending invite and a deactivated colleague, so the Super Admins screen shows
+    # every status and button.
+    for email, name, active in [
+        ("bartholomew.pendingsworth-invite@labaid-operations.example.com", "Bartholomew Pendingsworth", True),
+        ("former.colleague@labaid.example.com", "Dana Former", False),
+    ]:
+        db.add(User(
+            lab_id=None,
+            email=email,
+            hashed_password=hash_password(PASSWORD),
+            full_name=name,
+            role=UserRole.SUPER_ADMIN,
+            is_active=active,
+            must_change_password=active,
+        ))
     for name, status in [
         ("Massachusetts General Flow Cytometry Core Facility", "trial"),
         ("Brightwell Biotherapeutics Translational Immunology", "past_due"),

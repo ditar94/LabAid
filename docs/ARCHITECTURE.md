@@ -84,6 +84,8 @@ The All labs page (`/all-labs`, `GET /api/organizations/overview`) is the one pl
 
 `services/audit.py:log_audit()` appends a row to the `audit_log` table with before and after snapshots (the `snapshot_*` helpers). Audit rows are never updated or deleted, including when a lab deletes its data. The one exception is resetting a demo lab, which clears that lab's log through the `wipe_demo_audit_logs` database function (created in the `add_demo_environment` migration). The function briefly disables the `audit_log_immutable` trigger, which otherwise rejects every update and delete on the table. Any new code that changes data must call `log_audit()`. `log_audit()` marks an entry as support activity (`is_support_action`) whenever the acting user is a super admin working in a lab that isn't their own, so impersonated changes are flagged even if the caller doesn't pass the flag.
 
+Changes to LabAid's own staff accounts belong to no lab, so they go to a separate append-only `platform_audit_log` table (same immutability trigger function). Super admins invite, deactivate and reactivate each other from the Super Admins page (`routers/super_admins.py`, `services/super_admin_service.py`). An invite always creates a fresh lab-less account, never promotes an existing login, and nobody can deactivate themselves, so there is always an active super admin.
+
 The log shows each row's entity by name through `batch_resolve_audit_logs`. Antibodies are named with `services/labels.antibody_label` (an IVD kit's product name, else "CD3-PE"), which the count sheet, reports and emails also use, and `antibodyLabel` in `utils/format.ts` mirrors it in the frontend. Orders show as "Order: <item>".
 
 ### Roles

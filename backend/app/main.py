@@ -20,7 +20,7 @@ from app.models.models import Lab, User, UserRole
 from app.routers.auth import _set_auth_cookies
 
 from app.routers import admin, antibodies, audit, auth, auth_providers, bootstrap, cocktail_documents, cocktails, demo, internal, lots, lot_requests, order_documents, orders, reports, scan, search, sso, storage, stripe_webhook, supplies, vials, labs, documents, fluorochromes, tickets
-from app.routers import billing_support, organizations, stock_count
+from app.routers import billing_support, organizations, stock_count, super_admins
 
 # ── Structured JSON logging ──────────────────────────────────────────────
 
@@ -450,6 +450,7 @@ app.include_router(cocktail_documents.router)
 app.include_router(order_documents.router)
 app.include_router(sso.router)
 app.include_router(admin.router)
+app.include_router(super_admins.router)
 app.include_router(stripe_webhook.router)
 app.include_router(internal.router)
 app.include_router(demo.router)

@@ -15,7 +15,7 @@ export const LAB_SCREENS = [
   "tickets",
 ];
 /** Screens only LabAid staff use to run the platform. */
-export const SUPER_ADMIN_SCREENS = ["labs", "all-labs", "demos", "analytics", "tickets", "global-search", "users"];
+export const SUPER_ADMIN_SCREENS = ["labs", "all-labs", "demos", "analytics", "tickets", "global-search", "users", "super-admins"];
 export const PASSWORD = "VisualPass123!";
 
 /**

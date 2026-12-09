@@ -51,6 +51,7 @@ const LabsPage = lazyPreloaded(() => import("./pages/LabsPage"));
 const OrganizationPage = lazyPreloaded(() => import("./pages/OrganizationPage"));
 const FluorochromesPage = lazyPreloaded(() => import("./pages/FluorochromesPage"));
 const TicketsPage = lazyPreloaded(() => import("./pages/TicketsPage"));
+const SuperAdminsPage = lazyPreloaded(() => import("./pages/SuperAdminsPage"));
 const SettingsPage = lazyPreloaded(() => import("./pages/SettingsPage"));
 const BillingPage = lazyPreloaded(() => import("./pages/BillingPage"));
 const GlobalSearchPage = lazyPreloaded(() => import("./pages/GlobalSearchPage"));
@@ -162,6 +163,7 @@ function AppRoutes() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/global-search" element={<GlobalSearchPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/super-admins" element={<SuperAdminsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
