@@ -316,9 +316,9 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
 
 // Screens for people who aren't signed in: the legal pages (the one copy of the
 // Terms and Privacy Policy, linked from the homepage, pricing and about pages)
-// and the sign-in, sign-up and password reset cards.
+// and the sign-in, sign-up, password reset and first-run setup cards.
 test.describe("signed out", () => {
-  for (const screen of ["terms", "privacy", "login", "signup", "forgot-password"]) {
+  for (const screen of ["terms", "privacy", "login", "signup", "forgot-password", "setup"]) {
     test(screen, async ({ page }) => {
       await open(page, screen);
       await expect(page).toHaveScreenshot(`signed-out/${screen}.png`, { fullPage: true });

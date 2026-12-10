@@ -85,6 +85,7 @@ export default function SetupPage() {
               <label htmlFor="setup-name">Full Name</label>
               <input
                 id="setup-name"
+                type="text"
                 placeholder="Your full name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
