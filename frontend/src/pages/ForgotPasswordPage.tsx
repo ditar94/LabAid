@@ -53,7 +53,7 @@ export default function ForgotPasswordPage() {
 
         {submitted ? (
           <div style={{ textAlign: "center", padding: "8px 0 16px" }}>
-            <p style={{ marginBottom: 16 }}>Check your email for a reset link.</p>
+            <p className="login-message">Check your email for a reset link.</p>
             <Link to="/login" className="login-submit" style={{ display: "block", textAlign: "center", textDecoration: "none" }}>
               Back to Sign In
             </Link>

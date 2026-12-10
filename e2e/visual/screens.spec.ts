@@ -314,13 +314,23 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
   });
 }
 
-// The legal pages are the one copy of the Terms and Privacy Policy, linked from
-// the homepage, pricing and about pages for people who aren't signed in.
+// Screens for people who aren't signed in: the legal pages (the one copy of the
+// Terms and Privacy Policy, linked from the homepage, pricing and about pages)
+// and the sign-in, sign-up and password reset cards.
 test.describe("signed out", () => {
-  for (const screen of ["terms", "privacy"]) {
+  for (const screen of ["terms", "privacy", "login", "signup", "forgot-password"]) {
     test(screen, async ({ page }) => {
       await open(page, screen);
       await expect(page).toHaveScreenshot(`signed-out/${screen}.png`, { fullPage: true });
     });
   }
+
+  // The "Check your email" note once sent sat dark-on-dark and was all but invisible.
+  test("password reset sent", async ({ page }) => {
+    await open(page, "forgot-password");
+    await page.getByRole("textbox").first().fill("nobody@visuallab.io");
+    await page.getByRole("button", { name: "Send Reset Link" }).click();
+    await expect(page.getByText("Check your email for a reset link.")).toBeVisible();
+    await expect(page).toHaveScreenshot("signed-out/forgot-password-sent.png", { fullPage: true });
+  });
 });

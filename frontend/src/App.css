@@ -546,6 +546,13 @@ body {
   font-size: var(--text-sm);
 }
 
+/* Plain text on the dark sign-in card (e.g. "Check your email"). Without it the
+   paragraph takes the app's dark body text color and all but disappears. */
+.login-card .login-message {
+  color: var(--neutral-300);
+  margin-bottom: var(--space-md);
+}
+
 .login-card form {
   display: flex;
   flex-direction: column;
