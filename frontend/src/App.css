@@ -5645,6 +5645,11 @@ h2 .temp-badge {
   font-weight: 600;
 }
 
+/* Keep "12/2/26, 4:35 PM" on one line so each history row stays one line tall. */
+.supply-history-when {
+  white-space: nowrap;
+}
+
 .supply-table-note {
   font-size: var(--text-xs);
   color: var(--text-muted);

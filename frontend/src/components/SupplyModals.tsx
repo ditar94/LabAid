@@ -12,7 +12,7 @@ import { Modal } from "./Modal";
 import DatePicker from "./DatePicker";
 import SearchableSelect from "./SearchableSelect";
 import StockSummary from "./StockSummary";
-import { formatDate, formatDateTime } from "../utils/format";
+import { formatDate, formatDateTime, formatDateTimeShort } from "../utils/format";
 import { batchLabel, errorDetail } from "../utils/supplies";
 import { inPackages, pluralize } from "../utils/stock";
 
@@ -432,7 +432,7 @@ export function SupplyDetailModal({ supply, canChangeStock, canManage, onAction,
             <tbody>
               {movements.map((m) => (
                 <tr key={m.id}>
-                  <td>{formatDateTime(m.created_at)}</td>
+                  <td className="supply-history-when" title={formatDateTime(m.created_at)}>{formatDateTimeShort(m.created_at)}</td>
                   <td>
                     {MOVEMENT_LABEL[m.kind]}
                     {m.lot_number ? ` · Lot ${m.lot_number}` : ""}

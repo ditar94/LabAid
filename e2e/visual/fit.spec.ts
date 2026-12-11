@@ -87,3 +87,24 @@ test.describe(`${SUPER_ADMIN} search results`, () => {
     });
   }
 });
+
+// Popups have their own edges: a table can sit inside the phone screen and still
+// run past its card (the supply popup's History did when its times stopped wrapping).
+test.describe("popups fit their card", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("supply detail", async ({ page }) => {
+    await page.goto("/supplies");
+    await page.getByText("10 mL serological pipettes").first().click();
+    const card = page.locator(".modal-content").first();
+    await expect(card).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const overflow = await card.evaluate((modal) => {
+      // The popup's inner edge: a table that eats into the padding looks cut off.
+      const edge = modal.getBoundingClientRect().right - parseFloat(getComputedStyle(modal).paddingRight);
+      return [...modal.querySelectorAll("table")]
+        .filter((t) => t.getBoundingClientRect().right > edge + 1)
+        .map((t) => `a table runs to ${Math.round(t.getBoundingClientRect().right)}px, past the popup's edge at ${Math.round(edge)}px, starting "${t.querySelector("th")?.textContent?.trim()}"`);
+    });
+    expect(overflow, "A table runs past its popup on a phone").toEqual([]);
+  });
+});
