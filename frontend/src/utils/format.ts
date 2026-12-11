@@ -44,6 +44,15 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   return new Date(value).toLocaleString();
 }
 
+/**
+ * A compact date and time without seconds ("12/2/26, 4:35 PM"), for narrow history
+ * tables where the full timestamp would wrap onto two lines on a phone.
+ */
+export function formatDateTimeShort(value: string | Date | null | undefined): string {
+  if (!value) return "\u2014";
+  return new Date(value).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+}
+
 const ACTION_LABEL_OVERRIDES: Record<string, string> = {
   "support.impersonate_start": "Support session started",
   "support.impersonate_end": "Support session ended",
