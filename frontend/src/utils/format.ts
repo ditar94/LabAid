@@ -45,12 +45,16 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 }
 
 /**
- * A compact date and time without seconds ("12/2/26, 4:35 PM"), for narrow history
- * tables where the full timestamp would wrap onto two lines on a phone.
+ * A compact date and time for narrow history tables ("12/2, 4:35 PM"), so a row fits on
+ * one line in a phone popup. The year shows only when it isn't this year ("12/2/25, 4:35 PM");
+ * callers keep the full timestamp in a tooltip.
  */
 export function formatDateTimeShort(value: string | Date | null | undefined): string {
   if (!value) return "\u2014";
-  return new Date(value).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+  const d = new Date(value);
+  const thisYear = d.getFullYear() === new Date().getFullYear();
+  const date = d.toLocaleDateString(undefined, thisYear ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
+  return `${date}, ${d.toLocaleTimeString(undefined, { timeStyle: "short" })}`;
 }
 
 const ACTION_LABEL_OVERRIDES: Record<string, string> = {
