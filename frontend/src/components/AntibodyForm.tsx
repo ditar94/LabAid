@@ -479,7 +479,7 @@ export default function AntibodyForm({
               />,
               {
                 optional: true,
-                info: "When usable sealed vials (approved or awaiting QC, not expired) drop below this amount, LabAid flags the antibody for reorder and creates an order request.",
+                info: "When usable sealed vials (approved or awaiting QC, not expired) drop below this amount, LabAid flags the reagent for reorder and creates an order request.",
               }
             ),
             field("Min Approved Stock",
@@ -520,7 +520,7 @@ export default function AntibodyForm({
               />,
               {
                 optional: true,
-                info: "The most usable sealed vials you want on hand. Above this, the antibody shows as Overstocked and is listed in the daily alert email.",
+                info: "The most usable sealed vials you want on hand. Above this, the reagent shows as Overstocked and is listed in the daily alert email.",
               }
             )
           )}

@@ -137,7 +137,7 @@ export default function LotRequestReviewModal({ request, onClose, onSuccess }: P
           </div>
         )}
 
-        <h3 style={{ margin: "1rem 0 0.5rem" }}>Antibody</h3>
+        <h3 style={{ margin: "1rem 0 0.5rem" }}>Reagent</h3>
 
         <div className="form-row">
           <div className="form-group">

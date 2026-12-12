@@ -651,7 +651,7 @@ export default function InventoryPage() {
       invalidateInventory();
       refreshFluorochromes();
     } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to create antibody");
+      setError(err.response?.data?.detail || "Failed to create reagent");
     } finally {
       setLoading(false);
     }
@@ -830,7 +830,7 @@ export default function InventoryPage() {
       invalidateInventory();
       refreshFluorochromes();
     } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to update antibody");
+      setError(err.response?.data?.detail || "Failed to update reagent");
     } finally {
       setEditAbLoading(false);
     }
@@ -863,7 +863,7 @@ export default function InventoryPage() {
         <div className="detail-header" style={{ justifyContent: "space-between" }}>
           {canEdit ? (
             <button className="btn-chip btn-chip-secondary" onClick={() => openEditForm(row.antibody)}>
-              Edit Antibody
+              Edit Reagent
             </button>
           ) : <span />}
           {canReceive && (
@@ -980,7 +980,7 @@ export default function InventoryPage() {
 
   const cardRows = inventoryRows;
   const hasFilters = !!searchText.trim() || reorderOnly || overstockOnly || !!designationFilter;
-  const emptyMessage = hasFilters ? "No antibodies match these filters." : "No antibodies yet.";
+  const emptyMessage = hasFilters ? "No reagents match these filters." : "No reagents yet.";
 
   // Helper to render a single antibody card with dynamic grid positioning
   const renderCard = (row: typeof inventoryRows[0]) => {
@@ -1273,16 +1273,16 @@ export default function InventoryPage() {
           </table>
         )}
         {showInactive && inactiveRows.length === 0 && (
-          <p className="empty" style={{ marginTop: "0.5rem" }}>No inactive antibodies.</p>
+          <p className="empty" style={{ marginTop: "0.5rem" }}>No inactive reagents.</p>
         )}
       </div>
 
       {archiveAbPrompt && (
-        <Modal onClose={() => setArchiveAbPrompt(null)} ariaLabel="Set antibody inactive">
+        <Modal onClose={() => setArchiveAbPrompt(null)} ariaLabel="Set reagent inactive">
           <div className="modal-content">
             <h2>Set Inactive: {archiveAbPrompt.label}</h2>
             <p className="page-desc">
-              This antibody will be moved to the inactive list. You can reactivate it later.
+              This reagent will be moved to the inactive list. You can reactivate it later.
             </p>
             <div className="form-group">
               <label>Note (optional)</label>

@@ -184,7 +184,7 @@ export default memo(function AntibodyCard({
                 e.stopPropagation();
                 onToggleActive?.();
               }}
-              title="Set this antibody as inactive"
+              title="Set this reagent as inactive"
             >
               <span className="active-switch-label on">Active</span>
               <div className="active-switch-track on">
