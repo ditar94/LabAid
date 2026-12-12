@@ -156,7 +156,7 @@ export default function OrdersPage() {
         <EmptyState
           icon={ShoppingCart}
           title={view === "open" ? "No open orders" : "No orders yet"}
-          description="Use Reorder on a low-stock antibody, or + New Order, to request reagents."
+          description="Use Reorder on a low-stock reagent, or + New Order, to request reagents."
         />
       )}
 
