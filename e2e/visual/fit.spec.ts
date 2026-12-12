@@ -108,3 +108,21 @@ test.describe("popups fit their card", () => {
     expect(overflow, "A table runs past its popup on a phone").toEqual([]);
   });
 });
+
+// Popups whose first control is a button (storage: Stock, Move, close) used to
+// open with a focus ring on it, because Modal focused it by script. The dialog
+// now takes focus instead.
+test.describe("popups open cleanly", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("storage unit popup has no ringed close button", async ({ page }) => {
+    await page.goto("/storage");
+    await page.getByText("IVD Kit Fridge", { exact: false }).first().click();
+    await expect(page.locator(".sv-dismiss").first()).toBeVisible();
+    const ringed = await page.evaluate(() => {
+      const a = document.activeElement;
+      return a && a.matches("button:focus-visible") ? (a.getAttribute("aria-label") || a.textContent || "").trim() : null;
+    });
+    expect(ringed, "A popup opened with a focus ring on a button").toBeNull();
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".modal-overlay")), "Focus should be inside the popup").toBe(true);
+  });
+});

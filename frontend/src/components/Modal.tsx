@@ -47,12 +47,18 @@ export function Modal({ children, onClose, ariaLabel, fullscreen = false }: Moda
     };
   }, []);
 
-  // Auto-focus first focusable element on mount, restore on unmount
+  // Auto-focus the first focusable element on mount, restore on unmount.
+  // A form field gets focus so typing and USB scanners go straight in. When
+  // the first control is a button (the storage and lot location popups' close,
+  // Stock or Move), focus the dialog itself instead: browsers draw a focus ring
+  // on a button focused by script, so those popups opened with a ringed button.
+  // Tab still reaches that button first.
   useEffect(() => {
     const el = overlayRef.current;
     if (!el) return;
     const first = el.querySelector<HTMLElement>(FOCUSABLE);
-    if (first) first.focus();
+    if (first?.tagName === "BUTTON") el.focus();
+    else if (first) first.focus();
     return () => {
       if (previousFocus.current instanceof HTMLElement) {
         previousFocus.current.focus();
@@ -77,7 +83,9 @@ export function Modal({ children, onClose, ariaLabel, fullscreen = false }: Moda
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         if (e.shiftKey) {
-          if (document.activeElement === first) {
+          // The dialog itself may hold focus (see above); Shift+Tab from there
+          // would otherwise leave the dialog.
+          if (document.activeElement === first || document.activeElement === el) {
             e.preventDefault();
             last.focus();
           }
@@ -108,6 +116,7 @@ export function Modal({ children, onClose, ariaLabel, fullscreen = false }: Moda
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
+      tabIndex={-1}
       onClick={handleOverlayClick}
       onKeyDown={handleKeyDown}
     >

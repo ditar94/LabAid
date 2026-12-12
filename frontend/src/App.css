@@ -3955,6 +3955,8 @@ h2 .temp-badge {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* Keeps a long kit name and lot number off the close button. */
+  gap: var(--space-sm);
 }
 .sv-header-row--actions {
   gap: var(--space-sm);
@@ -3974,6 +3976,8 @@ h2 .temp-badge {
 }
 .sv-header-title {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
@@ -5247,6 +5251,9 @@ h2 .temp-badge {
   /* Keep modal CONTENT within safe areas */
   padding: calc(env(safe-area-inset-top, 0px) + var(--space-md)) calc(env(safe-area-inset-right, 0px) + var(--space-md)) calc(env(safe-area-inset-bottom, 0px) + var(--space-md)) calc(env(safe-area-inset-left, 0px) + var(--space-md));
 }
+/* The dialog takes focus on open when its first control is a button
+   (Modal.tsx); it is not a control, so it gets no ring. */
+.modal-overlay:focus { outline: none; }
 
 .modal-content {
   /* Named so sticky bars inside the modal can match it. */
