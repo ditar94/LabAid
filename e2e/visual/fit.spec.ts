@@ -126,3 +126,26 @@ test.describe("popups open cleanly", () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest(".modal-overlay")), "Focus should be inside the popup").toBe(true);
   });
 });
+
+// Card grids fade in with a staggered animation. When the cards started at
+// opacity 0 and relied on the animation to show them, switching animations off
+// (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
+// screenshot comparison photographed empty pages for months.
+test.describe("cards show with animations off", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  for (const screen of ["inventory", "storage", "cocktails", "dashboard"]) {
+    test(screen, async ({ page }) => {
+      await page.addInitScript(() => {
+        const style = document.createElement("style");
+        style.textContent = "*,*::before,*::after{animation:none!important}";
+        document.addEventListener("DOMContentLoaded", () => document.head.appendChild(style));
+      });
+      await page.goto(`/${screen}`);
+      await page.waitForLoadState("networkidle");
+      await expect(page.locator(".stagger-reveal > *").first()).toBeAttached();
+      const hidden = await page.locator(".stagger-reveal > *").evaluateAll((els) =>
+        els.filter((el) => getComputedStyle(el).opacity === "0").length);
+      expect(hidden, "Cards left invisible when animations are off").toBe(0);
+    });
+  }
+});
