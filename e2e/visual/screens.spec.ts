@@ -311,6 +311,22 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await expect(page.locator(".modal-content").first()).toBeVisible();
       await shot(page, "new-reagent");
     });
+
+    // An expanded reagent card: its buttons (Edit Reagent, + New Lot) and lot
+    // cards. The IVD kit has the long name and once said "Edit Antibody" here,
+    // a change no screenshot caught because none showed an expanded card.
+    test("expanded IVD kit card", async ({ page }) => {
+      await open(page, "inventory");
+      const card = page.locator("[data-antibody-id]").filter({ hasText: "6-Color TBNK" }).first();
+      await card.click();
+      const expanded = page.locator(".inventory-card.expanded");
+      await expect(expanded.getByText("Show inactive")).toBeVisible();
+      // The grid reveals cards as they scroll in; shot off-screen, the card
+      // came out as blank page background.
+      await expanded.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await animationsDone(page);
+      await expect(expanded).toHaveScreenshot(`${role}/open/inventory-kit-expanded.png`);
+    });
   });
 }
 

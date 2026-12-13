@@ -338,9 +338,12 @@ body {
 
 /* ── Stagger Reveal ──────────────────────────────────────────────────── */
 
+/* "both" hides each card through its delay and keeps it shown after. A base
+   opacity: 0 would leave the cards invisible wherever animations are switched
+   off (the screenshot suite does this, so Reagents, Storage and Cocktails were
+   photographed blank). */
 .stagger-reveal > * {
-  opacity: 0;
-  animation: staggerFadeIn var(--duration-normal) var(--ease-out) forwards;
+  animation: staggerFadeIn var(--duration-normal) var(--ease-out) both;
 }
 
 .stagger-reveal > *:nth-child(1)  { animation-delay:   0ms; }
