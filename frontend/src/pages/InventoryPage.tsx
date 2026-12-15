@@ -1029,54 +1029,6 @@ export default function InventoryPage() {
       <div className="page-header">
         <h1>Reagents</h1>
         <div className="filters">
-          <input
-            type="search"
-            className="inventory-search"
-            placeholder="Search reagents..."
-            aria-label="Search reagents"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-          />
-          <ViewToggle view={view} onChange={setView} />
-          {user?.role === "super_admin" && labs.length > 0 && (
-            <select
-              value={selectedLab}
-              onChange={(e) => setSelectedLab(e.target.value)}
-            >
-              {labs.map((lab) => (
-                <option key={lab.id} value={lab.id}>
-                  {lab.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            value={designationFilter}
-            onChange={(e) => setDesignationFilter(e.target.value)}
-          >
-            <option value="">All Designations</option>
-            <option value="ruo">RUO</option>
-            <option value="asr">ASR</option>
-            <option value="ivd">IVD</option>
-          </select>
-          <button
-            type="button"
-            className={`btn-chip ${reorderOnly ? "btn-chip-danger" : "btn-chip-secondary"}`}
-            aria-pressed={reorderOnly}
-            onClick={() => setReorderOnly(!reorderOnly)}
-          >
-            Needs reorder
-          </button>
-          {(overstockedIds.size > 0 || overstockOnly) && (
-            <button
-              type="button"
-              className={`btn-chip ${overstockOnly ? "btn-chip-primary" : "btn-chip-secondary"}`}
-              aria-pressed={overstockOnly}
-              onClick={() => setOverstockOnly(!overstockOnly)}
-            >
-              Overstocked ({overstockedIds.size})
-            </button>
-          )}
           <button
             type="button"
             className="btn-chip btn-chip-secondary"
@@ -1095,6 +1047,59 @@ export default function InventoryPage() {
             </button>
           )}
         </div>
+      </div>
+      {/* Filters get their own row under the title, as on Supplies. Sharing the
+          title row with the page actions, "+ New Reagent" wrapped onto a line
+          of its own on desktop. */}
+      <div className="filters page-filters">
+        <input
+          type="search"
+          className="inventory-search"
+          placeholder="Search reagents..."
+          aria-label="Search reagents"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+        />
+        <ViewToggle view={view} onChange={setView} />
+        {user?.role === "super_admin" && labs.length > 0 && (
+          <select
+            value={selectedLab}
+            onChange={(e) => setSelectedLab(e.target.value)}
+          >
+            {labs.map((lab) => (
+              <option key={lab.id} value={lab.id}>
+                {lab.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          value={designationFilter}
+          onChange={(e) => setDesignationFilter(e.target.value)}
+        >
+          <option value="">All Designations</option>
+          <option value="ruo">RUO</option>
+          <option value="asr">ASR</option>
+          <option value="ivd">IVD</option>
+        </select>
+        <button
+          type="button"
+          className={`btn-chip ${reorderOnly ? "btn-chip-danger" : "btn-chip-secondary"}`}
+          aria-pressed={reorderOnly}
+          onClick={() => setReorderOnly(!reorderOnly)}
+        >
+          Needs reorder
+        </button>
+        {(overstockedIds.size > 0 || overstockOnly) && (
+          <button
+            type="button"
+            className={`btn-chip ${overstockOnly ? "btn-chip-primary" : "btn-chip-secondary"}`}
+            aria-pressed={overstockOnly}
+            onClick={() => setOverstockOnly(!overstockOnly)}
+          >
+            Overstocked ({overstockedIds.size})
+          </button>
+        )}
       </div>
 
       {message && <p className="success">{message}</p>}

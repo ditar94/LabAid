@@ -5532,7 +5532,8 @@ h2 .temp-badge {
 
 /* ── Supplies ─────────────────────────────────────────────────────── */
 
-.supply-filters {
+.supply-filters,
+.page-filters {
   flex-wrap: wrap;
   margin-bottom: var(--space-lg);
 }
