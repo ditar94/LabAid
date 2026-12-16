@@ -9000,8 +9000,10 @@ textarea:focus-visible {
   font-size: var(--text-sm);
   padding: 0.4rem 0.6rem;
 }
-.cf-modal .form-group label { font-size: 0.65rem; color: #78716c; }
-[data-theme="dark"] .cf-modal .form-group label { color: #a8a29e; }
+/* Same label style and field spacing as the other popups (Edit Lot, New
+   Reagent); the smaller muted labels and touching fields read as a different app. */
+.cf-modal form > .form-group,
+.cf-modal .cf-meta { margin-bottom: 0.75rem; }
 
 .cf-meta { display: flex; gap: 0.75rem; }
 .cf-meta .form-group { flex: 1; min-width: 0; }

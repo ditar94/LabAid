@@ -331,7 +331,7 @@ export function CocktailRecipeForm({
 
           <div className="cf-meta">
             <div className="form-group">
-              <label htmlFor="cf-shelf-life">Shelf Life</label>
+              <label htmlFor="cf-shelf-life">Shelf Life (days)</label>
               <input
                 id="cf-shelf-life"
                 type="text"
