@@ -312,6 +312,15 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "new-reagent");
     });
 
+    // The recipe form once had its own small, faint labels and touching fields,
+    // unlike every other popup.
+    if (role === "lab_admin") test("new cocktail form", async ({ page }) => {
+      await open(page, "cocktails");
+      await page.getByRole("button", { name: "+ New", exact: true }).click();
+      await expect(page.locator(".cf-modal")).toBeVisible();
+      await shot(page, "new-cocktail");
+    });
+
     // An expanded reagent card: its buttons (Edit Reagent, + New Lot) and lot
     // cards. The IVD kit has the long name and once said "Edit Antibody" here,
     // a change no screenshot caught because none showed an expanded card.
