@@ -7154,7 +7154,12 @@ tr.lot-separator-row td {
   justify-content: space-between;
   align-items: center;
   gap: var(--space-sm);
+  /* On a phone the link drops to its own line instead of squeezing the
+     heading into one word per line. */
+  flex-wrap: wrap;
 }
+.order-new-reagent-header strong { white-space: nowrap; }
+.order-new-reagent-header .btn-link { text-align: left; }
 
 .order-new-reagent-link {
   align-self: flex-start;
