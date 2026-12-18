@@ -211,6 +211,17 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "new-order");
     });
 
+    // Ordering a reagent that isn't in inventory yet opens the reagent form
+    // inside the order. Its heading once wrapped one word per line on phones.
+    test("new order for a new reagent", async ({ page }) => {
+      await open(page, "orders");
+      await page.getByRole("button", { name: /New Order/ }).first().click();
+      await page.getByRole("button", { name: /New reagent \(not in inventory yet\)/ }).click();
+      await expect(page.locator(".order-new-reagent")).toBeVisible();
+      await animationsDone(page);
+      await shot(page, "new-order-new-reagent");
+    });
+
     test("receive order", async ({ page }) => {
       await open(page, "orders");
       await page.getByRole("button", { name: "Receive", exact: true }).first().click();
