@@ -125,6 +125,26 @@ test.describe("popups open cleanly", () => {
     expect(ringed, "A popup opened with a focus ring on a button").toBeNull();
     expect(await page.evaluate(() => !!document.activeElement?.closest(".modal-overlay")), "Focus should be inside the popup").toBe(true);
   });
+
+  // The camera scanner opens from inside popups such as Receive. There the
+  // popup's dark paragraph colour once beat the scanner's light text, so the
+  // "Unable to access camera" message was dark on dark red. The test browser
+  // has no camera, so the error always shows here.
+  test("camera scanner text is light inside a popup", async ({ page }) => {
+    await page.goto("/orders");
+    // Supplies have no barcode field, so pick a reagent order (counted in vials).
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await page.getByTestId("order-card").filter({ hasText: "vials", has: receive }).first()
+      .getByRole("button", { name: "Receive", exact: true }).click();
+    await page.locator(".modal-content").getByRole("button", { name: /Scan/ }).first().click();
+    const message = page.locator(".scanner-error, .scanner-hint").first();
+    await expect(message).toBeVisible();
+    const lightness = await message.evaluate((el) => {
+      const [r, g, b] = getComputedStyle(el).color.match(/\d+/g)!.map(Number);
+      return (r + g + b) / 3;
+    });
+    expect(lightness, "Scanner text is too dark to read on the black camera view").toBeGreaterThan(150);
+  });
 });
 
 // Card grids fade in with a staggered animation. When the cards started at
