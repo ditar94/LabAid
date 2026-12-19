@@ -5429,7 +5429,9 @@ h2 .temp-badge {
   margin-bottom: var(--space-xl);
 }
 
-.scanner-hint {
+/* Scoped under .scanner-status so the light text beats .modal-content p when
+   the scanner opens from inside a popup (Receive, lot forms). */
+.scanner-status .scanner-hint {
   color: rgba(255, 255, 255, 0.85);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -5441,7 +5443,7 @@ h2 .temp-badge {
   display: inline-block;
 }
 
-.scanner-error {
+.scanner-status .scanner-error {
   color: #fda4af;
   font-size: var(--text-sm);
   font-weight: 500;
