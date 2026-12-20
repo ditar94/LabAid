@@ -458,7 +458,7 @@ export default function DashboardPage() {
   const storageEnabled = labSettings.storage_enabled !== false;
   const cards = [
     ...(isSupervisorPlus && pendingRequests.length > 0
-      ? [{ key: "requests" as const, label: "Pending Antibodies", count: pendingRequests.length, className: "info", icon: PackagePlus }]
+      ? [{ key: "requests" as const, label: "Pending Reagents", count: pendingRequests.length, className: "info", icon: PackagePlus }]
       : []),
     { key: "pending" as const, label: "Pending QC", count: pendingLots.length + pendingCocktailLots.length + expiredCocktailLots.length, className: "warn", icon: Clock },
     ...(storageEnabled
@@ -885,7 +885,7 @@ export default function DashboardPage() {
       <div className={`dashboard-section-wrapper${selectedCard === "requests" ? " open" : ""}`}>
         <div className="dashboard-section-inner">
         <div className="dashboard-section" id="dashboard-section-requests">
-          <h2>Pending Antibodies</h2>
+          <h2>Pending Reagents</h2>
           {pendingRequests.length === 0 ? (
             <p className="page-desc">No pending requests.</p>
           ) : isMobile ? (

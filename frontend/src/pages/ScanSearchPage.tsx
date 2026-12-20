@@ -47,7 +47,7 @@ import OpenOrderPrompt from "../components/OpenOrderPrompt";
 import ReceiveOrderModal from "../components/ReceiveOrderModal";
 import type { LotFormValues } from "../components/LotRegistrationForm";
 import { matchReceivedToOrder, type OrderMatch, type ReceivedVials } from "../utils/orderMatch";
-import { formatDate, todayISO } from "../utils/format";
+import { antibodyLabel, formatDate, todayISO } from "../utils/format";
 import { incomingOrders } from "../utils/orders";
 
 type ResultMode = "idle" | "scan" | "search" | "register";
@@ -374,7 +374,7 @@ export default function ScanSearchPage() {
                   if (matched) {
                     // Auto-select the matched antibody
                     setRegForm((prev) => ({ ...prev, antibody_id: matched.id }));
-                    addToast("Matched existing antibody from catalog", "info");
+                    addToast("Matched existing reagent from catalog", "info");
                   } else {
                     // Auto-select "+ New Antibody" and pre-fill fields
                     setRegForm((prev) => ({ ...prev, antibody_id: NEW_ANTIBODY_VALUE }));
@@ -922,7 +922,7 @@ export default function ScanSearchPage() {
             }
           />
         ) : (
-          <p className="empty">No lots for this antibody.</p>
+          <p className="empty">No lots for this reagent.</p>
         )}
 
         {storageEnabled && selectedLotId && (() => {
@@ -1085,12 +1085,12 @@ export default function ScanSearchPage() {
 
           <form className="register-form" onSubmit={handleRegister}>
             <div className="form-group">
-              <label>Antibody</label>
+              <label>Reagent</label>
               <select value={regForm.antibody_id} onChange={(e) => setRegForm({ ...regForm, antibody_id: e.target.value })} required>
-                <option value="">Select Antibody</option>
-                <option value={NEW_ANTIBODY_VALUE}>{canEdit ? "+ New Antibody" : "+ Request New Antibody"}</option>
+                <option value="">Select Reagent</option>
+                <option value={NEW_ANTIBODY_VALUE}>{canEdit ? "+ New Reagent" : "+ Request New Reagent"}</option>
                 {antibodies.map((ab) => (
-                  <option key={ab.id} value={ab.id}>{ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join(" - ") || "Unnamed"}{ab.vendor ? ` — ${ab.vendor}` : ""}{ab.clone ? ` (${ab.clone})` : ""}</option>
+                  <option key={ab.id} value={ab.id}>{antibodyLabel(ab)}{ab.vendor ? ` — ${ab.vendor}` : ""}{ab.clone ? ` (${ab.clone})` : ""}</option>
                 ))}
               </select>
             </div>
