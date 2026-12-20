@@ -200,18 +200,18 @@ If the barcode is in GS1 format, the system automatically extracts:
 Step-by-step:
 1. Scan or enter the barcode on the Scan page.
 2. If no lot is found, a registration form appears.
-3. If an existing antibody matches (by catalog number), it's pre-selected. Otherwise, you'll need to pick one or create a new one.
+3. If an existing reagent matches (by catalog number), it's pre-selected. Otherwise, you'll need to pick one or create a new one.
 4. Fill in or confirm the lot number, expiration date, and quantity. The expiration date is required; if the vial has none printed, tick "No expiry printed".
 5. Optionally select a storage unit for the received vials.
 6. Tap "Register Lot & Receive Vials."
 
-Tech users: If the reagent already exists in LabAid, the lot is registered right away. If it's a new reagent, the button reads "Submit Request for Review" and the lot waits for a Supervisor or Admin, who reviews it from the Dashboard's "Pending Antibodies" card.
+Tech users: If the reagent already exists in LabAid, the lot is registered right away. If it's a new reagent, the button reads "Submit Request for Review" and the lot waits for a Supervisor or Admin, who reviews it from the Dashboard's "Pending Reagents" card.
 
-Creating a new antibody during registration:
-1. If no matching antibody exists, tap "+ New Antibody" (or "+ Request New Antibody" for Techs).
+Creating a new reagent during registration:
+1. If no matching reagent exists, pick "+ New Reagent" (or "+ Request New Reagent" for Techs) in the Reagent list.
 2. Fill in: Designation (RUO/ASR/IVD), Target, Fluorochrome, Clone, Vendor, Catalog Number.
 3. Optionally set a stability period (days an opened vial stays usable) and stock thresholds.
-4. Submit — the antibody is created (or requested) along with the lot.`,
+4. Submit — the reagent is created (or requested) along with the lot.`,
       },
       {
         id: "move-vials-scan",
@@ -848,13 +848,13 @@ Privacy: Support access is OFF by default when your lab is created. Only a Lab A
         role: "supervisor",
         body: `When Tech users register a lot for a reagent that doesn't exist in LabAid yet, it's submitted as a request for review.
 
-1. Go to the Dashboard. The "Pending Antibodies" card shows how many requests are waiting (the Dashboard link in the sidebar shows the count too).
+1. Go to the Dashboard. The "Pending Reagents" card shows how many requests are waiting (the Dashboard link in the sidebar shows the count too).
 2. Click the card to expand the list.
-3. Each request shows: the proposed antibody name, who submitted it, lot number, quantity, and submission date.
+3. Each request shows: the proposed reagent name, who submitted it, lot number, quantity, and submission date.
 4. Click "Review" on a request to open the review modal.
-5. You can see all the proposed details — antibody info, lot number, expiration, quantity, storage choice, and any notes.
+5. You can see all the proposed details — reagent info, lot number, expiration, quantity, storage choice, and any notes.
 6. Choose:
-   • Approve — The antibody and lot are created, and vials are received into inventory.
+   • Approve — The reagent and lot are created, and vials are received into inventory.
    • Reject — Enter a rejection note explaining why, and the request is declined.
 
 Approved requests appear in the audit log as a lot creation. Rejected requests notify the submitter.`,

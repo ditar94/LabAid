@@ -315,6 +315,17 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "scan-result");
     });
 
+    // A barcode LabAid hasn't seen opens the new-lot form. This code matches no
+    // vendor format, so the lookup stays local (no FDA database call).
+    test("register new lot from scan", async ({ page }) => {
+      await open(page, "scan-search");
+      await page.getByPlaceholder(/Scan barcode/).pressSequentially("ZZ998877665544", { delay: 5 });
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".register-form")).toBeVisible();
+      await settle(page);
+      await shot(page, "register-lot");
+    });
+
     // Techs request reagents instead, so they have no New Reagent button.
     if (role === "lab_admin") test("new reagent form", async ({ page }) => {
       await open(page, "inventory");
