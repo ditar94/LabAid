@@ -887,25 +887,25 @@ def seed_demo_lab(db: Session, lab: Lab, demo_user: User) -> None:
         recipe_id=recipe.id,
         antibody_id=ab_map["CD3"].id,
         volume_ul=7,
-        ordinal=0,
+        ordinal=1,
     )
     comp_cd4 = CocktailRecipeComponent(
         recipe_id=recipe.id,
         antibody_id=ab_map["CD4"].id,
         volume_ul=3,
-        ordinal=1,
+        ordinal=2,
     )
     comp_cd8 = CocktailRecipeComponent(
         recipe_id=recipe.id,
         antibody_id=ab_map["CD8"].id,
         volume_ul=2,
-        ordinal=2,
+        ordinal=3,
     )
     comp_bsa = CocktailRecipeComponent(
         recipe_id=recipe.id,
         free_text_name="BSA",
         volume_ul=50,
-        ordinal=3,
+        ordinal=4,
     )
     db.add_all([comp_cd3, comp_cd4, comp_cd8, comp_bsa])
     db.flush()

@@ -14,6 +14,8 @@ from app.models.models import (
     AuditLog,
     CocktailLot,
     CocktailLotDocument,
+    CocktailRecipe,
+    CocktailRecipeComponent,
     Designation,
     Lab,
     Lot,
@@ -172,3 +174,15 @@ def test_approved_cocktail_lot_has_a_qc_document_uploaded_before_approval(db, se
             AuditLog.action == "cocktail_document.uploaded",
         ).count()
         assert uploaded == 1
+
+
+def test_demo_cocktail_ingredients_are_numbered_from_one(db, seeded):
+    """The app numbers recipe ingredients 1, 2, 3 (CocktailsPage saves i + 1), and the
+    Prepare Lot form and recipe info show that number. The demo once seeded 0, 1, 2, 3,
+    so visitors saw an ingredient numbered 0.
+    """
+    recipe = db.query(CocktailRecipe).filter(CocktailRecipe.lab_id == seeded.id).one()
+    ordinals = sorted(
+        c.ordinal for c in db.query(CocktailRecipeComponent).filter(CocktailRecipeComponent.recipe_id == recipe.id)
+    )
+    assert ordinals == list(range(1, len(ordinals) + 1))
