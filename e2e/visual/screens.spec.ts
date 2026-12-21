@@ -302,6 +302,17 @@ for (const role of ["lab_admin", "tech"] as Role[]) {
       await shot(page, "cocktail-info");
     });
 
+    // Techs prepare cocktail batches too. The form lists each ingredient by
+    // its recipe number with a lot picker.
+    test("prepare cocktail lot", async ({ page }) => {
+      await open(page, "cocktails");
+      // The button is on the expanded recipe card; the name opens it.
+      await page.locator(".cocktail-card .inventory-title").first().click();
+      await page.getByRole("button", { name: "Prepare Lot" }).first().click();
+      await expect(page.getByRole("dialog", { name: /Prepare lot for/ })).toBeVisible();
+      await shot(page, "prepare-cocktail-lot");
+    });
+
     // A USB barcode scanner types the code as fast keystrokes and presses Enter.
     test("scan search result", async ({ page }) => {
       await open(page, "scan-search");
