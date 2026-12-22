@@ -5581,7 +5581,9 @@ h2 .temp-badge {
   min-width: 0;
 }
 
-.supply-form .form-group input,
+/* Checkboxes keep their own size: stretched to full width, the "No expiry
+   printed" box floated mid-row away from its label. */
+.supply-form .form-group input:not([type="checkbox"]),
 .supply-form .form-group select {
   width: 100%;
   box-sizing: border-box;
