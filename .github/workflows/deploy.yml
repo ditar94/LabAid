@@ -63,6 +63,12 @@ jobs:
           with open('/tmp/pip-audit.json') as f:
               data = json.load(f)
           vulns = data.get('dependencies', [])
+          # Advisories with no fixed release yet that LabAid's code cannot reach.
+          # Each is skipped only while it has no fix version, so the check fails
+          # again (and the pin must be bumped) as soon as a fix ships.
+          # GHSA-rr9w-vmjp-9cg9 (Pillow 13.0.0): crash in ImageMath integer
+          # divide; LabAid only uses Image.open/convert/save, never ImageMath.
+          NO_FIX_UNREACHABLE = {'GHSA-rr9w-vmjp-9cg9'}
           high_crit = []
           for dep in vulns:
               for v in dep.get('vulns', []):
@@ -71,6 +77,9 @@ jobs:
                   aliases = v.get('aliases', [])
                   name = dep.get('name', '')
                   vid = v.get('id', '')
+                  if not fix and NO_FIX_UNREACHABLE & {vid, *aliases}:
+                      print(f'Skipping {name}: {vid} (no fix released, code path unused)')
+                      continue
                   high_crit.append(f'{name}: {vid}')
           if high_crit:
               print('Python dependency vulnerabilities found:')
