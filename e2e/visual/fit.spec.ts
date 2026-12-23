@@ -145,6 +145,19 @@ test.describe("popups open cleanly", () => {
     });
     expect(lightness, "Scanner text is too dark to read on the black camera view").toBeGreaterThan(150);
   });
+
+  // A full-width input rule in supply forms once stretched the "No expiry
+  // printed" checkbox across the row, so the box floated mid-row away from
+  // its label. CS&T beads track lot and expiry, so Receive shows the box.
+  test("no-expiry checkbox sits beside its label in supply receive", async ({ page }) => {
+    await page.goto("/supplies");
+    await page.locator(".supply-card").filter({ hasText: "CS&T beads" }).first()
+      .getByRole("button", { name: "Receive", exact: true }).click();
+    const box = page.locator(".modal-content .expiry-input-toggle input[type=checkbox]");
+    await expect(box).toBeVisible();
+    const width = await box.evaluate((el) => el.getBoundingClientRect().width);
+    expect(width, "The checkbox is stretched away from its label").toBeLessThan(30);
+  });
 });
 
 // Card grids fade in with a staggered animation. When the cards started at
