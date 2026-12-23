@@ -114,6 +114,21 @@ test.describe("popups fit their card", () => {
 // now takes focus instead.
 test.describe("popups open cleanly", () => {
   test.use({ storageState: authFile("lab_admin") });
+  // Clicking a vial focuses the storage popup itself (see Modal), so Escape
+  // once reached the popup and closed it together with the vial card. A tech
+  // pressing Escape to dismiss one card lost their place in the grid.
+  test("Escape closes the vial card before the storage popup", async ({ page }) => {
+    await page.goto("/storage");
+    await page.getByText("IVD Kit Fridge", { exact: false }).first().click();
+    await page.locator(".modal-overlay .grid-cell.occupied-clickable").first().click();
+    await expect(page.locator(".cell-popout.open")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".cell-popout.open")).toHaveCount(0);
+    await expect(page.locator(".modal-overlay"), "Escape closed the whole storage popup").toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".modal-overlay")).toHaveCount(0);
+  });
+
   test("storage unit popup has no ringed close button", async ({ page }) => {
     await page.goto("/storage");
     await page.getByText("IVD Kit Fridge", { exact: false }).first().click();

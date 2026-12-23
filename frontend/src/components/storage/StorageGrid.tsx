@@ -137,14 +137,19 @@ export default function StorageGrid({
     return () => document.removeEventListener("click", handleClickOutside);
   }, [expandedCellId]);
 
-  // ESC key closes expanded cell
+  // Escape closes the open vial card first. The grid often sits inside a
+  // Modal that also closes on Escape, and clicking a cell focuses that
+  // modal, so listen in the capture phase and stop the key there: one
+  // press closes only the card, the next closes the popup.
   useEffect(() => {
     if (!expandedCellId) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpandedCellId(null);
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setExpandedCellId(null);
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [expandedCellId]);
 
   // Close expanded cell when entering move mode
