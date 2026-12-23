@@ -185,9 +185,11 @@ def build_combined_pdf(
             try:
                 doc_reader = PdfReader(io.BytesIO(file_bytes))
                 for i, page in enumerate(doc_reader.pages):
+                    # Stamp the writer's copy: pypdf 7 refuses to edit a page
+                    # that still belongs only to its reader.
+                    added = writer.add_page(page)
                     if i == 0:
-                        _stamp_qc_metadata(page, filename, meta)
-                    writer.add_page(page)
+                        _stamp_qc_metadata(added, filename, meta)
             except Exception:
                 logger.warning("Failed to merge PDF document: %s", filename)
         elif ct in _IMAGE_MIMES or any(filename.lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif")):
@@ -196,9 +198,11 @@ def build_combined_pdf(
                 try:
                     img_reader = PdfReader(io.BytesIO(pdf_bytes))
                     for i, page in enumerate(img_reader.pages):
+                        # Stamp the writer's copy: pypdf 7 refuses to edit a page
+                        # that still belongs only to its reader.
+                        added = writer.add_page(page)
                         if i == 0:
-                            _stamp_qc_metadata(page, filename, meta)
-                        writer.add_page(page)
+                            _stamp_qc_metadata(added, filename, meta)
                 except Exception:
                     logger.warning("Failed to merge converted image: %s", filename)
         # else: skip non-convertible formats
