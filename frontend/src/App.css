@@ -2942,6 +2942,13 @@ td.action-btns > * {
   overflow: visible;
 }
 
+/* In storage and lot-location popups the unit title is centered above the
+   grid, so center the grid too instead of leaving it against the left edge.
+   A grid wider than the popup still starts at the left (auto margins become 0). */
+.sv-unit-section .storage-grid {
+  margin-inline: auto;
+}
+
 .grid-header-corner {
   background: transparent;
 }
