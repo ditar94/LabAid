@@ -107,6 +107,10 @@ export default function DashboardPage() {
 
   const isMobile = useMediaQuery("(max-width: 768px)");
   const LotList = isMobile ? LotCardList : LotTable;
+  // The low-stock tables have six columns, so beside the sidebar on an iPad
+  // (810 px portrait, 1080 px landscape) Catalog ran off the right edge. They
+  // switch to cards at a wider breakpoint than the rest of the dashboard.
+  const compactLowStock = useMediaQuery("(max-width: 1100px)");
   const { addToast } = useToast();
 
   const isSupervisorPlus = user?.role === "super_admin" || user?.role === "lab_admin" || user?.role === "supervisor";
@@ -1174,8 +1178,8 @@ export default function DashboardPage() {
         <div className="dashboard-section" id="dashboard-section-low">
           <h2>Low Stock Reagents</h2>
           {lowStock.length === 0 ? (
-            <p className="page-desc">No low stock antibodies.</p>
-          ) : isMobile ? (
+            <p className="page-desc">No low stock reagents.</p>
+          ) : compactLowStock ? (
             <div className="dash-card-list">
               {lowStock.map((ab) => {
                 const stats = abVialStats.get(ab.id);
@@ -1257,7 +1261,7 @@ export default function DashboardPage() {
             <h2>Low Stock Supplies</h2>
             <LowStockSupplies
               supplies={lowSupplyList}
-              isMobile={isMobile}
+              isMobile={compactLowStock}
               approvalRequired={labSettings.order_approval_required !== false}
               onOpen={(id) => navigate(`/supplies?supplyId=${encodeURIComponent(id)}`)}
             />
