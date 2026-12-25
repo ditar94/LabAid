@@ -8736,10 +8736,17 @@ textarea:focus-visible {
   }
 }
 
+/* Grid rather than flex so the description can run under the CSV/PDF badges;
+   as a flex row the badges kept their own column and squeezed descriptions to
+   three or four words a line on iPad. */
 .report-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  /* Cards stretch to their row neighbour's height; keep the extra space at
+     the bottom instead of between title and description. */
+  align-content: start;
+  column-gap: 12px;
   padding: 16px;
   background: var(--card-bg);
   border: 1.5px solid var(--border);
@@ -8764,29 +8771,37 @@ textarea:focus-visible {
 }
 
 .report-card-icon {
+  grid-column: 1;
+  grid-row: 1;
   color: var(--primary-500);
   flex-shrink: 0;
   margin-top: 2px;
 }
 
+/* Title and description become grid items of the card itself. */
 .report-card-content {
-  flex: 1;
-  min-width: 0;
+  display: contents;
 }
 
 .report-card-title {
+  grid-column: 2;
+  grid-row: 1;
   font-weight: 600;
   font-size: 0.95rem;
   margin-bottom: 4px;
 }
 
 .report-card-desc {
+  grid-column: 2 / 4;
+  grid-row: 2;
   font-size: 0.8rem;
   color: var(--text-muted);
   line-height: 1.4;
 }
 
 .report-card-formats {
+  grid-column: 3;
+  grid-row: 1;
   display: flex;
   gap: 4px;
   flex-shrink: 0;

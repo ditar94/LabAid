@@ -175,6 +175,23 @@ test.describe("popups open cleanly", () => {
   });
 });
 
+// Report cards once kept the CSV/PDF badges in a column of their own all the
+// way down, squeezing each description to three or four words a line on iPad
+// and narrower than needed on phones. The description should run under them.
+test.describe("report cards", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("descriptions run under the format badges", async ({ page }) => {
+    await page.goto("/reports");
+    const card = page.locator(".report-card").first();
+    await expect(card).toBeVisible();
+    const [descRight, badgesRight] = await card.evaluate((el) => [
+      el.querySelector(".report-card-desc")!.getBoundingClientRect().right,
+      el.querySelector(".report-card-formats")!.getBoundingClientRect().right,
+    ]);
+    expect(descRight, "The description stops short of the CSV/PDF badges").toBeGreaterThanOrEqual(badgesRight - 1);
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
