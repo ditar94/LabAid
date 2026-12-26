@@ -192,6 +192,26 @@ test.describe("report cards", () => {
   });
 });
 
+// On a low-stock card a long order status ("Backordered, arriving ...") once
+// pushed the Receive / Mark ordered button onto a line of its own. The action
+// should stay on the name line, with the status below it.
+test.describe("dashboard low-stock cards", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("the order action stays on the name line", async ({ page }) => {
+    await page.goto("/dashboard");
+    const titles = page.locator("#dashboard-section-low .dash-card-title:has(.dash-reorder-action)");
+    await expect(titles.first()).toBeVisible();
+    const offsets = await titles.evaluateAll((els) => els.map((el) => {
+      const name = el.getBoundingClientRect();
+      const action = el.querySelector(".dash-reorder-action")!.getBoundingClientRect();
+      return Math.round(action.top - name.top);
+    }));
+    for (const offset of offsets) {
+      expect(offset, "The order action wrapped below the reagent name").toBeLessThan(8);
+    }
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
