@@ -7071,6 +7071,30 @@ tr.lot-separator-row td {
   margin-bottom: var(--space-sm);
 }
 
+.dash-order-status,
+.dash-reorder-action {
+  margin-left: 6px;
+}
+
+/* On a low-stock card the action stays at the right of the name line and the
+   order status gets a line of its own. Inline, a long status like
+   "Backordered, arriving 1/12/2027" pushed the button onto its own line. */
+.dash-card-title .dash-reorder-action {
+  margin-left: auto;
+  order: 1;
+}
+
+.dash-card-title:has(.dash-order-status)::after {
+  content: "";
+  flex-basis: 100%;
+  order: 1;
+}
+
+.dash-card-title .dash-order-status {
+  margin-left: 0;
+  order: 2;
+}
+
 .dash-card-row {
   display: flex;
   justify-content: space-between;

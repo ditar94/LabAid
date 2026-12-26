@@ -404,8 +404,7 @@ export default function DashboardPage() {
       return (
         <>
           <span
-            className={`badge ${ORDER_STATUS_BADGE[order.status]}`}
-            style={{ marginLeft: 6 }}
+            className={`badge dash-order-status ${ORDER_STATUS_BADGE[order.status]}`}
             title={orderStatusHint(order.status, labSettings.order_approval_required !== false)}
           >
             {orderStatusLabel(order.status, labSettings.order_approval_required !== false)}
@@ -415,8 +414,7 @@ export default function DashboardPage() {
           </span>
           {next && (
             <button
-              className="btn-chip btn-chip-secondary"
-              style={{ marginLeft: 6 }}
+              className="btn-chip btn-chip-secondary dash-reorder-action"
               onClick={(e) => { e.stopPropagation(); next.onClick(); }}
             >
               {next.label}
@@ -428,8 +426,7 @@ export default function DashboardPage() {
     if (!canOrder || lowStockBadges.get(ab.id)?.color !== "badge-red") return null;
     return (
       <button
-        className="btn-chip btn-chip-primary"
-        style={{ marginLeft: 6 }}
+        className="btn-chip btn-chip-primary dash-reorder-action"
         onClick={(e) => { e.stopPropagation(); setReorderAntibody(ab); }}
       >
         Reorder
