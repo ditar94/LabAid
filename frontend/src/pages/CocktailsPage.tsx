@@ -192,6 +192,9 @@ export default function CocktailsPage() {
   const statusBadge = (lot: CocktailLot) => {
     if (lot.is_archived) return <span className="badge badge-gray">Archived</span>;
     if (lot.status === "depleted") return <span className="badge badge-red">Depleted</span>;
+    // An expired lot still counts as in use until it's archived, but showing
+    // "Active" beside "Expired" read as a contradiction, so Expired stands alone.
+    if (isExpired(lot)) return null;
     return <span className="badge badge-green">Active</span>;
   };
 

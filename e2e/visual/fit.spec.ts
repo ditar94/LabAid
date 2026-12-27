@@ -228,6 +228,29 @@ test.describe("reagent names", () => {
   });
 });
 
+// An expired cocktail lot showed "Active" and "Expired" side by side. The
+// seeded lot isn't expired, so the API response is backdated here.
+test.describe("cocktail lot badges", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("an expired lot doesn't also say Active", async ({ page }) => {
+    await page.route("**/cocktails/recipes*", async (route) => {
+      const response = await route.fetch();
+      const recipes = await response.json();
+      for (const recipe of recipes) {
+        for (const lot of recipe.lots) lot.expiration_date = "2000-01-01";
+      }
+      await route.fulfill({ response, json: recipes });
+    });
+    await page.goto("/cocktails");
+    await page.locator(".cocktail-card .inventory-title").first().click();
+    const badges = page.locator(".cocktail-lot-badges").filter({ hasText: "Expired" });
+    await expect(badges.first()).toBeVisible();
+    for (const text of await badges.allTextContents()) {
+      expect(text, "An expired lot is also labeled Active").not.toContain("Active");
+    }
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
