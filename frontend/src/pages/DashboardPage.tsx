@@ -44,7 +44,7 @@ import IncomingOrders from "../components/IncomingOrders";
 import CopyButton from "../components/CopyButton";
 import LotTable from "../components/LotTable";
 import LotCardList from "../components/LotCardList";
-import { formatDate, todayISO } from "../utils/format";
+import { antibodyLabel, formatDate, todayISO } from "../utils/format";
 import { isUsableStockLot } from "../utils/lotActions";
 import LowStockSupplies from "../components/LowStockSupplies";
 import { lowSupplies } from "../utils/supplies";
@@ -893,7 +893,7 @@ export default function DashboardPage() {
             <div className="dash-card-list">
               {pendingRequests.map((req) => {
                 const ab = req.proposed_antibody as Record<string, string>;
-                const abLabel = ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join(" - ") || "Unnamed";
+                const abLabel = antibodyLabel(ab);
                 return (
                   <div key={req.id} className="dash-card clickable" onClick={() => setReviewingRequest(req)} onKeyDown={(e) => onKeyActivate(e, () => setReviewingRequest(req))} role="button" tabIndex={0}>
                     <div className="dash-card-title">{abLabel}</div>
@@ -925,7 +925,7 @@ export default function DashboardPage() {
               <tbody>
                 {pendingRequests.map((req) => {
                   const ab = req.proposed_antibody as Record<string, string>;
-                  const abLabel = ab.name || [ab.target, ab.fluorochrome].filter(Boolean).join(" - ") || "Unnamed";
+                  const abLabel = antibodyLabel(ab);
                   return (
                     <tr key={req.id}>
                       <td>

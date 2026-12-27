@@ -212,6 +212,22 @@ test.describe("dashboard low-stock cards", () => {
   });
 });
 
+// Cocktail screens once wrote ingredients as "CD3 - PE" while the rest of
+// the app writes "CD3-PE" (antibodyLabel), so the same reagent looked
+// different on two screens.
+test.describe("reagent names", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("cocktail ingredients use the CD3-PE form", async ({ page }) => {
+    await page.goto("/cocktails");
+    await page.locator(".cocktail-info-btn").first().click();
+    const names = page.locator(".cocktail-info-component .name");
+    await expect(names.first()).toBeVisible();
+    for (const name of await names.allTextContents()) {
+      expect(name, "An ingredient is written with spaces around the dash").not.toMatch(/\S - \S/);
+    }
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the

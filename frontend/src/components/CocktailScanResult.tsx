@@ -55,7 +55,7 @@ export default function CocktailScanResult({ result, canReceive, loading, onLook
                           <td>{comp.ordinal}</td>
                           <td>
                             {comp.antibody_target || comp.antibody_fluorochrome
-                              ? [comp.antibody_target, comp.antibody_fluorochrome].filter(Boolean).join(" - ")
+                              ? [comp.antibody_target, comp.antibody_fluorochrome].filter(Boolean).join("-")
                               : comp.free_text_name
                                 ? <em>{comp.free_text_name}</em>
                                 : "\u2014"}
@@ -128,7 +128,7 @@ export default function CocktailScanResult({ result, canReceive, loading, onLook
                         <td>{comp.ordinal}</td>
                         <td>
                           {comp.antibody_target || comp.antibody_fluorochrome
-                            ? [comp.antibody_target, comp.antibody_fluorochrome].filter(Boolean).join(" - ")
+                            ? [comp.antibody_target, comp.antibody_fluorochrome].filter(Boolean).join("-")
                             : comp.free_text_name
                               ? <em>{comp.free_text_name}</em>
                               : "\u2014"}
@@ -160,7 +160,7 @@ export default function CocktailScanResult({ result, canReceive, loading, onLook
                 <tbody>
                   {cl.sources.map((s) => (
                     <tr key={s.id || s.component_id}>
-                      <td>{[s.antibody_target, s.antibody_fluorochrome].filter(Boolean).join(" - ") || "Unknown"}</td>
+                      <td>{[s.antibody_target, s.antibody_fluorochrome].filter(Boolean).join("-") || "Unknown"}</td>
                       <td>
                         {s.source_lot_number ? (
                           <button

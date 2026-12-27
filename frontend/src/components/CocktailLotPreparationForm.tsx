@@ -296,7 +296,7 @@ export function CocktailLotPreparationForm({ recipe, onSubmit, onCancel, loading
                   ? comp.free_text_name!
                   : [comp.antibody_target, comp.antibody_fluorochrome]
                       .filter(Boolean)
-                      .join(" - ") || "Unknown antibody";
+                      .join("-") || "Unknown antibody";
                 const availableLots = isFreeText
                   ? []
                   : (lotsPerAntibody.get(comp.antibody_id!) || []).filter(
