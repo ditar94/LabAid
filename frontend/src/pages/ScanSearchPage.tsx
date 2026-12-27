@@ -376,7 +376,7 @@ export default function ScanSearchPage() {
                     setRegForm((prev) => ({ ...prev, antibody_id: matched.id }));
                     addToast("Matched existing reagent from catalog", "info");
                   } else {
-                    // Auto-select "+ New Antibody" and pre-fill fields
+                    // Auto-select "+ New Reagent" and pre-fill fields
                     setRegForm((prev) => ({ ...prev, antibody_id: NEW_ANTIBODY_VALUE }));
 
                     // Check if fluorochrome exists in lab's list
@@ -1164,14 +1164,14 @@ export default function ScanSearchPage() {
                   : result.antibody.color;
                 return scanColor ? <div className="color-dot" style={{ backgroundColor: scanColor }} /> : null;
               })()}
-              {result.antibody.name || [result.antibody.target, result.antibody.fluorochrome].filter(Boolean).join(" - ") || "Unnamed"}
+              {antibodyLabel(result.antibody)}
               <span className={`badge badge-designation-${result.antibody.designation}`} style={{ fontSize: "0.5em", marginLeft: 8, verticalAlign: "middle" }}>
                 {result.antibody.designation.toUpperCase()}
               </span>
             </h2>
             {result.antibody.name && result.antibody.target && result.antibody.fluorochrome && (
               <p style={{ margin: "0 0 0.25rem", color: "var(--text-muted)", fontSize: "0.85em" }}>
-                {result.antibody.target} - {result.antibody.fluorochrome}
+                {result.antibody.target}-{result.antibody.fluorochrome}
               </p>
             )}
             <p>Lot: <strong>{result.lot.lot_number}</strong>{result.is_current_lot && <span className="badge badge-green" style={{ marginLeft: 6, fontSize: "0.7em" }}>Current</span>}{(result.older_lots?.length ?? 0) > 0 && <span className="badge" style={{ marginLeft: 6, fontSize: "0.7em", background: "#6b7280", color: "#fff" }}>New</span>} | QC: <span className={`badge ${result.lot.qc_status === "approved" ? "badge-green" : result.lot.qc_status === "failed" ? "badge-red" : "badge-yellow"}`}>{result.lot.qc_status}</span></p>

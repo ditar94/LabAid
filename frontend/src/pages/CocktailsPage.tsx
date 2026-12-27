@@ -377,7 +377,7 @@ export default function CocktailsPage() {
                   <span className="cocktail-source-ab">
                     {[src.antibody_target, src.antibody_fluorochrome]
                       .filter(Boolean)
-                      .join(" - ") || "\u2014"}
+                      .join("-") || "\u2014"}
                   </span>
                   <span className="cocktail-source-lot">{src.source_lot_number || "\u2014"}</span>
                 </div>
@@ -705,7 +705,7 @@ export default function CocktailsPage() {
                         {comp.antibody_target || comp.antibody_fluorochrome
                           ? [comp.antibody_target, comp.antibody_fluorochrome]
                               .filter(Boolean)
-                              .join(" - ")
+                              .join("-")
                           : comp.free_text_name
                             ? <em>{comp.free_text_name}</em>
                             : "\u2014"}
