@@ -12,7 +12,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LAB_SCREENS, ROLES, SUPER_ADMIN, SUPER_ADMIN_SCREENS, authFile, type Role } from "./roles";
 
@@ -101,8 +101,17 @@ test.beforeEach(async ({ page }) => {
     if (!existsSync(file)) {
       const res = await route.fetch();
       mkdirSync(fontCache, { recursive: true });
-      writeFileSync(file, await res.body());
-      writeFileSync(`${file}.type`, res.headers()["content-type"] ?? "");
+      // Workers share this cache and the first tests of a run all fetch the
+      // same fonts at once. Writing in place let another worker read a
+      // half-written font, or a font whose .type wasn't written yet, and that
+      // page fell back to the system font. So each file goes to a private
+      // name first and is renamed into place in one step, the type before
+      // the body (the body's presence is what other workers check).
+      const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+      writeFileSync(tmp, res.headers()["content-type"] ?? "");
+      renameSync(tmp, `${file}.type`);
+      writeFileSync(tmp, await res.body());
+      renameSync(tmp, file);
     }
     await route.fulfill({
       body: readFileSync(file),
