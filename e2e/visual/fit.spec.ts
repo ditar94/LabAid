@@ -251,6 +251,24 @@ test.describe("cocktail lot badges", () => {
   });
 });
 
+// On phones the menu button floats over the page. Scrolled content once slid
+// under it and showed around it (Denny's super admin Labs list). A solid
+// strip behind the button now hides content as it scrolls past.
+test.describe("phone menu strip", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("scrolled content doesn't show beside the menu button", async ({ page }) => {
+    await page.goto("/inventory");
+    await expect(page.locator(".hamburger-btn")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 300));
+    const beside = await page.evaluate(() => {
+      const btn = document.querySelector(".hamburger-btn")!.getBoundingClientRect();
+      const hit = document.elementFromPoint(btn.right + 40, btn.top + btn.height / 2);
+      return hit?.closest(".main-content") ? hit.className || hit.tagName : null;
+    });
+    expect(beside, "Page content shows beside the menu button after scrolling").toBeNull();
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
