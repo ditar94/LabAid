@@ -267,6 +267,28 @@ test.describe("phone menu strip", () => {
     });
     expect(beside, "Page content shows beside the menu button after scrolling").toBeNull();
   });
+
+  // The dashboard, scan and search open a reagent with ?antibodyId, which
+  // scrolls its card to the top. It must stop below the strip, not under it.
+  test("a deep-linked reagent card starts below the strip", async ({ page }) => {
+    await page.goto("/inventory");
+    const kit = page.locator(".inventory-card[data-antibody-id]").filter({ hasText: "6-Color TBNK" }).first();
+    const id = await kit.getAttribute("data-antibody-id");
+    await page.goto(`/inventory?antibodyId=${id}`);
+    const card = page.locator(`.inventory-card[data-antibody-id="${id}"]`);
+    await expect(card).toHaveClass(/expanded/);
+    // The scroll is smooth; wait for it to come to rest before measuring.
+    await expect.poll(async () => {
+      const a = await page.evaluate(() => window.scrollY);
+      await page.waitForTimeout(150);
+      return a === (await page.evaluate(() => window.scrollY)) && a > 0;
+    }).toBe(true);
+    const [top, strip] = await card.evaluate((el) => [
+      el.getBoundingClientRect().top,
+      document.querySelector(".hamburger-btn")!.getBoundingClientRect().bottom,
+    ]);
+    expect(top, "The reagent card's top is hidden under the menu strip").toBeGreaterThanOrEqual(strip - 1);
+  });
 });
 
 // Card grids fade in with a staggered animation. When the cards started at
