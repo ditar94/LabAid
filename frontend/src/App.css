@@ -7810,6 +7810,29 @@ textarea:focus-visible {
     justify-content: center;
   }
 
+  /* A solid strip behind the menu button, as tall as the content's top
+     padding. Without it, scrolled content slid under the floating button
+     and showed around it. It matches the page background, so nothing
+     changes until the page scrolls. It sits below the sidebar (1050). */
+  /* Anything scrolled to the top (scrollIntoView with block "start", such
+     as the ?antibodyId deep link or a storage unit) stops below the strip
+     instead of under it, with a little room so a card still settling from
+     its entry animation isn't clipped. */
+  html {
+    scroll-padding-top: calc(3.5rem + var(--space-md));
+  }
+
+  .app-layout::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3.5rem;
+    background: var(--bg);
+    z-index: 1040;
+  }
+
   .sidebar-close-btn {
     display: block;
   }

@@ -251,6 +251,46 @@ test.describe("cocktail lot badges", () => {
   });
 });
 
+// On phones the menu button floats over the page. Scrolled content once slid
+// under it and showed around it (Denny's super admin Labs list). A solid
+// strip behind the button now hides content as it scrolls past.
+test.describe("phone menu strip", () => {
+  test.use({ storageState: authFile("lab_admin") });
+  test("scrolled content doesn't show beside the menu button", async ({ page }) => {
+    await page.goto("/inventory");
+    await expect(page.locator(".hamburger-btn")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 300));
+    const beside = await page.evaluate(() => {
+      const btn = document.querySelector(".hamburger-btn")!.getBoundingClientRect();
+      const hit = document.elementFromPoint(btn.right + 40, btn.top + btn.height / 2);
+      return hit?.closest(".main-content") ? hit.className || hit.tagName : null;
+    });
+    expect(beside, "Page content shows beside the menu button after scrolling").toBeNull();
+  });
+
+  // The dashboard, scan and search open a reagent with ?antibodyId, which
+  // scrolls its card to the top. It must stop below the strip, not under it.
+  test("a deep-linked reagent card starts below the strip", async ({ page }) => {
+    await page.goto("/inventory");
+    const kit = page.locator(".inventory-card[data-antibody-id]").filter({ hasText: "6-Color TBNK" }).first();
+    const id = await kit.getAttribute("data-antibody-id");
+    await page.goto(`/inventory?antibodyId=${id}`);
+    const card = page.locator(`.inventory-card[data-antibody-id="${id}"]`);
+    await expect(card).toHaveClass(/expanded/);
+    // The scroll is smooth; wait for it to come to rest before measuring.
+    await expect.poll(async () => {
+      const a = await page.evaluate(() => window.scrollY);
+      await page.waitForTimeout(150);
+      return a === (await page.evaluate(() => window.scrollY)) && a > 0;
+    }).toBe(true);
+    const [top, strip] = await card.evaluate((el) => [
+      el.getBoundingClientRect().top,
+      document.querySelector(".hamburger-btn")!.getBoundingClientRect().bottom,
+    ]);
+    expect(top, "The reagent card's top is hidden under the menu strip").toBeGreaterThanOrEqual(strip - 1);
+  });
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
