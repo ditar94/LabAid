@@ -7810,10 +7810,6 @@ textarea:focus-visible {
     justify-content: center;
   }
 
-  /* A solid strip behind the menu button, as tall as the content's top
-     padding. Without it, scrolled content slid under the floating button
-     and showed around it. It matches the page background, so nothing
-     changes until the page scrolls. It sits below the sidebar (1050). */
   /* Anything scrolled to the top (scrollIntoView with block "start", such
      as the ?antibodyId deep link or a storage unit) stops below the strip
      instead of under it, with a little room so a card still settling from
@@ -7822,6 +7818,10 @@ textarea:focus-visible {
     scroll-padding-top: calc(3.5rem + var(--space-md));
   }
 
+  /* A solid strip behind the menu button, as tall as the content's top
+     padding. Without it, scrolled content slid under the floating button
+     and showed around it. It matches the page background, so nothing
+     changes until the page scrolls. It sits below the sidebar (1050). */
   .app-layout::before {
     content: "";
     position: fixed;
@@ -8192,11 +8192,19 @@ textarea:focus-visible {
   }
 
   /* ── Terms of Use mobile ─────────────────────────────────────────── */
+  /* On a phone a 85vh card left a ~425px inner scroll box for pages of
+     legal text; letting the page itself scroll uses the whole screen and
+     the browser's own scrolling (the modal versions keep their inner box). */
   .login-card--terms {
     max-width: 100%;
-    max-height: 85vh;
+    max-height: none;
     padding: var(--space-lg);
     margin: var(--space-sm);
+  }
+
+  .login-card--terms .terms-content {
+    overflow-y: visible;
+    padding-right: 0;
   }
 }
 
