@@ -859,6 +859,16 @@ input.input-error {
   color: var(--neutral-100);
 }
 
+/* The legal text sits on a dark card (page and popup alike); without this the
+   support email link fell back to the browser's dark blue and was hard to read. */
+.terms-content a {
+  color: var(--primary-300);
+}
+
+.terms-content a:hover {
+  color: var(--primary-200);
+}
+
 .link-button {
   background: none;
   border: none;

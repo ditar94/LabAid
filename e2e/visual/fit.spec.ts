@@ -305,6 +305,20 @@ test.describe("legal pages", () => {
       expect(inner, "The legal text scrolls inside its own box").toBeLessThanOrEqual(1);
       expect(outer, "The page doesn't scroll").toBeGreaterThan(0);
     });
+
+    // The support email link once fell back to the browser's dark blue on the
+    // dark card. Light text on that card needs a high relative luminance.
+    test(`${screen} links are readable on the dark card`, async ({ page }) => {
+      await page.goto(`/${screen}`);
+      const link = page.locator(".terms-content a").first();
+      await expect(link).toBeAttached();
+      const luminance = await link.evaluate((el) => {
+        const [r, g, b] = getComputedStyle(el).color.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number)
+          .map((c) => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      });
+      expect(luminance, "The link colour is too dark for the dark legal card").toBeGreaterThan(0.3);
+    });
   }
 });
 
