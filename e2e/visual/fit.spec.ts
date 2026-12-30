@@ -291,6 +291,23 @@ test.describe("phone menu strip", () => {
   });
 });
 
+// On a phone the legal pages used to put pages of text in a ~425px box that
+// scrolled on its own inside a fixed-height card. The page itself scrolls now.
+test.describe("legal pages", () => {
+  for (const screen of ["terms", "privacy"]) {
+    test(`${screen} scrolls as a page, not in an inner box`, async ({ page }) => {
+      await page.goto(`/${screen}`);
+      await expect(page.locator(".terms-content h2").first()).toBeVisible();
+      const [inner, outer] = await page.locator(".terms-content").evaluate((el) => [
+        el.scrollHeight - el.clientHeight,
+        document.documentElement.scrollHeight - window.innerHeight,
+      ]);
+      expect(inner, "The legal text scrolls inside its own box").toBeLessThanOrEqual(1);
+      expect(outer, "The page doesn't scroll").toBeGreaterThan(0);
+    });
+  }
+});
+
 // Card grids fade in with a staggered animation. When the cards started at
 // opacity 0 and relied on the animation to show them, switching animations off
 // (as screens.spec does) left Reagents, Storage and Cocktails blank, and the
